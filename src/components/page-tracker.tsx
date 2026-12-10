@@ -18,26 +18,41 @@ export function PageTracker() {
     // Track page view on route change (Firestore + Firebase Analytics)
     if (pathname !== lastPath.current) {
       lastPath.current = pathname;
-      // Firestore-based tracking (admin panel)
-      trackPageView(pathname, userId, role);
-      // Firebase Analytics logEvent (appears in Firebase console dashboard)
+      let analyticsAllowed = true;
       if (typeof window !== 'undefined') {
-        import('@/lib/firebase').then(({ app, hasValidFirebaseConfig }) => {
-          if (!hasValidFirebaseConfig) return;
-          import('firebase/analytics').then(({ logEvent, getAnalytics, isSupported }) => {
-            isSupported().then(supported => {
-              if (supported && process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID) {
-                try {
-                  const analyticsInstance = getAnalytics(app);
-                  logEvent(analyticsInstance, 'page_view', {
-                    page_path: pathname,
-                    page_title: document.title,
-                  });
-                } catch {}
-              }
+        try {
+          const savedConsent = localStorage.getItem('ytl_cookie_consent_v1');
+          if (savedConsent) {
+            const parsed = JSON.parse(savedConsent);
+            if (parsed && parsed.analytics === false) {
+              analyticsAllowed = false;
+            }
+          }
+        } catch {}
+      }
+
+      if (analyticsAllowed) {
+        // Firestore-based tracking (admin panel)
+        trackPageView(pathname, userId, role);
+        // Firebase Analytics logEvent (appears in Firebase console dashboard)
+        if (typeof window !== 'undefined') {
+          import('@/lib/firebase').then(({ app, hasValidFirebaseConfig }) => {
+            if (!hasValidFirebaseConfig) return;
+            import('firebase/analytics').then(({ logEvent, getAnalytics, isSupported }) => {
+              isSupported().then(supported => {
+                if (supported && process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID) {
+                  try {
+                    const analyticsInstance = getAnalytics(app);
+                    logEvent(analyticsInstance, 'page_view', {
+                      page_path: pathname,
+                      page_title: document.title,
+                    });
+                  } catch {}
+                }
+              }).catch(() => {});
             }).catch(() => {});
           }).catch(() => {});
-        }).catch(() => {});
+        }
       }
     }
 

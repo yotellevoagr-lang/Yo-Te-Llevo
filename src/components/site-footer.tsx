@@ -205,13 +205,27 @@ export function SiteFooter() {
           <p className="text-xs text-muted-foreground">
             © {new Date().getFullYear()} YO TE LLEVO. Todos los derechos reservados.
           </p>
-          <nav className="flex gap-5">
-            <Link href="/terms" className="text-xs text-muted-foreground hover:text-primary transition-colors" prefetch={false}>
+          <nav className="flex flex-wrap items-center justify-center gap-4 sm:gap-5">
+            <Link href="/terms" className="text-xs text-muted-foreground hover:text-primary transition-colors whitespace-nowrap" prefetch={false}>
               Términos de Servicio
             </Link>
-            <Link href="/privacy" className="text-xs text-muted-foreground hover:text-primary transition-colors" prefetch={false}>
+            <Link href="/privacy" className="text-xs text-muted-foreground hover:text-primary transition-colors whitespace-nowrap" prefetch={false}>
               Política de Privacidad
             </Link>
+            <Link href="/cookies" className="text-xs text-muted-foreground hover:text-primary transition-colors whitespace-nowrap" prefetch={false}>
+              Política de Cookies
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('ytl-open-cookie-settings'));
+                }
+              }}
+              className="text-xs text-muted-foreground hover:text-primary transition-colors whitespace-nowrap"
+            >
+              Configurar Cookies
+            </button>
           </nav>
         </div>
       </div>

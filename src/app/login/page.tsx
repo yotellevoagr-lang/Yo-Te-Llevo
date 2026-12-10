@@ -402,7 +402,10 @@ function ForgotPasswordDialog() {
         }
         setIsLoading(true);
         try {
-            await sendPasswordResetEmail(auth, email);
+            await sendPasswordResetEmail(auth, email, {
+                url: `${window.location.origin}/auth/action`,
+                handleCodeInApp: true,
+            });
             toast({ title: "Correo Enviado", description: "Revisa tu bandeja de entrada para restablecer tu contraseña." });
         } catch (error: any) {
             toast({ title: "Error", description: "No se pudo enviar el correo. Verifica que el email sea correcto.", variant: "destructive" });
@@ -574,7 +577,21 @@ function AuthPageContent() {
                     </Tabs>
                 </CardContent>
                 <CardFooter className="flex-col items-center gap-4 pt-6">
-                     <p className="text-xs text-muted-foreground text-center">Al continuar, aceptas nuestros Términos de Servicio y Política de Privacidad.</p>
+                     <p className="text-xs text-muted-foreground text-center leading-relaxed">
+                        Al continuar, aceptás nuestros{" "}
+                        <Link href="/terms" className="text-primary hover:underline font-medium">
+                          Términos de Servicio
+                        </Link>
+                        ,{" "}
+                        <Link href="/privacy" className="text-primary hover:underline font-medium">
+                          Política de Privacidad
+                        </Link>{" "}
+                        y{" "}
+                        <Link href="/cookies" className="text-primary hover:underline font-medium">
+                          Política de Cookies
+                        </Link>
+                        .
+                     </p>
                 </CardFooter>
             </Card>
         </div>

@@ -15,6 +15,7 @@ import type { GeneralSettings } from '@/lib/types';
 import { getDisplayUrl } from '@/lib/utils';
 import { NotificationPermission } from '@/components/notification-permission';
 import { PageTracker } from '@/components/page-tracker';
+import { CookieConsent } from '@/components/cookie-consent';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -70,6 +71,7 @@ export default function RootLayout({
               {children}
               <FixedActionButtons />
               <NotificationPermission />
+              <CookieConsent />
               <Toaster />
             </AuthProvider>
           </ThemeProvider>
