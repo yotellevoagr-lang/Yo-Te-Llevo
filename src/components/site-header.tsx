@@ -1,4 +1,3 @@
-
 "use client"
 
 import Link from "next/link"
@@ -6,9 +5,9 @@ import React from "react"
 import { Logo } from "./logo"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { MenuIcon, LogInIcon, UserPlus, UserCircle, LogOut, Settings, LayoutDashboard, Shuffle, Plane, UserCog } from "lucide-react"
+import { MenuIcon, LogInIcon, UserPlus, LogOut, Settings, LayoutDashboard, Shuffle, Plane, UserCog, Compass, MapPin, Globe } from "lucide-react"
 import { useAuth } from "./auth/auth-provider"
-import { useRouter } from "next/navigation"
+import { useRouter, usePathname } from "next/navigation"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,22 +22,29 @@ import { LanguageToggle } from "@/app/language-toggle"
 import { useTranslation } from "react-i18next"
 import { signOut } from "firebase/auth"
 import { auth } from "@/lib/firebase"
-
+import { cn } from "@/lib/utils"
 
 export function SiteHeader() {
   const { user, userRole, availableRoles } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   const { t } = useTranslation();
   const [isSheetOpen, setIsSheetOpen] = React.useState(false);
 
+  const isActiveLink = (href: string) => {
+    if (!pathname) return false;
+    if (href === "/") return pathname === "/";
+    if (href === "/tours") return pathname.startsWith("/tours") || pathname.startsWith("/booking");
+    return pathname.startsWith(href);
+  };
+
   const handleLogout = async () => {
     await signOut(auth);
-    // Explicitly clear session data from localStorage
     localStorage.removeItem('ytl_auth_role');
     localStorage.removeItem('ytl_available_roles');
-    window.dispatchEvent(new Event("storage")); // Notify other tabs
+    window.dispatchEvent(new Event("storage"));
     router.push('/');
-    setIsSheetOpen(false); // Close sheet on logout
+    setIsSheetOpen(false);
   }
 
   const handleNavigation = (path: string) => {
@@ -52,96 +58,149 @@ export function SiteHeader() {
     { href: "/flyers", label: t('nav.flyers') },
     { href: "/contact", label: t('nav.contact') },
   ]
+
+  const categoryQuickLinks = [
+    { href: "/tours?category=miniturismo", label: "Miniturismo", icon: Compass },
+    { href: "/tours?category=nacional", label: "Nacional", icon: MapPin },
+    { href: "/tours?category=internacional", label: "Internacional", icon: Globe },
+  ]
   
   return (
-    <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="container flex items-center h-16 max-w-screen-2xl">
-        <div className="mr-4 hidden md:flex">
+    <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/85 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75">
+      <div className="container flex items-center justify-between h-[68px] max-w-screen-2xl">
+        <div className="flex items-center gap-8">
           <Logo />
-        </div>
-        
-        {/* Mobile Logo */}
-        <div className="flex md:hidden mr-auto">
-             <Logo />
+
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+            {navLinks.map(({ href, label }) => {
+              const active = isActiveLink(href);
+              return (
+                <Link
+                  key={label}
+                  href={href}
+                  className={cn(
+                    "relative py-2 transition-colors",
+                    active
+                      ? "text-primary font-semibold"
+                      : "text-foreground/70 hover:text-foreground"
+                  )}
+                  prefetch={false}
+                >
+                  {label}
+                  {active && (
+                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />
+                  )}
+                </Link>
+              );
+            })}
+
+            <div className="hidden xl:flex items-center gap-4 pl-4 border-l border-border/70 text-xs text-muted-foreground">
+              {categoryQuickLinks.map(({ href, label, icon: Icon }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  prefetch={false}
+                  className="inline-flex items-center gap-1.5 hover:text-primary transition-colors font-medium"
+                >
+                  <Icon className="w-3.5 h-3.5 text-primary/80" />
+                  <span>{label}</span>
+                </Link>
+              ))}
+            </div>
+          </nav>
         </div>
 
-        <nav className="items-center flex-1 hidden gap-6 text-sm font-medium md:flex">
-          {navLinks.map(({ href, label }) => (
-            <Link
-              key={label}
-              href={href}
-              className="transition-colors text-foreground/60 hover:text-foreground/80"
-              prefetch={false}
-            >
-              {label}
-            </Link>
-          ))}
-        </nav>
         <div className="flex items-center justify-end gap-2">
           {/* Mobile Menu */}
           <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="md:hidden">
+              <Button variant="ghost" size="icon" className="md:hidden rounded-xl">
                 <MenuIcon className="w-6 h-6" />
                 <span className="sr-only">Toggle Menu</span>
               </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="w-[300px] sm:w-[400px] flex flex-col p-0">
-              <SheetHeader className="p-4 border-b">
+            <SheetContent side="left" className="w-[310px] sm:w-[360px] flex flex-col p-0">
+              <SheetHeader className="p-5 border-b border-border/60">
                  <SheetTitle className="sr-only">Menú Principal</SheetTitle>
                  <Logo />
               </SheetHeader>
               <div className="flex-1 flex flex-col justify-between overflow-y-auto">
-                <nav className="p-6 text-lg font-medium space-y-4">
-                  {navLinks.map(({ href, label }) => (
-                    <button
-                      key={label}
-                      onClick={() => handleNavigation(href)}
-                      className="w-full text-left block transition-colors text-foreground hover:text-primary"
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <nav className="p-5 space-y-1.5">
+                  {navLinks.map(({ href, label }) => {
+                    const active = isActiveLink(href);
+                    return (
+                      <button
+                        key={label}
+                        onClick={() => handleNavigation(href)}
+                        className={cn(
+                          "w-full text-left block transition-colors px-3.5 py-2.5 rounded-xl text-base",
+                          active
+                            ? "bg-primary/10 text-primary font-semibold"
+                            : "text-foreground/80 hover:text-primary hover:bg-muted/50 font-medium"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+
+                  <div className="pt-3 pb-1">
+                    <p className="px-3.5 pb-1.5 text-xs font-semibold text-muted-foreground">
+                      Explorar por categoría
+                    </p>
+                    <div className="grid grid-cols-1 gap-1">
+                      {categoryQuickLinks.map(({ href, label, icon: Icon }) => (
+                        <button
+                          key={href}
+                          onClick={() => handleNavigation(href)}
+                          className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground/75 hover:text-primary hover:bg-muted/50 transition-colors"
+                        >
+                          <Icon className="w-4 h-4 text-primary" />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   
-                   {user && (
+                  {user && (
                     <>
-                        <div className="w-full border-t my-4"></div>
-                        <h3 className="text-sm font-semibold text-muted-foreground px-2">{t('my_account')}</h3>
-                        {userRole === 'admin' && <button onClick={() => handleNavigation('/admin/dashboard')} className="w-full text-left flex items-center gap-2 text-foreground hover:text-primary"><LayoutDashboard />{t('admin_panel')}</button>}
-                        {userRole === 'employee' && <button onClick={() => handleNavigation('/employee/dashboard')} className="w-full text-left flex items-center gap-2 text-foreground hover:text-primary"><LayoutDashboard />{t('employee_panel')}</button>}
-                         <button onClick={() => handleNavigation('/profile')} className="w-full text-left flex items-center gap-2 text-foreground hover:text-primary"><UserCog />Mis Datos</button>
-                        <button onClick={() => handleNavigation('/profile/my-trips')} className="w-full text-left flex items-center gap-2 text-foreground hover:text-primary"><Plane />{t('my_trips')}</button>
+                        <div className="w-full border-t border-border/60 my-3"></div>
+                        <p className="text-xs font-semibold text-muted-foreground px-3.5 pb-1">{t('my_account')}</p>
+                        {userRole === 'admin' && <button onClick={() => handleNavigation('/admin/dashboard')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><LayoutDashboard className="w-4 h-4 text-primary" />{t('admin_panel')}</button>}
+                        {userRole === 'employee' && <button onClick={() => handleNavigation('/employee/dashboard')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><LayoutDashboard className="w-4 h-4 text-primary" />{t('employee_panel')}</button>}
+                        <button onClick={() => handleNavigation('/profile')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><UserCog className="w-4 h-4 text-primary" />Mis Datos</button>
+                        <button onClick={() => handleNavigation('/profile/my-trips')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Plane className="w-4 h-4 text-primary" />{t('my_trips')}</button>
                         {availableRoles.length > 1 && (
-                             <button onClick={() => handleNavigation('/login/select-role')} className="w-full text-left flex items-center gap-2 text-foreground hover:text-primary"><Shuffle />Cambiar de Panel</button>
+                             <button onClick={() => handleNavigation('/login/select-role')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Shuffle className="w-4 h-4 text-primary" />Cambiar de Panel</button>
                         )}
                     </>
-                   )}
+                  )}
                    
-                   <div className="w-full border-t my-4"></div>
-                   <button onClick={() => handleNavigation('/settings')} className="w-full text-left flex items-center gap-2 text-foreground hover:text-primary"><Settings />Ajustes</button>
+                  <div className="w-full border-t border-border/60 my-3"></div>
+                  <button onClick={() => handleNavigation('/settings')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Settings className="w-4 h-4 text-primary" />Ajustes</button>
                 </nav>
-                <div className="p-4 mt-auto space-y-4 border-t">
+                <div className="p-4 mt-auto space-y-4 border-t border-border/60 bg-muted/20">
                     <div className="flex justify-between items-center px-2">
-                        <span className="text-sm text-muted-foreground">Opciones</span>
+                        <span className="text-xs font-medium text-muted-foreground">Apariencia e idioma</span>
                         <div className="flex gap-1">
                             <LanguageToggle />
                             <ThemeToggle />
                         </div>
                     </div>
                     {user ? (
-                         <Button onClick={handleLogout} className="w-full" variant="outline">
+                         <Button onClick={handleLogout} className="w-full rounded-xl" variant="outline">
                             <LogOut className="w-4 h-4 mr-2" />
                             {t('auth.logout')}
                          </Button>
                     ) : (
                         <div className="grid grid-cols-2 gap-2">
-                            <Button asChild className="w-full" variant="outline">
+                            <Button asChild className="w-full rounded-xl" variant="outline">
                             <Link href="/login" onClick={() => setIsSheetOpen(false)}>
                                 <LogInIcon className="w-4 h-4 mr-2" />
                                 {t('auth.login')}
                             </Link>
                             </Button>
-                            <Button asChild className="w-full">
+                            <Button asChild className="w-full rounded-xl">
                             <Link href="/login?mode=register" onClick={() => setIsSheetOpen(false)}>
                                 <UserPlus className="w-4 h-4 mr-2" />
                                 {t('auth.register')}
@@ -154,63 +213,63 @@ export function SiteHeader() {
             </SheetContent>
           </Sheet>
            
-           {/* Desktop Menu */}
-           <div className="hidden md:flex items-center gap-2">
-             <LanguageToggle />
-             <ThemeToggle />
+          {/* Desktop Menu */}
+          <div className="hidden md:flex items-center gap-2">
+            <LanguageToggle />
+            <ThemeToggle />
             {user ? (
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" className="relative h-8 w-8 rounded-full">
-                            <Avatar className="h-8 w-8">
+                        <Button variant="ghost" className="relative h-9 w-9 rounded-full ring-2 ring-primary/20 hover:ring-primary/50 transition-all ml-1">
+                            <Avatar className="h-9 w-9">
                                 <AvatarImage src={''} alt={(user as any).name || 'Usuario'} />
-                                <AvatarFallback>{(user as any).name?.charAt(0) || 'U'}</AvatarFallback>
+                                <AvatarFallback className="bg-primary/10 text-primary font-semibold">{(user as any).name?.charAt(0) || 'U'}</AvatarFallback>
                             </Avatar>
                         </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
+                    <DropdownMenuContent align="end" className="w-52 rounded-xl">
                         <DropdownMenuLabel>{t('my_account')}</DropdownMenuLabel>
                         <DropdownMenuSeparator/>
-                        {userRole === 'admin' && <DropdownMenuItem asChild><Link href="/admin/dashboard"><LayoutDashboard className="mr-2"/>{t('admin_panel')}</Link></DropdownMenuItem>}
-                        {userRole === 'employee' && <DropdownMenuItem asChild><Link href="/employee/dashboard"><LayoutDashboard className="mr-2"/>{t('employee_panel')}</Link></DropdownMenuItem>}
-                         <DropdownMenuItem asChild>
-                            <Link href="/profile"><UserCog className="mr-2"/>Mis Datos</Link>
-                         </DropdownMenuItem>
-                         <DropdownMenuItem asChild>
-                            <Link href="/settings"><Settings className="mr-2"/>Ajustes</Link>
-                         </DropdownMenuItem>
+                        {userRole === 'admin' && <DropdownMenuItem asChild><Link href="/admin/dashboard"><LayoutDashboard className="mr-2 h-4 w-4"/>{t('admin_panel')}</Link></DropdownMenuItem>}
+                        {userRole === 'employee' && <DropdownMenuItem asChild><Link href="/employee/dashboard"><LayoutDashboard className="mr-2 h-4 w-4"/>{t('employee_panel')}</Link></DropdownMenuItem>}
                         <DropdownMenuItem asChild>
-                           <Link href="/profile/my-trips"><Plane className="mr-2"/>{t('my_trips')}</Link>
+                            <Link href="/profile"><UserCog className="mr-2 h-4 w-4"/>Mis Datos</Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                            <Link href="/settings"><Settings className="mr-2 h-4 w-4"/>Ajustes</Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                           <Link href="/profile/my-trips"><Plane className="mr-2 h-4 w-4"/>{t('my_trips')}</Link>
                         </DropdownMenuItem>
                         {availableRoles.length > 1 && (
                             <DropdownMenuItem asChild>
-                                <Link href="/login/select-role"><Shuffle className="mr-2"/>Cambiar de Panel</Link>
+                                <Link href="/login/select-role"><Shuffle className="mr-2 h-4 w-4"/>Cambiar de Panel</Link>
                             </DropdownMenuItem>
                         )}
                         <DropdownMenuSeparator/>
                         <DropdownMenuItem onClick={handleLogout} className="text-destructive">
-                            <LogOut className="mr-2"/>
+                            <LogOut className="mr-2 h-4 w-4"/>
                             {t('auth.logout')}
                         </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
             ) : (
-                <>
-                    <Button asChild variant="ghost">
+                <div className="flex items-center gap-2 ml-1">
+                    <Button asChild variant="ghost" size="sm" className="rounded-xl font-medium">
                         <Link href="/login">
-                        <LogInIcon className="w-4 h-4 mr-2" />
+                        <LogInIcon className="w-4 h-4 mr-1.5" />
                         {t('auth.login')}
                         </Link>
                     </Button>
-                    <Button asChild>
+                    <Button asChild size="sm" className="rounded-xl font-semibold shadow-sm">
                         <Link href="/login?mode=register">
-                        <UserPlus className="w-4 h-4 mr-2" />
+                        <UserPlus className="w-4 h-4 mr-1.5" />
                         {t('auth.register')}
                         </Link>
                     </Button>
-                </>
+                </div>
             )}
-           </div>
+          </div>
         </div>
       </div>
     </header>

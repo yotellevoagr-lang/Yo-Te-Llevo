@@ -1,7 +1,6 @@
-
 "use client"
 
-import { useState, useEffect, useMemo, useCallback, useRef } from "react"
+import { useState, useEffect, useMemo, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Image from "next/image"
 import { SiteHeader } from "@/components/site-header"
@@ -13,28 +12,25 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { useToast } from "@/hooks/use-toast"
 import { getTourById, savePassenger, saveReservation, getAllFromCollection_client, getDocumentById, saveDocument } from "@/lib/firestore-services"
-import type { Tour, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote, GeneralSettings } from "@/lib/types"
+import type { Tour, TourCategory, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote } from "@/lib/types"
 import { DatePicker } from "@/components/ui/date-picker"
-import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, HeartIcon, ArrowRight, ShieldCheck, Trash2, Loader2, InfoIcon, Video, Edit, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus } from "lucide-react"
+import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2 } from "lucide-react"
 import Link from "next/link"
 import { Checkbox } from "@/components/ui/checkbox"
 import { getDisplayUrl, cn } from "@/lib/utils"
 import { useAuth } from "@/components/auth/auth-provider"
-import Autoplay from "embla-carousel-autoplay"
-import {
-  Carousel,
-  CarouselContent,
-  CarouselItem,
-  CarouselNext,
-  CarouselPrevious,
-} from "@/components/ui/carousel"
 import { useGeoAccess } from "@/hooks/use-geo-access"
 import { PassengerForm } from "@/components/admin/passenger-form"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import argentinaGeoData from '@/lib/argentina-geo.json';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import argentinaGeoData from '@/lib/argentina-geo.json'
 import { ScrollArea } from "@/components/ui/scroll-area"
 
+const CATEGORY_META: Record<TourCategory, { label: string; sub: string; icon: typeof Compass }> = {
+    miniturismo: { label: 'Miniturismo', sub: 'Escapadas y traslados del día', icon: Compass },
+    nacional: { label: 'Nacional', sub: 'Salidas por toda Argentina', icon: MapPin },
+    internacional: { label: 'Internacional', sub: 'Destinos del mundo', icon: Globe },
+};
 
 type ActiveMedia = {
     url: string;
@@ -42,7 +38,7 @@ type ActiveMedia = {
 }
 
 interface GeoVerificationCardProps {
-    status: 'prompting' | 'denied' | 'checking';
+    status: 'prompting' | 'denied' | 'checking' | 'loading';
     onAllow: () => void;
     onManualSubmit: (province: string, city: string) => void;
     manualLocation: { province: string; city: string } | null;
@@ -50,7 +46,6 @@ interface GeoVerificationCardProps {
 }
 
 function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, mainWhatsappNumber }: GeoVerificationCardProps) {
-    const { user } = useAuth();
     const [province, setProvince] = useState(manualLocation?.province || "");
     const [city, setCity] = useState(manualLocation?.city || "");
     const [localities, setLocalities] = useState<string[]>([]);
@@ -60,7 +55,6 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, 
         if (province) {
             const provinceData = argentinaGeoData.localidades as Record<string, string[]>;
             setLocalities(provinceData[province] || []);
-            // Don't reset city if it already exists for this province
             if (!provinceData[province]?.includes(city)) {
                  setCity("");
             }
@@ -103,10 +97,10 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, 
 
     if (status === 'denied') {
         return (
-            <Card className="border-destructive bg-destructive/5 animate-fade-in-up">
+            <Card className="border-destructive/50 bg-destructive/5 rounded-2xl animate-fade-in-up">
                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-destructive">
-                        <MapPin className="w-6 h-6"/>
+                    <CardTitle className="flex items-center gap-2 text-destructive font-headline">
+                        <MapPin className="w-5 h-5"/>
                         Fuera de la Zona de Servicio
                     </CardTitle>
                     <CardDescription className="text-destructive/90">
@@ -116,8 +110,8 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, 
                 <CardContent className="space-y-4 text-center">
                     {voteState === 'idle' ? (
                         <>
-                            <p className="font-semibold">¿Te gustaría que lleguemos a tu zona?</p>
-                            <Button variant="secondary" className="w-full" onClick={handleVote} disabled={isLoading}>
+                            <p className="font-semibold text-sm">¿Te gustaría que lleguemos a tu zona?</p>
+                            <Button variant="secondary" className="w-full rounded-xl" onClick={handleVote} disabled={isLoading}>
                                 {isLoading ? <Loader2 className="animate-spin w-4 h-4 mr-2"/> : <ThumbsUp className="w-4 h-4 mr-2"/>}
                                 ¡Sí, quiero que lleguen a mi zona!
                             </Button>
@@ -125,9 +119,9 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, 
                     ) : (
                         <div className="space-y-3 animate-fade-in-up">
                             <p className="font-semibold text-primary">¡Gracias por tu voto!</p>
-                            <p className="text-sm text-muted-foreground">Si quieres, puedes comunicarte con nosotros para ver si podemos coordinar una alternativa para tu viaje.</p>
+                            <p className="text-sm text-muted-foreground">Si querés, podés comunicarte con nosotros para ver si podemos coordinar una alternativa para tu viaje.</p>
                             {whatsappLink && (
-                                <Button asChild className="w-full">
+                                <Button asChild className="w-full rounded-xl">
                                     <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
                                         <MessageSquare className="w-4 h-4 mr-2"/>
                                         Contactar por WhatsApp
@@ -142,37 +136,36 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, 
     }
 
     return (
-        <Card className="border-primary bg-primary/5 animate-fade-in-up">
+        <Card className="border-primary/40 bg-primary/5 rounded-2xl animate-fade-in-up">
             <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-primary">
-                    <MapPin className="w-6 h-6"/>
+                <CardTitle className="flex items-center gap-2 text-primary font-headline">
+                    <MapPin className="w-5 h-5"/>
                     Verificación de Zona de Servicio
                 </CardTitle>
-                <CardDescription className="text-primary/90">
-                    Nuestra página usa un sistema de radio de cobertura y se necesita saber su ubicación para solicitar reserva.
+                <CardDescription className="text-foreground/80">
+                    Para continuar con tu reserva online necesitamos confirmar tu localidad de salida.
                     Actualmente operamos en San Lorenzo, Santa Fe y alrededores.
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-                <Button onClick={onAllow} size="lg" className="w-full" disabled={isLoading}>
+                <Button onClick={onAllow} size="lg" className="w-full rounded-xl font-semibold" disabled={isLoading}>
                    {isLoading && <Loader2 className="w-4 h-4 mr-2 animate-spin"/>}
-                    Usar Ubicación
+                    Usar mi ubicación actual
                 </Button>
                 
                 <div className="relative flex items-center">
-                    <div className="flex-grow border-t border-muted-foreground/30"></div>
-                    <span className="flex-shrink mx-4 text-xs text-muted-foreground uppercase">O</span>
-                    <div className="flex-grow border-t border-muted-foreground/30"></div>
+                    <div className="flex-grow border-t border-border"></div>
+                    <span className="flex-shrink mx-4 text-xs text-muted-foreground uppercase font-semibold">o elegí manualmente</span>
+                    <div className="flex-grow border-t border-border"></div>
                 </div>
 
                 <div className="space-y-3">
-                    <Label className="font-semibold text-center block">Ingresa tu ubicación manualmente:</Label>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                             <Label htmlFor="province">Provincia</Label>
                              <Select value={province} onValueChange={setProvince} disabled={isLoading}>
-                                <SelectTrigger id="province">
-                                    <SelectValue placeholder="Selecciona una provincia" />
+                                <SelectTrigger id="province" className="rounded-xl bg-background">
+                                    <SelectValue placeholder="Seleccioná una provincia" />
                                 </SelectTrigger>
                                 <SelectContent>
                                     <ScrollArea className="h-72">
@@ -183,11 +176,11 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, 
                                 </SelectContent>
                             </Select>
                         </div>
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                             <Label htmlFor="city">Localidad</Label>
                             <Select value={city} onValueChange={setCity} disabled={!province || isLoading}>
-                                <SelectTrigger id="city">
-                                    <SelectValue placeholder="Selecciona una localidad" />
+                                <SelectTrigger id="city" className="rounded-xl bg-background">
+                                    <SelectValue placeholder="Seleccioná una localidad" />
                                 </SelectTrigger>
                                 <SelectContent>
                                     <ScrollArea className="h-72">
@@ -199,7 +192,7 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, 
                             </Select>
                         </div>
                     </div>
-                    <Button onClick={handleManualSubmit} variant="secondary" className="w-full" disabled={!province || !city || isLoading}>
+                    <Button onClick={handleManualSubmit} variant="secondary" className="w-full rounded-xl font-semibold" disabled={!province || !city || isLoading}>
                         {isLoading && <Loader2 className="w-4 h-4 mr-2 animate-spin"/>}
                         Comprobar Ubicación Manual
                     </Button>
@@ -243,15 +236,12 @@ const formatTimeWithUnit = (timeString?: string): string | null => {
     const hasNumber = /\d/.test(processedString);
 
     if (!hasNumber) {
-        return processedString; // Return as is if no numbers (e.g., "A confirmar")
+        return processedString;
     }
 
-    // Standardize hour units to "hs"
     processedString = processedString.replace(/\b(horas|hora|hrs)\b/gi, 'hs');
 
-    // Add "hs" if no unit is present after a number
     if (!/\d\s*hs/i.test(processedString) && !/\b(hs)\b/i.test(processedString)) {
-        // Find the last number and insert " hs" after it
         const match = processedString.match(/(\d+)(?=\D*$)/);
         if (match) {
             const lastNumberIndex = processedString.lastIndexOf(match[1]);
@@ -282,14 +272,14 @@ const CollapsibleDescription = ({ text }: { text: string }) => {
 
     return (
         <div
-            className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-wrap cursor-pointer relative group p-4 border rounded-lg shadow-sm bg-background"
+            className="prose prose-sm max-w-none text-foreground/85 whitespace-pre-wrap cursor-pointer relative group p-5 border border-border/70 rounded-2xl bg-muted/25 leading-relaxed"
             onClick={() => setIsExpanded(!isExpanded)}
         >
             <p>{displayText}</p>
             {hasSplitPoint && (
-                <div className="absolute -bottom-2 right-2 flex items-center gap-1 text-xs font-semibold text-primary/80 transition-opacity">
-                    <span>{isExpanded ? "Mostrar menos" : "Mostrar más"}</span>
-                    <ChevronsUpDown className={cn("w-3 h-3 transition-transform", isExpanded && "rotate-180")} />
+                <div className="mt-3 pt-2 border-t border-border/50 flex items-center justify-end gap-1 text-xs font-semibold text-primary">
+                    <span>{isExpanded ? "Mostrar menos detalles" : "Ver itinerario y detalles completos"}</span>
+                    <ChevronsUpDown className={cn("w-3.5 h-3.5 transition-transform", isExpanded && "rotate-180")} />
                 </div>
             )}
         </div>
@@ -302,10 +292,6 @@ export default function BookingPage() {
   const { toast } = useToast()
   const { user: loggedInUser, userRole, loading: authLoading } = useAuth();
   const { status: geoStatus, checkBrowserPermission, checkManualLocation, manualLocation, mainWhatsappNumber } = useGeoAccess();
-
-  const autoplay = useRef(
-    Autoplay({ delay: 5000, stopOnInteraction: true })
-  )
 
   const [tour, setTour] = useState<Tour | null>(null)
   const [allPassengers, setAllPassengers] = useState<Passenger[]>([])
@@ -341,6 +327,16 @@ export default function BookingPage() {
 
   const [showPassengerTypeDialog, setShowPassengerTypeDialog] = useState(false);
 
+  const handleAddGuestPassenger = useCallback((type: 'familiar' | 'acompanante') => {
+    setShowPassengerTypeDialog(false);
+    const newGuestId = `P-GUEST-${Date.now()}`;
+    setBookingPassengers(prev => [...prev, {
+        id: newGuestId, isNew: true, fullName: "", dni: "",
+        dob: null, phone: "", family: "", nationality: "Argentina", tierId: 'adult',
+        isCompanion: type === 'acompanante'
+    }]);
+  }, []);
+
   const addPassenger = useCallback(() => {
     if (availableSeats <= 0) {
         toast({ title: "No hay más lugares", description: "No hay asientos disponibles para este viaje.", variant: "destructive" });
@@ -355,17 +351,7 @@ export default function BookingPage() {
     } else {
         handleAddGuestPassenger('acompanante');
     }
-  }, [bookingPassengers.length, availableSeats, toast, loggedInUser]);
-
-  const handleAddGuestPassenger = useCallback((type: 'familiar' | 'acompanante') => {
-    setShowPassengerTypeDialog(false);
-    const newGuestId = `P-GUEST-${Date.now()}`;
-    setBookingPassengers(prev => [...prev, {
-        id: newGuestId, isNew: true, fullName: "", dni: "",
-        dob: null, phone: "", family: "", nationality: "Argentina", tierId: 'adult',
-        isCompanion: type === 'acompanante'
-    }]);
-  }, []);
+  }, [bookingPassengers.length, availableSeats, toast, loggedInUser, handleAddGuestPassenger]);
   
   useEffect(() => {
     const sellerIdFromStorage = localStorage.getItem("ytl_employee_id");
@@ -376,26 +362,21 @@ export default function BookingPage() {
       
       const fetchData = async () => {
           try {
-              const tourDataRaw = await getTourById(id as string);
-              
-              const [passengersData, reservationsData, sellersData, layoutsData] = await Promise.all([
-                  getAllFromCollection_client<Passenger>('passengers'),
-                  getAllFromCollection_client<Reservation>('reservations'),
-                  getAllFromCollection_client<Seller>('sellers'),
+              const [tourDataRaw, layoutsData] = await Promise.all([
+                  getTourById(id as string),
                   getDocumentById<any>('settings', 'layouts'),
               ]);
               
               if (!isMounted) return;
               
-              setAllPassengers(passengersData);
-              setReservations(reservationsData);
-              setSellers(sellersData);
               setLayoutConfig(layoutsData);
               
               if (tourDataRaw) {
                 const date = (tourDataRaw.date as any)?.toDate ? (tourDataRaw.date as any).toDate() : new Date(tourDataRaw.date);
                 const tourData = { ...tourDataRaw, date };
-                if (new Date(tourData.date) >= new Date()) {
+                const startOfToday = new Date();
+                startOfToday.setHours(0, 0, 0, 0);
+                if (new Date(tourData.date) >= startOfToday) {
                   setTour(tourData);
                   if (tourData.backgroundImage) {
                       setActiveMedia({ url: tourData.backgroundImage, type: 'image' });
@@ -404,9 +385,20 @@ export default function BookingPage() {
                   }
                 }
               }
+              setIsLoading(false);
+
+              // Load reservations, passengers, and sellers in the background without blocking initial page render
+              const [passengersData, reservationsData, sellersData] = await Promise.all([
+                  getAllFromCollection_client<Passenger>('passengers').catch(() => [] as Passenger[]),
+                  getAllFromCollection_client<Reservation>('reservations').catch(() => [] as Reservation[]),
+                  getAllFromCollection_client<Seller>('sellers').catch(() => [] as Seller[]),
+              ]);
+              if (!isMounted) return;
+              setAllPassengers(passengersData);
+              setReservations(reservationsData);
+              setSellers(sellersData);
           } catch (error) {
               console.error("Error loading booking data:", error);
-          } finally {
               if (isMounted) {
                   setIsLoading(false);
               }
@@ -448,7 +440,6 @@ export default function BookingPage() {
               setInitialPassengerAdded(true);
           }
       } else if (!authLoading) {
-          // Only add guest passenger after auth check is complete and no user is logged in
           const newGuestId = `P-GUEST-${Date.now()}`;
           setBookingPassengers([{
               id: newGuestId, isNew: true, fullName: "", dni: "",
@@ -513,10 +504,20 @@ export default function BookingPage() {
   const handleGuestInsurance = (passengerId: string, checked: boolean) => {
     setInsuredGuestIds(prev => checked ? [...prev, passengerId] : prev.filter(id => id !== passengerId));
   }
-  
-  const handleViewMedia = (item: {url: string, type: 'image' | 'video'}) => {
-    setActiveMedia({ url: item.url, type: item.type });
-  }
+
+  const childTier = tour?.pricingTiers?.find(t => t.name.toLowerCase().includes('niño') || t.name.toLowerCase().includes('menor'));
+
+  const totalPrice = useMemo(() => {
+    if (!tour) return 0;
+    const basePrice = bookingPassengers.reduce((total, p) => {
+        const age = calculateAge(p.dob);
+        let tierPrice = tour.price;
+        if (childTier && age < 12) { tierPrice = childTier.price; }
+        return total + tierPrice;
+    }, 0);
+    const insuranceCost = (tour.insurance?.active ? insuredGuestIds.length * tour.insurance.cost : 0);
+    return basePrice + insuranceCost;
+  }, [tour, bookingPassengers, childTier, insuredGuestIds]);
 
   const handleConfirmReservation = async () => {
     if (!tour || isSubmitting) return;
@@ -525,7 +526,7 @@ export default function BookingPage() {
       if (!isProfileComplete(passenger)) {
         toast({
           title: "Datos incompletos",
-          description: `Por favor, completa nombre, DNI y fecha de nacimiento para todos los pasajeros. Falta información para "${passenger.fullName || 'un pasajero'}".`,
+          description: `Por favor, completá nombre, DNI y fecha de nacimiento para todos los pasajeros. Falta información para "${passenger.fullName || 'un pasajero'}".`,
           variant: "destructive"
         });
         return;
@@ -535,7 +536,7 @@ export default function BookingPage() {
     setIsSubmitting(true);
     
     if (bookingPassengers.length === 0) {
-        toast({ title: "No hay pasajeros", description: "Debes añadir al menos un pasajero.", variant: "destructive" });
+        toast({ title: "No hay pasajeros", description: "Debés añadir al menos un pasajero.", variant: "destructive" });
         setIsSubmitting(false);
         return;
     }
@@ -556,7 +557,6 @@ export default function BookingPage() {
         return;
     }
 
-    // DNI Duplication Check
     const allPassengersForTour = await getAllFromCollection_client<Passenger>('passengers');
     const passengerIdsInTour = new Set(reservationsForThisTour.flatMap(r => r.passengerIds));
     const passengersInTour = allPassengersForTour.filter(p => passengerIdsInTour.has(p.id));
@@ -585,7 +585,6 @@ export default function BookingPage() {
     const mainPassengerData = bookingPassengers[0];
     const familyName = mainPassengerData.family || (mainPassengerData.fullName ? `Familia ${mainPassengerData.fullName.split(' ').pop()}` : '');
 
-
     for (const bp of bookingPassengers) {
         let passengerIdToSave: string;
 
@@ -607,7 +606,6 @@ export default function BookingPage() {
                  passengerIdToSave = await savePassenger(newPassenger);
             }
         } else {
-            // It's an existing user, just update their info if it was missing.
             const passengerToUpdate: Partial<Passenger> = { id: bp.id };
             let needsUpdate = false;
             if (bp.phone && (!allPassengers.find(p=>p.id===bp.id)?.phone)) {
@@ -675,20 +673,6 @@ export default function BookingPage() {
     toast({ title: "Datos del pasajero actualizados." });
   }
 
-  const childTier = tour?.pricingTiers?.find(t => t.name.toLowerCase().includes('niño') || t.name.toLowerCase().includes('menor'));
-
-  const totalPrice = useMemo(() => {
-    if (!tour) return 0;
-    const basePrice = bookingPassengers.reduce((total, p) => {
-        const age = calculateAge(p.dob);
-        let tierPrice = tour.price;
-        if (childTier && age < 12) { tierPrice = childTier.price; }
-        return total + tierPrice;
-    }, 0);
-    const insuranceCost = (tour.insurance?.active ? insuredGuestIds.length * tour.insurance.cost : 0);
-    return basePrice + insuranceCost;
-  }, [tour, bookingPassengers, childTier, insuredGuestIds]);
-
   const currencySymbol = tour?.currency === 'USD' ? 'U$S' : '$';
   const isSoldOut = availableSeats <= 0;
   
@@ -699,7 +683,7 @@ export default function BookingPage() {
   const formattedPresentationTime = formatTimeWithUnit(tour?.presentationTime);
   const formattedDepartureTime = formatTimeWithUnit(tour?.departureTime);
 
-   const allMedia = useMemo(() => {
+  const allMedia = useMemo(() => {
     if (!tour) return [];
     const media: (GalleryItem & { isNew?: boolean })[] = [];
     if (tour.backgroundImage) {
@@ -707,33 +691,34 @@ export default function BookingPage() {
     }
     if (tour.gallery) {
       tour.gallery.forEach(item => {
-        // Avoid adding if it's already the background image
         if (item.url !== tour.backgroundImage) {
           media.push(item);
         }
       });
     }
-    // Remove duplicates by URL
     return media.filter((v, i, a) => a.findIndex(t => t.url === v.url) === i);
   }, [tour]);
 
+  const displayedMedia = activeMedia || (allMedia.length > 0 ? { url: allMedia[0].url, type: allMedia[0].type } : null);
+  const categoryInfo = tour?.category ? CATEGORY_META[tour.category] : null;
+  const CategoryIcon = categoryInfo?.icon || Compass;
 
   if (isLoading) {
-    return <div className="flex items-center justify-center min-h-screen"><Loader2 className="w-12 h-12 animate-spin text-primary"/></div>;
+    return <div className="flex items-center justify-center min-h-screen"><Loader2 className="w-10 h-10 animate-spin text-primary"/></div>;
   }
   
   if (!tour) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen text-center">
-          <h1 className="text-2xl font-bold">Viaje no encontrado</h1>
-          <p className="text-muted-foreground">Este viaje ya no está disponible o el enlace es incorrecto.</p>
-          <Button asChild className="mt-4"><Link href="/tours">Ver otros viajes</Link></Button>
+      <div className="flex flex-col items-center justify-center min-h-screen text-center p-4">
+          <h1 className="text-2xl font-headline font-bold">Viaje no encontrado</h1>
+          <p className="text-muted-foreground mt-1">Este viaje ya no está disponible o el enlace es incorrecto.</p>
+          <Button asChild className="mt-5 rounded-xl"><Link href="/tours">Ver otros viajes</Link></Button>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-muted/20">
+    <div className="flex flex-col min-h-screen bg-background pb-24 lg:pb-0">
       {editingMember && (
           <PassengerForm
               isOpen={!!editingMember}
@@ -745,211 +730,519 @@ export default function BookingPage() {
           />
       )}
       <Dialog open={showPassengerTypeDialog} onOpenChange={setShowPassengerTypeDialog}>
-          <DialogContent className="max-w-xs">
+          <DialogContent className="max-w-xs rounded-2xl">
               <DialogHeader>
-                  <DialogTitle>Añadir Pasajero</DialogTitle>
+                  <DialogTitle className="font-headline">Añadir Pasajero</DialogTitle>
                   <DialogDescription>¿Qué relación tiene con vos?</DialogDescription>
               </DialogHeader>
               <div className="grid grid-cols-2 gap-3 py-2">
                   <button
-                      className="flex flex-col items-center gap-2 py-5 px-3 rounded-lg border-2 border-muted hover:border-primary hover:bg-primary/5 transition-colors text-center"
+                      className="flex flex-col items-center gap-2 py-5 px-3 rounded-xl border border-border hover:border-primary hover:bg-primary/5 transition-colors text-center"
                       onClick={() => handleAddGuestPassenger('familiar')}
                   >
-                      <Users className="w-8 h-8 text-primary"/>
+                      <Users className="w-7 h-7 text-primary"/>
                       <span className="font-semibold text-sm">Familiar</span>
                       <span className="text-xs text-muted-foreground">Se agrega a tu grupo familiar</span>
                   </button>
                   <button
-                      className="flex flex-col items-center gap-2 py-5 px-3 rounded-lg border-2 border-muted hover:border-muted-foreground hover:bg-muted/50 transition-colors text-center"
+                      className="flex flex-col items-center gap-2 py-5 px-3 rounded-xl border border-border hover:border-primary/40 hover:bg-muted/50 transition-colors text-center"
                       onClick={() => handleAddGuestPassenger('acompanante')}
                   >
-                      <UserPlus className="w-8 h-8 text-muted-foreground"/>
+                      <UserPlus className="w-7 h-7 text-muted-foreground"/>
                       <span className="font-semibold text-sm">Acompañante</span>
                       <span className="text-xs text-muted-foreground">Solo para este viaje</span>
                   </button>
               </div>
           </DialogContent>
       </Dialog>
+
       <SiteHeader />
-      <main className="flex-1 py-12">
+
+      <main className="flex-1 py-8 md:py-12">
         <div className="container">
-          <Button variant="ghost" onClick={() => router.back()} className="mb-8">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Volver a los viajes
-          </Button>
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-3">
-            <div className="lg:col-span-2 space-y-8">
-                <Card className="overflow-hidden shadow-lg">
+          {/* Top Breadcrumb & Category Separation Bar */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 pb-4 border-b border-border/60">
+            <div className="flex items-center gap-2 text-sm">
+              <Button variant="ghost" size="sm" onClick={() => router.back()} className="rounded-xl -ml-2 text-muted-foreground hover:text-foreground">
+                <ArrowLeft className="mr-1.5 h-4 w-4" />
+                Volver
+              </Button>
+              <span className="text-border">/</span>
+              <Link href="/tours" prefetch={false} className="text-muted-foreground hover:text-foreground transition-colors font-medium">
+                Viajes
+              </Link>
+              {categoryInfo && tour.category && (
+                <>
+                  <span className="text-border">/</span>
+                  <Link
+                    href={`/tours?category=${tour.category}`}
+                    prefetch={false}
+                    className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+                  >
+                    <CategoryIcon className="w-3.5 h-3.5" />
+                    {categoryInfo.label}
+                  </Link>
+                </>
+              )}
+            </div>
+
+            {/* Category Switcher Links in Booking View */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <span className="text-xs text-muted-foreground mr-1 hidden md:inline">Categorías:</span>
+              {(['miniturismo', 'nacional', 'internacional'] as const).map((catKey) => {
+                const meta = CATEGORY_META[catKey];
+                const Icon = meta.icon;
+                const isCurrentCat = tour.category === catKey;
+                return (
+                  <Link
+                    key={catKey}
+                    href={`/tours?category=${catKey}`}
+                    prefetch={false}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap border",
+                      isCurrentCat
+                        ? "bg-primary/10 text-primary border-primary/30"
+                        : "bg-card text-muted-foreground border-border/70 hover:text-foreground hover:border-border"
+                    )}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {meta.label}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-start">
+            {/* Left Column: Media Gallery, Trip Info, and Passenger Forms */}
+            <div className="lg:col-span-8 space-y-8">
+                <Card className="overflow-hidden rounded-2xl border-border/80 shadow-sm">
                     <CardContent className="p-0">
-                         <Carousel 
-                            opts={{
-                                loop: true,
-                            }}
-                            className="w-full group"
-                            plugins={[autoplay.current]}
-                            onMouseEnter={autoplay.current.stop}
-                            onMouseLeave={autoplay.current.reset}
-                        >
-                          <CarouselContent>
-                              {allMedia.map((item, index) => (
-                                  <CarouselItem key={item.id}>
-                                      <div className="relative w-full aspect-video bg-muted">
-                                          {item.type === 'image' && ( <Image src={getDisplayUrl(item.url)} alt={`${tour.destination} - ${index + 1}`} fill className="object-cover" priority={index === 0} /> )}
-                                          {item.type === 'video' && ( <video src={getDisplayUrl(item.url)} className="w-full h-full object-cover" autoPlay muted loop playsInline /> )}
-                                      </div>
-                                  </CarouselItem>
-                              ))}
-                          </CarouselContent>
-                          <CarouselPrevious className="absolute left-4 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100" />
-                          <CarouselNext className="absolute right-4 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100" />
-                        </Carousel>
-                        
-                        <div className="p-4 bg-card">
-                             <h1 className="text-3xl sm:text-4xl font-headline text-primary mb-4">{tour.destination}</h1>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-muted-foreground mb-6">
-                                {tour.origin && <div className="flex items-center gap-2"><MapPin className="w-5 h-5 text-primary" /><span>Salida desde {tour.origin}</span></div>}
-                                <div className="flex items-center gap-2"><CalendarIcon className="w-5 h-5 text-primary" /><span>{new Date(tour.date).toLocaleDateString('es-AR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span></div>
-                                {formattedPresentationTime && <div className="flex items-center gap-2"><ClockIcon className="w-5 h-5 text-primary" /><span>Presentación: {formattedPresentationTime}</span></div>}
-                                {formattedDepartureTime && <div className="flex items-center gap-2"><ClockIcon className="w-5 h-5 text-primary" /><span>Salida: {formattedDepartureTime}</span></div>}
+                        {/* Primary Interactive Media Viewer */}
+                        {displayedMedia && (
+                          <div className="relative w-full aspect-[16/10] bg-muted overflow-hidden">
+                            {displayedMedia.type === 'image' ? (
+                              <Image
+                                src={getDisplayUrl(displayedMedia.url)}
+                                alt={tour.destination}
+                                fill
+                                className="object-cover"
+                                priority
+                              />
+                            ) : (
+                              <video
+                                src={getDisplayUrl(displayedMedia.url)}
+                                className="w-full h-full object-cover"
+                                controls
+                                autoPlay
+                                muted
+                                loop
+                                playsInline
+                              />
+                            )}
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30 pointer-events-none" />
+                            <div className="absolute top-4 left-4 right-4 flex items-center justify-between text-xs font-semibold uppercase tracking-widest text-white/95 drop-shadow">
+                              <span>
+                                {categoryInfo ? `Reserva · ${categoryInfo.label}` : 'Reserva de Viaje'}
+                              </span>
+                              {tour.days && tour.nights ? (
+                                <span>{tour.days} Días / {tour.nights} Noches</span>
+                              ) : null}
                             </div>
+                          </div>
+                        )}
+
+                        {/* Interactive Thumbnail Strip */}
+                        {allMedia.length > 1 && (
+                          <div className="flex items-center gap-2.5 p-3.5 bg-muted/30 border-b border-border/60 overflow-x-auto no-scrollbar">
+                            {allMedia.map((item, idx) => {
+                              const isSelected = displayedMedia?.url === item.url;
+                              return (
+                                <button
+                                  key={item.id || idx}
+                                  type="button"
+                                  onClick={() => setActiveMedia({ url: item.url, type: item.type })}
+                                  className={cn(
+                                    "relative h-16 w-24 rounded-xl overflow-hidden shrink-0 border-2 transition-all",
+                                    isSelected
+                                      ? "border-primary ring-2 ring-primary/20 scale-[1.02]"
+                                      : "border-transparent opacity-70 hover:opacity-100"
+                                  )}
+                                >
+                                  {item.type === 'image' ? (
+                                    <Image
+                                      src={getDisplayUrl(item.url)}
+                                      alt={`${tour.destination} miniatura ${idx + 1}`}
+                                      fill
+                                      className="object-cover"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-full bg-black/80 flex items-center justify-center text-white">
+                                      <Video className="w-5 h-5" />
+                                    </div>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                        
+                        {/* Trip Details Header */}
+                        <div className="p-6 sm:p-8 bg-card space-y-6">
+                            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                              <div>
+                                {categoryInfo && (
+                                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary mb-1.5">
+                                    {categoryInfo.label} — {categoryInfo.sub}
+                                  </p>
+                                )}
+                                <h1 className="text-3xl sm:text-4xl font-bold font-headline tracking-tight text-foreground">
+                                  {tour.destination}
+                                </h1>
+                              </div>
+                              <div className="sm:text-right">
+                                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                  Valor por persona
+                                </p>
+                                <p className="text-2xl sm:text-3xl font-extrabold font-headline text-primary tabular-nums">
+                                  {currencySymbol}{Number(tour.price).toLocaleString('es-AR')}
+                                </p>
+                              </div>
+                            </div>
+
+                            {/* Key Highlights 4-Grid */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+                                <div className="p-3.5 rounded-xl border border-border/70 bg-background/60 flex items-start gap-3">
+                                    <CalendarIcon className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                                    <div>
+                                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Fecha de salida</p>
+                                        <p className="text-sm font-semibold text-foreground mt-0.5 capitalize">
+                                            {new Date(tour.date).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {(tour.departurePoint || tour.origin) && (
+                                    <div className="p-3.5 rounded-xl border border-border/70 bg-background/60 flex items-start gap-3">
+                                        <MapPin className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                                        <div>
+                                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Punto de salida</p>
+                                            <p className="text-sm font-semibold text-foreground mt-0.5 line-clamp-2">
+                                                {tour.departurePoint || tour.origin}
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {(formattedPresentationTime || formattedDepartureTime) && (
+                                    <div className="p-3.5 rounded-xl border border-border/70 bg-background/60 flex items-start gap-3">
+                                        <ClockIcon className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                                        <div>
+                                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Horarios</p>
+                                            <p className="text-sm font-semibold text-foreground mt-0.5">
+                                                {formattedDepartureTime ? `Salida ${formattedDepartureTime}` : `Pres. ${formattedPresentationTime}`}
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="p-3.5 rounded-xl border border-border/70 bg-background/60 flex items-start gap-3">
+                                    <TicketIcon className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                                    <div>
+                                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Disponibilidad</p>
+                                        <p className={cn("text-sm font-bold mt-0.5 tabular-nums", availableSeats > 5 ? "text-emerald-600" : "text-amber-600")}>
+                                            {isSoldOut ? 'Cupos agotados' : `${availableSeats} lugares libres`}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+
                             {tour.description && <CollapsibleDescription text={tour.description} />}
                         </div>
                     </CardContent>
                 </Card>
 
-                {existingReservationForUser ? (
-                    <Card className="bg-primary/10 border-primary">
-                        <CardHeader className="text-center">
-                            <CardTitle>Ya tienes una reserva</CardTitle>
-                            <CardDescription>
-                                Detectamos que ya tienes una reserva para este viaje. Si quieres modificarla, añadir más personas o tienes alguna consulta, por favor, ponte en contacto con la agencia.
-                            </CardDescription>
-                        </CardHeader>
-                    </Card>
-                ) : (geoStatus !== 'allowed') ? (
-                     <GeoVerificationCard 
-                        status={geoStatus}
-                        onAllow={checkBrowserPermission}
-                        onManualSubmit={checkManualLocation}
-                        manualLocation={manualLocation}
-                        mainWhatsappNumber={mainWhatsappNumber}
-                    />
-                ) : (
-                    <fieldset disabled={isSubmitting}>
-                        <Card className={cn("shadow-lg", isSubmitting && "bg-muted/50")}>
-                            <CardHeader>
-                            <CardTitle className="flex items-center gap-3 text-2xl"><UsersIcon className="w-8 h-8 text-primary"/> Datos de los Pasajeros</CardTitle>
-                            <CardDescription>
-                                {isSoldOut ? 'Este viaje está agotado.' : 'Selecciona quiénes viajan. Si faltan datos, te pediremos que los completes.'}
-                            </CardDescription>
-                            </CardHeader>
-                            
-                            <CardContent className="space-y-6">
-                                {bookingPassengers.map((passenger, index) => {
-                                    const isMainPassenger = index === 0;
-                                    return (
-                                        <div key={passenger.id} className="p-4 border rounded-lg bg-background">
-                                            <div className="flex justify-between items-center mb-2">
-                                                <h3 className="font-semibold text-lg">{isMainPassenger ? 'Pasajero Principal' : (passenger.isCompanion === false ? 'Familiar' : 'Acompañante')}</h3>
-                                                {!isMainPassenger && (
-                                                    <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive hover:bg-destructive/10" onClick={() => removePassenger(passenger.id)}><Trash2 className="w-4 h-4"/></Button>
-                                                )}
-                                            </div>
-                                            {isProfileComplete(passenger) ? (
-                                                <div className="flex items-center justify-between">
-                                                    <p>{passenger.fullName}</p>
-                                                    <Button variant="link" onClick={() => setEditingMember(passenger as BookingPassenger)}>Editar</Button>
-                                                </div>
-                                            ) : (
-                                                <div className="space-y-4 pt-2">
-                                                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                                                        <div className="space-y-2"><Label>Nombre Completo</Label><Input value={passenger.fullName} onChange={(e) => handlePassengerChange(passenger.id, 'fullName', e.target.value)} placeholder="Ej: Juan Carlos Pérez" /></div>
-                                                        <div className="space-y-2"><Label>DNI</Label><Input value={passenger.dni} onChange={(e) => handlePassengerChange(passenger.id, 'dni', e.target.value)} placeholder="Sin puntos ni espacios" /></div>
-                                                        {isMainPassenger && <div className="space-y-2"><Label>Teléfono (Obligatorio)</Label><Input value={passenger.phone || ''} onChange={(e) => handlePassengerChange(passenger.id, 'phone', e.target.value)} placeholder="Ej: 1122334455" /></div>}
-                                                        <div className="space-y-2"><Label>Fecha de nacimiento</Label><DatePicker date={passenger.dob} setDate={(d) => handlePassengerChange(passenger.id, 'dob', d)} placeholder="Seleccionar fecha" captionLayout="dropdown-buttons" fromYear={new Date().getFullYear() - 100} toYear={new Date().getFullYear()} /></div>
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )
-                                })}
-                                
-                                {familyMembers.length > 0 && (
-                                    <div className="p-4 border rounded-lg space-y-3">
-                                        <Label className="font-semibold flex items-center gap-2"><Users className="w-5 h-5" />Añadir desde mi grupo familiar</Label>
-                                        {familyMembers.map(member => {
-                                            const isMemberComplete = isProfileComplete(member);
-                                            const isSelected = bookingPassengers.some(bp => bp.id === member.id);
-                                            return (
-                                                <div key={member.id} className="flex items-center justify-between p-2 rounded-md hover:bg-muted/50">
-                                                    <div className="flex items-center gap-2">
-                                                        <Checkbox id={`member-${member.id}`} checked={isSelected} onCheckedChange={(checked) => checked === true ? addFamilyMemberToBooking(member) : removePassenger(member.id)} />
-                                                        <Label htmlFor={`member-${member.id}`} className="font-normal cursor-pointer">{member.fullName}</Label>
-                                                    </div>
-                                                    {!isMemberComplete && (
-                                                        <Button variant="outline" size="sm" onClick={() => setEditingMember(member as BookingPassenger)}>Completar Datos</Button>
-                                                    )}
-                                                </div>
-                                            )
-                                        })}
-                                    </div>
-                                )}
+                {/* Passenger Form Section */}
+                <div id="passengers-form-section">
+                  {existingReservationForUser ? (
+                      <Card className="bg-primary/5 border-primary/40 rounded-2xl">
+                          <CardHeader className="text-center">
+                              <CardTitle className="font-headline">Ya tenés una reserva activa para este viaje</CardTitle>
+                              <CardDescription>
+                                  Detectamos que ya tenés una reserva registrada para esta salida. Si querés modificarla, sumar más personas o tenés alguna consulta, comunicate con nosotros.
+                              </CardDescription>
+                          </CardHeader>
+                      </Card>
+                  ) : (geoStatus !== 'allowed') ? (
+                       <GeoVerificationCard 
+                          status={geoStatus}
+                          onAllow={checkBrowserPermission}
+                          onManualSubmit={checkManualLocation}
+                          manualLocation={manualLocation}
+                          mainWhatsappNumber={mainWhatsappNumber}
+                      />
+                  ) : (
+                      <fieldset disabled={isSubmitting}>
+                          <Card className={cn("rounded-2xl border-border/80 shadow-sm", isSubmitting && "bg-muted/50")}>
+                              <CardHeader className="pb-4 border-b border-border/60">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                  <div>
+                                    <CardTitle className="flex items-center gap-2.5 text-xl sm:text-2xl font-headline">
+                                      <UsersIcon className="w-6 h-6 text-primary"/>
+                                      Datos de los Pasajeros
+                                    </CardTitle>
+                                    <CardDescription className="mt-1">
+                                      {isSoldOut ? 'Este viaje está agotado.' : 'Completá los datos de cada viajero para generar tu solicitud de reserva.'}
+                                    </CardDescription>
+                                  </div>
+                                  <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+                                    {bookingPassengers.length} {bookingPassengers.length === 1 ? 'pasajero' : 'pasajeros'}
+                                  </span>
+                                </div>
+                              </CardHeader>
+                              
+                              <CardContent className="space-y-5 pt-6">
+                                  {bookingPassengers.map((passenger, index) => {
+                                      const isMainPassenger = index === 0;
+                                      const complete = isProfileComplete(passenger);
+                                      return (
+                                          <div key={passenger.id} className="p-5 border border-border/80 rounded-2xl bg-background/70 space-y-4">
+                                              <div className="flex justify-between items-center">
+                                                  <div className="flex items-center gap-2.5">
+                                                      <span className="h-6 w-6 rounded-lg bg-primary/10 text-primary text-xs font-bold flex items-center justify-center tabular-nums">
+                                                        {index + 1}
+                                                      </span>
+                                                      <h3 className="font-headline font-bold text-base sm:text-lg">
+                                                        {isMainPassenger ? 'Pasajero Principal' : (passenger.isCompanion === false ? 'Familiar' : 'Acompañante')}
+                                                      </h3>
+                                                  </div>
+                                                  {!isMainPassenger && (
+                                                      <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10" onClick={() => removePassenger(passenger.id)}>
+                                                        <Trash2 className="w-4 h-4"/>
+                                                      </Button>
+                                                  )}
+                                              </div>
+                                              {complete && !passenger.isNew ? (
+                                                  <div className="flex items-center justify-between p-3.5 rounded-xl bg-muted/40 border border-border/60">
+                                                      <div className="flex items-center gap-2.5">
+                                                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                                                        <div>
+                                                          <p className="font-semibold text-sm">{passenger.fullName}</p>
+                                                          <p className="text-xs text-muted-foreground tabular-nums">DNI {passenger.dni}</p>
+                                                        </div>
+                                                      </div>
+                                                      <Button variant="outline" size="sm" className="rounded-xl" onClick={() => setEditingMember(passenger as BookingPassenger)}>
+                                                        Editar datos
+                                                      </Button>
+                                                  </div>
+                                              ) : (
+                                                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                                      <div className="space-y-1.5">
+                                                        <Label>Nombre y Apellido Completo</Label>
+                                                        <Input value={passenger.fullName} onChange={(e) => handlePassengerChange(passenger.id, 'fullName', e.target.value)} placeholder="Ej: Juan Carlos Pérez" className="rounded-xl" />
+                                                      </div>
+                                                      <div className="space-y-1.5">
+                                                        <Label>DNI (sin puntos)</Label>
+                                                        <Input value={passenger.dni} onChange={(e) => handlePassengerChange(passenger.id, 'dni', e.target.value)} placeholder="Ej: 35123456" className="rounded-xl tabular-nums" />
+                                                      </div>
+                                                      {isMainPassenger && (
+                                                        <div className="space-y-1.5">
+                                                          <Label>Teléfono de contacto (WhatsApp)</Label>
+                                                          <Input value={passenger.phone || ''} onChange={(e) => handlePassengerChange(passenger.id, 'phone', e.target.value)} placeholder="Ej: 3412233445" className="rounded-xl tabular-nums" />
+                                                        </div>
+                                                      )}
+                                                      <div className="space-y-1.5">
+                                                        <Label>Fecha de nacimiento</Label>
+                                                        <DatePicker date={passenger.dob} setDate={(d) => handlePassengerChange(passenger.id, 'dob', d)} placeholder="Seleccionar fecha" captionLayout="dropdown-buttons" fromYear={new Date().getFullYear() - 100} toYear={new Date().getFullYear()} />
+                                                      </div>
+                                                  </div>
+                                              )}
 
-                                {bookingPassengers.length < availableSeats && <Button variant="outline" onClick={addPassenger}><PlusIcon className="mr-2 h-4 w-4"/> Añadir Acompañante</Button>}</CardContent>
-                        </Card>
-                    </fieldset>
-                )}
+                                              {tour.insurance?.active && (
+                                                <div className="pt-2 border-t border-border/50 flex items-center justify-between gap-2">
+                                                  <label htmlFor={`ins-${passenger.id}`} className="flex items-center gap-2 text-xs sm:text-sm font-medium cursor-pointer">
+                                                    <Checkbox
+                                                      id={`ins-${passenger.id}`}
+                                                      checked={insuredGuestIds.includes(passenger.id)}
+                                                      onCheckedChange={(checked) => handleGuestInsurance(passenger.id, checked === true)}
+                                                    />
+                                                    <span>Sumar asistencia médica para este pasajero (+{currencySymbol}{tour.insurance.cost.toLocaleString('es-AR')})</span>
+                                                  </label>
+                                                </div>
+                                              )}
+                                          </div>
+                                      )
+                                  })}
+                                  
+                                  {familyMembers.length > 0 && (
+                                      <div className="p-4 border border-border/70 rounded-2xl bg-muted/20 space-y-3">
+                                          <Label className="font-headline font-bold flex items-center gap-2 text-sm">
+                                            <Users className="w-4 h-4 text-primary" />
+                                            Añadir rápido desde mi grupo familiar
+                                          </Label>
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            {familyMembers.map(member => {
+                                                const isMemberComplete = isProfileComplete(member);
+                                                const isSelected = bookingPassengers.some(bp => bp.id === member.id);
+                                                return (
+                                                    <div key={member.id} className="flex items-center justify-between p-2.5 rounded-xl border border-border/60 bg-background hover:border-primary/40 transition-colors">
+                                                        <div className="flex items-center gap-2.5">
+                                                            <Checkbox id={`member-${member.id}`} checked={isSelected} onCheckedChange={(checked) => checked === true ? addFamilyMemberToBooking(member) : removePassenger(member.id)} />
+                                                            <Label htmlFor={`member-${member.id}`} className="font-medium text-sm cursor-pointer">{member.fullName}</Label>
+                                                        </div>
+                                                        {!isMemberComplete && (
+                                                            <Button variant="outline" size="sm" className="h-7 text-xs rounded-lg" onClick={() => setEditingMember(member as BookingPassenger)}>Completar</Button>
+                                                        )}
+                                                    </div>
+                                                )
+                                            })}
+                                          </div>
+                                      </div>
+                                  )}
+
+                                  {bookingPassengers.length < availableSeats && (
+                                    <Button variant="outline" onClick={addPassenger} className="rounded-xl font-semibold">
+                                      <PlusIcon className="mr-2 h-4 w-4"/>
+                                      Añadir otro pasajero
+                                    </Button>
+                                  )}
+                              </CardContent>
+                          </Card>
+                      </fieldset>
+                  )}
+                </div>
             </div>
 
-            <div className="space-y-8 lg:col-span-1">
-              <Card className="sticky top-24 shadow-2xl">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-3 text-2xl"><TicketIcon className="w-8 h-8 text-primary" /> Resumen de reserva</CardTitle>
-                  <CardDescription className="flex justify-between items-center">
-                    <span>Lugares a reservar: {bookingPassengers.length}</span>
-                    <span className={cn("font-bold", availableSeats > 5 ? "text-green-600" : "text-amber-600")}>¡Quedan {availableSeats} disponibles!</span>
+            {/* Right Column: Sticky Reservation Summary */}
+            <div className="lg:col-span-4">
+              <Card className="sticky top-24 rounded-2xl border-border/80 shadow-lg">
+                <CardHeader className="pb-4 border-b border-border/60">
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="flex items-center gap-2.5 text-xl font-headline">
+                      <TicketIcon className="w-5 h-5 text-primary" />
+                      Resumen de Reserva
+                    </CardTitle>
+                    {categoryInfo && (
+                      <span className="text-[11px] font-semibold uppercase tracking-widest text-primary">
+                        {categoryInfo.label}
+                      </span>
+                    )}
+                  </div>
+                  <CardDescription className="flex justify-between items-center pt-1 text-xs">
+                    <span className="tabular-nums">Pasajeros: <strong>{bookingPassengers.length}</strong></span>
+                    <span className={cn("font-semibold tabular-nums", availableSeats > 5 ? "text-emerald-600" : "text-amber-600")}>
+                      {availableSeats} disponibles
+                    </span>
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-4">
-                <div className="p-4 space-y-3 rounded-lg bg-secondary/40">
-                    {totalPassengers > 0 && (
-                        bookingPassengers.map((p, index) => {
-                        const age = calculateAge(p.dob);
-                        let price = tour.price;
-                        if (childTier && age < 12) { price = childTier.price; }
-                        return (<div key={p.id || index} className="flex justify-between font-medium"><span>{p.fullName || `Pasajero ${index+1}`}</span><span>{currencySymbol}{price.toLocaleString('es-AR')}</span></div>);
-                        })
-                    )}
-                    
-                    {tour.insurance?.active && insuredGuestIds.length > 0 && (
-                        <div className="flex justify-between font-medium text-sm border-t pt-2 mt-2 border-primary/20">
-                            <span className="flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-green-600"/>Seguro Médico ({insuredGuestIds.length})</span>
-                            <span>{currencySymbol}{(insuredGuestIds.length * tour.insurance.cost).toLocaleString('es-AR')}</span>
-                        </div>
-                    )}
-                </div>
-                <Separator />
-                <div className="flex items-end justify-between text-2xl font-bold">
-                    <span>Total</span>
-                    <span className="text-3xl sm:text-4xl">{currencySymbol}{totalPrice.toLocaleString('es-AR')}</span>
-                </div>
-                {isSoldOut ? (
-                    <Button className="w-full text-lg h-14 rounded-xl" size="lg" disabled> AGOTADO </Button>
-                ) : (
-                    <>
-                        <p className="text-xs text-muted-foreground text-center">El pago se coordina por WhatsApp luego de enviar la solicitud.</p>
-                        <Button className="w-full text-lg h-14 rounded-xl group" size="lg" onClick={handleConfirmReservation} disabled={isBookingDisabled || totalPassengers === 0 || !allPassengersDataComplete}>
-                            {isSubmitting ? <Loader2 className="w-6 h-6 animate-spin"/> : 'Solicitar Reserva'}
-                            {!isSubmitting && <ArrowRight className="w-5 h-5 ml-2 transition-transform duration-300 group-hover:translate-x-1" />}
-                        </Button>
-                    </>
-                )}
+
+                <CardContent className="space-y-5 pt-5">
+                  <div className="p-4 space-y-2.5 rounded-xl bg-muted/40 border border-border/60 text-sm">
+                      {totalPassengers > 0 && (
+                          bookingPassengers.map((p, index) => {
+                          const age = calculateAge(p.dob);
+                          let price = tour.price;
+                          if (childTier && age < 12) { price = childTier.price; }
+                          return (
+                            <div key={p.id || index} className="flex justify-between items-center font-medium">
+                              <span className="truncate pr-2 text-foreground/85">{p.fullName || `Pasajero ${index + 1}`}</span>
+                              <span className="font-semibold tabular-nums shrink-0">{currencySymbol}{price.toLocaleString('es-AR')}</span>
+                            </div>
+                          );
+                          })
+                      )}
+                      
+                      {tour.insurance?.active && insuredGuestIds.length > 0 && (
+                          <div className="flex justify-between font-medium text-xs border-t pt-2.5 mt-2 border-border/60">
+                              <span className="flex items-center gap-1.5 text-emerald-700">
+                                <ShieldCheck className="w-4 h-4"/>
+                                Seguro Médico ({insuredGuestIds.length})
+                              </span>
+                              <span className="tabular-nums font-semibold">
+                                {currencySymbol}{(insuredGuestIds.length * tour.insurance.cost).toLocaleString('es-AR')}
+                              </span>
+                          </div>
+                      )}
+                  </div>
+
+                  <Separator />
+
+                  <div className="flex items-baseline justify-between">
+                      <div>
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block">Total estimado</span>
+                        <span className="text-xs text-muted-foreground">Impuestos incluidos</span>
+                      </div>
+                      <span className="text-3xl font-extrabold font-headline text-foreground tabular-nums">
+                        {currencySymbol}{totalPrice.toLocaleString('es-AR')}
+                      </span>
+                  </div>
+
+                  {isSoldOut ? (
+                      <Button className="w-full text-base h-12 rounded-xl font-bold" size="lg" disabled>
+                        CUPOS AGOTADOS
+                      </Button>
+                  ) : (
+                      <div className="space-y-2.5">
+                          <Button
+                            className="w-full text-base h-12 rounded-xl font-semibold shadow-md group"
+                            size="lg"
+                            onClick={handleConfirmReservation}
+                            disabled={isBookingDisabled || totalPassengers === 0 || !allPassengersDataComplete}
+                          >
+                              {isSubmitting ? <Loader2 className="w-5 h-5 animate-spin"/> : 'Solicitar Reserva'}
+                              {!isSubmitting && <ArrowRight className="w-4 h-4 ml-2 transition-transform duration-300 group-hover:translate-x-1" />}
+                          </Button>
+                          <p className="text-xs text-muted-foreground text-center leading-relaxed">
+                            El pago y la seña se coordinan directamente por WhatsApp al confirmar tu solicitud.
+                          </p>
+                      </div>
+                  )}
                 </CardContent>
               </Card>
             </div>
           </div>
         </div>
       </main>
+
+      {/* Fixed Mobile Bottom Reservation Bar */}
+      {!existingReservationForUser && (
+        <div className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-background/95 backdrop-blur-xl border-t border-border/80 px-4 py-3 shadow-2xl">
+          <div className="container flex items-center justify-between gap-4 px-0 pr-16">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Total ({totalPassengers} {totalPassengers === 1 ? 'pasajero' : 'pasajeros'})
+              </p>
+              <p className="text-xl font-extrabold font-headline text-foreground tabular-nums leading-tight">
+                {currencySymbol}{totalPrice.toLocaleString('es-AR')}
+              </p>
+            </div>
+            {isSoldOut ? (
+              <Button disabled className="rounded-xl font-bold px-6">Agotado</Button>
+            ) : (!allPassengersDataComplete || geoStatus !== 'allowed') ? (
+              <Button
+                type="button"
+                className="rounded-xl font-semibold px-5 h-11"
+                onClick={() => {
+                  document.getElementById('passengers-form-section')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              >
+                Completar datos
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                className="rounded-xl font-semibold px-5 h-11 shadow-sm"
+                onClick={handleConfirmReservation}
+                disabled={isBookingDisabled}
+              >
+                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Solicitar Reserva'}
+                {!isSubmitting && <ArrowRight className="w-4 h-4 ml-1.5" />}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       <SiteFooter />
     </div>
   )

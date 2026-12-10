@@ -12,15 +12,18 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion"
-import { Download, TicketCheck, User, Search } from "lucide-react"
+import { Download, TicketCheck, User, Search, Compass, MapPin, Globe, HelpCircle, LayoutGrid } from "lucide-react"
 import { TravelTicket } from "@/components/admin/travel-ticket"
-import type { Tour, Ticket, Seller, Reservation, Passenger, BoardingPoint, Pension } from "@/lib/types"
+import type { Tour, TourCategory, Ticket, Seller, Reservation, Passenger, BoardingPoint, Pension } from "@/lib/types"
+import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toPng } from 'html-to-image';
 import jsPDF from 'jspdf';
 import { useToast } from "@/hooks/use-toast"
 import { getAllFromCollection_client } from "@/lib/firestore-services"
+
+type CategoryFilterMode = 'all' | TourCategory | 'unassigned';
 
 export default function TicketsAdminPage() {
   const { toast } = useToast();
@@ -32,6 +35,7 @@ export default function TicketsAdminPage() {
   const [pensions, setPensions] = useState<Pension[]>([]);
   const [allTickets, setAllTickets] = useState<Ticket[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterMode>('all');
   const [openTripIds, setOpenTripIds] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const ticketRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -112,7 +116,10 @@ export default function TicketsAdminPage() {
       tours
         .filter(t => {
           const d = t.date instanceof Date ? t.date : new Date(t.date as any);
-          return d >= today;
+          if (d < today) return false;
+          if (categoryFilter === 'all') return true;
+          if (categoryFilter === 'unassigned') return !t.category;
+          return t.category === categoryFilter;
         })
         .map(t => t.id)
     );
@@ -134,7 +141,7 @@ export default function TicketsAdminPage() {
       acc[tripId].push(ticket);
       return acc;
     }, {} as Record<string, Ticket[]>);
-  }, [allTickets, searchQuery, tours]);
+  }, [allTickets, searchQuery, tours, categoryFilter]);
 
   useEffect(() => {
     const keys = Object.keys(ticketsByTrip);
@@ -192,21 +199,45 @@ export default function TicketsAdminPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold">Gestión de Tickets de Viaje</h2>
-        <p className="text-muted-foreground">
-          Visualiza, descarga e imprime los tickets para los pasajeros con reservas confirmadas.
+        <h2 className="text-2xl font-bold tracking-tight font-headline">Gestión de Tickets de Viaje</h2>
+        <p className="text-muted-foreground text-sm mt-0.5">
+          Visualizá, descargá e imprimí los tickets de las reservas separados por categoría.
         </p>
       </div>
 
-       <Card>
-        <CardContent className="pt-6">
+       <Card className="border-border/70 rounded-2xl shadow-sm">
+        <CardContent className="pt-6 space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+                {([
+                  { key: 'all' as const, label: 'Todas las categorías', icon: LayoutGrid },
+                  { key: 'miniturismo' as const, label: 'Miniturismo', icon: Compass },
+                  { key: 'nacional' as const, label: 'Nacional', icon: MapPin },
+                  { key: 'internacional' as const, label: 'Internacional', icon: Globe },
+                  { key: 'unassigned' as const, label: 'Por separar', icon: HelpCircle },
+                ]).map(({ key, label, icon: Icon }) => {
+                  const active = categoryFilter === key;
+                  return (
+                    <Button
+                      key={key}
+                      type="button"
+                      size="sm"
+                      variant={active ? "default" : "outline"}
+                      onClick={() => setCategoryFilter(key)}
+                      className="rounded-xl gap-1.5"
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      {label}
+                    </Button>
+                  );
+                })}
+            </div>
             <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
-                    placeholder="Buscar viaje por destino..."
+                    placeholder="Buscar viaje por destino o nombre de pasajero..."
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
-                    className="pl-9"
+                    className="pl-10 rounded-xl"
                 />
             </div>
         </CardContent>
@@ -224,7 +255,7 @@ export default function TicketsAdminPage() {
             <CardContent className="p-12 text-center flex flex-col items-center gap-4">
                 <TicketCheck className="w-16 h-16 text-muted-foreground/50"/>
                 <p className="text-muted-foreground">
-                    No hay tickets disponibles.
+                    No hay tickets disponibles en esta categoría.
                 </p>
             </CardContent>
         </Card>
@@ -236,9 +267,16 @@ export default function TicketsAdminPage() {
 
             return (
                  <AccordionItem value={tripId} key={tripId} className="border-b-0">
-                    <Card>
+                    <Card className="rounded-xl overflow-hidden border-border/70">
                         <AccordionTrigger className="p-4 text-lg font-semibold hover:no-underline hover:bg-muted/50">
-                            {tour.destination} ({tripTickets.length} tickets)
+                            <div className="flex items-center gap-2.5 text-left">
+                                <span>{tour.destination} ({tripTickets.length} tickets)</span>
+                                {tour.category && (
+                                    <span className="text-xs font-normal text-muted-foreground">
+                                        · {TOUR_CATEGORY_LABELS[tour.category]}
+                                    </span>
+                                )}
+                            </div>
                         </AccordionTrigger>
                         <AccordionContent className="p-0">
                              <Accordion type="multiple" className="w-full">

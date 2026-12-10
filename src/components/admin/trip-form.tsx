@@ -15,8 +15,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { DatePicker } from "@/components/ui/date-picker"
 import { useToast } from "@/hooks/use-toast"
-import type { Tour, LayoutItemType, LayoutCategory, Insurance, Pension, PricingTier, TourCosts, ExtraCost, TransportUnit, BoardingPoint, CustomLayoutConfig, GalleryItem, GeneralSettings } from "@/lib/types"
-import { PlusCircle, Trash2, Upload, Star, Video, Image as ImageIcon, Loader2 } from "lucide-react"
+import type { Tour, TourCategory, LayoutItemType, LayoutCategory, Insurance, Pension, PricingTier, TourCosts, ExtraCost, TransportUnit, BoardingPoint, CustomLayoutConfig, GalleryItem, GeneralSettings } from "@/lib/types"
+import { TOUR_CATEGORY_LABELS } from "@/lib/types"
+import { PlusCircle, Trash2, Upload, Star, Video, Image as ImageIcon, Loader2, Compass, MapPin, Globe } from "lucide-react"
 import {
   Select,
   SelectContent,
@@ -61,6 +62,7 @@ const defaultTourData: Omit<Tour, 'id' | 'destination' | 'date' | 'price' | 'tra
     costs: defaultCosts,
     isFeatured: false,
     currency: 'ARS',
+    category: undefined,
     tags: [],
     description: "",
     gallery: [],
@@ -136,6 +138,7 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
               date: tour.date ? new Date(tour.date) : new Date(),
               price: tour.price || 0,
               currency: tour.currency || 'ARS',
+              category: tour.category,
               isFeatured: tour.isFeatured || false,
               showAsPopup: tour.showAsPopup || false,
               tags: tour.tags || [],
@@ -391,9 +394,18 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
   }
 
   const handleSubmit = async () => {
-    const { destination, date, price } = formData;
+    const { destination, date, price, category } = formData;
     if (!destination || !date || price === null || Number(price) <= 0) {
       toast({ title: "Faltan datos", description: "Por favor, completa destino, fecha y un precio válido.", variant: "destructive" });
+      return;
+    }
+
+    if (!tour && !category) {
+      toast({
+        title: "Categoría requerida",
+        description: "Para los nuevos viajes, seleccioná si pertenece a Miniturismo, Nacional o Internacional.",
+        variant: "destructive"
+      });
       return;
     }
 
@@ -507,6 +519,55 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
                     <Label htmlFor="destination">Destino</Label>
                     <Input id="destination" value={formData.destination} onChange={(e) => handleFormChange('destination', e.target.value)} />
                 </div>
+
+                <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                        <Label>Categoría del Viaje {!tour && <span className="text-destructive">*</span>}</Label>
+                        {tour && !formData.category && (
+                            <span className="text-xs font-medium text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
+                                Sin clasificar aún
+                            </span>
+                        )}
+                        {tour && formData.category && (
+                            <button
+                                type="button"
+                                onClick={() => handleFormChange('category', undefined)}
+                                className="text-xs text-muted-foreground hover:text-foreground underline"
+                            >
+                                Quitar categoría
+                            </button>
+                        )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {([
+                            { value: 'miniturismo' as TourCategory, label: 'Miniturismo', desc: 'Escapadas cortas y traslados', icon: Compass },
+                            { value: 'nacional' as TourCategory, label: 'Nacional', desc: 'Destinos dentro de Argentina', icon: MapPin },
+                            { value: 'internacional' as TourCategory, label: 'Internacional', desc: 'Viajes al exterior', icon: Globe },
+                        ]).map(({ value, label, desc, icon: Icon }) => {
+                            const isSelected = formData.category === value;
+                            return (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    onClick={() => handleFormChange('category', value)}
+                                    className={cn(
+                                        "flex items-start gap-2.5 p-3 rounded-xl border text-left transition-all",
+                                        isSelected
+                                            ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30 shadow-sm"
+                                            : "border-border bg-background hover:border-primary/40 hover:bg-muted/40 text-foreground"
+                                    )}
+                                >
+                                    <Icon className={cn("w-4 h-4 mt-0.5 shrink-0", isSelected ? "text-primary" : "text-muted-foreground")} />
+                                    <div>
+                                        <p className="text-sm font-semibold leading-tight">{label}</p>
+                                        <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{desc}</p>
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
                  <div className="space-y-2">
                     <Label>Etiquetas</Label>
                     <div className="flex flex-wrap gap-2 p-2 border rounded-md">

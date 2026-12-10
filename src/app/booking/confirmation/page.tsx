@@ -1,4 +1,3 @@
-
 "use client"
 
 import { useEffect, useState } from "react"
@@ -10,12 +9,18 @@ import { SiteFooter } from "@/components/site-footer"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import { CheckCircle, MessageSquare, Download, ArrowLeft, QrCode } from "lucide-react"
-import type { Tour, Reservation, Seller, GeneralSettings, Passenger } from "@/lib/types"
+import { CheckCircle, MessageSquare, Download, ArrowLeft, QrCode, Compass, MapPin, Globe } from "lucide-react"
+import type { Tour, TourCategory, Reservation, Seller, Passenger } from "@/lib/types"
 import { generateDisplayID } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
+
+const CATEGORY_LABELS: Record<TourCategory, string> = {
+    miniturismo: 'Miniturismo',
+    nacional: 'Nacional',
+    internacional: 'Internacional',
+}
 
 type ConfirmationData = {
     reservation: Reservation;
@@ -60,6 +65,7 @@ export default function BookingConfirmationPage() {
             startY: 55,
             head: [['Detalle', 'Información']],
             body: [
+                ['Categoría', tour.category ? CATEGORY_LABELS[tour.category] : 'General'],
                 ['Pasajero Principal', reservation.passenger],
                 ['Cantidad de Pasajeros', reservation.paxCount.toString()],
                 ['ID de Reserva', displayId],
@@ -85,100 +91,134 @@ export default function BookingConfirmationPage() {
     const whatsappLink = whatsappNumber ? `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}` : null;
 
     return (
-        <div className="flex flex-col min-h-screen bg-muted/20">
+        <div className="flex flex-col min-h-screen bg-background">
             <SiteHeader />
-            <main className="flex-1 py-12">
+            <main className="flex-1 py-12 md:py-16">
                 <div className="container max-w-2xl">
-                    <Card className="shadow-2xl animate-fade-in-up">
-                        <CardHeader className="text-center items-center">
-                            <CheckCircle className="w-16 h-16 text-green-500 mb-4" />
-                            <CardTitle className="text-3xl font-headline">¡Solicitud de Reserva Enviada!</CardTitle>
-                            <CardDescription className="text-lg">
-                                Tu lugar para <span className="font-semibold text-primary">{tour.destination}</span> ha sido pre-reservado.
+                    <Card className="rounded-2xl border-border/80 shadow-xl animate-fade-in-up overflow-hidden">
+                        <CardHeader className="text-center items-center pb-6 border-b border-border/60 bg-muted/20">
+                            <div className="h-14 w-14 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-3">
+                                <CheckCircle className="w-8 h-8" />
+                            </div>
+                            {tour.category && (
+                                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+                                    RESERVA · {CATEGORY_LABELS[tour.category]}
+                                </p>
+                            )}
+                            <CardTitle className="text-2xl sm:text-3xl font-headline">¡Solicitud de Reserva Enviada!</CardTitle>
+                            <CardDescription className="text-base">
+                                Tu lugar para <span className="font-semibold text-foreground">{tour.destination}</span> fue pre-reservado con éxito.
                             </CardDescription>
                         </CardHeader>
-                        <CardContent className="space-y-6">
-                            <div className="p-6 border rounded-lg bg-background space-y-4">
-                                <h3 className="font-semibold text-lg">Resumen de tu reserva</h3>
+                        <CardContent className="space-y-6 pt-6">
+                            <div className="p-6 border border-border/70 rounded-2xl bg-background space-y-3.5 text-sm">
+                                <div className="flex items-center justify-between">
+                                    <h3 className="font-headline font-bold text-base">Resumen de tu reserva</h3>
+                                    {tour.category && (
+                                        <span className="text-xs font-semibold text-primary">
+                                            {CATEGORY_LABELS[tour.category]}
+                                        </span>
+                                    )}
+                                </div>
                                 <Separator/>
                                 <div className="flex justify-between">
+                                    <span className="text-muted-foreground">Destino:</span>
+                                    <span className="font-semibold">{tour.destination}</span>
+                                </div>
+                                <div className="flex justify-between">
                                     <span className="text-muted-foreground">Pasajero Principal:</span>
-                                    <span className="font-medium">{reservation.passenger}</span>
+                                    <span className="font-semibold">{reservation.passenger}</span>
                                 </div>
                                 <div className="flex justify-between">
                                     <span className="text-muted-foreground">Cantidad de Pasajeros:</span>
-                                    <span className="font-medium">{reservation.paxCount}</span>
+                                    <span className="font-semibold tabular-nums">{reservation.paxCount}</span>
                                 </div>
-                                <div className="flex justify-between">
-                                    <span className="text-muted-foreground">ID de Reserva:</span>
-                                    <span className="font-mono bg-muted px-2 py-1 rounded-md">{displayId}</span>
+                                <div className="flex justify-between items-center">
+                                    <span className="text-muted-foreground">Código de Reserva:</span>
+                                    <span className="font-mono text-xs font-bold bg-muted px-2.5 py-1 rounded-lg">{displayId}</span>
                                 </div>
                                 <Separator />
-                                 <div className="flex justify-between items-baseline text-2xl">
-                                    <span className="text-muted-foreground">Precio Final:</span>
-                                    <span className="font-bold text-primary">${reservation.finalPrice.toLocaleString('es-AR')}</span>
+                                <div className="flex justify-between items-baseline pt-1">
+                                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total Final</span>
+                                    <span className="text-2xl font-extrabold font-headline text-primary tabular-nums">
+                                        ${reservation.finalPrice.toLocaleString('es-AR')}
+                                    </span>
                                 </div>
                             </div>
                         </CardContent>
-                        <CardFooter className="flex-col gap-4 p-6">
-                            <p className="text-sm text-muted-foreground text-center">
-                                El siguiente paso es coordinar el pago. Para confirmar tus lugares, por favor, contáctate con nosotros por WhatsApp.
+                        <CardFooter className="flex-col gap-4 p-6 pt-0">
+                            <p className="text-xs sm:text-sm text-muted-foreground text-center max-w-md leading-relaxed">
+                                El siguiente paso es coordinar la seña o el pago. Para dejar confirmados tus lugares, escribinos ahora por WhatsApp.
                             </p>
 
                             {whatsappLink ? (
                                 <>
-                                    {/* Mobile and Main WhatsApp Button */}
-                                    <Button asChild size="lg" className="h-14 text-lg w-full md:hidden">
+                                    <Button asChild size="lg" className="h-12 text-base w-full rounded-xl font-semibold md:hidden">
                                         <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
-                                            <MessageSquare className="mr-3"/>
-                                            Pagar por WhatsApp
+                                            <MessageSquare className="mr-2.5 w-4 h-4"/>
+                                            Coordinar Pago por WhatsApp
                                         </a>
                                     </Button>
 
-                                    {/* Desktop Buttons */}
-                                    <div className="hidden md:flex flex-col items-center justify-center gap-4 w-full">
-                                        <Button asChild size="lg" className="h-12 text-base w-full max-w-xs">
-                                            <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
-                                                <MessageSquare className="mr-3"/>
-                                                Pagar por WhatsApp
-                                            </a>
-                                        </Button>
-                                        <Button variant="outline" size="lg" className="h-12 text-base w-full max-w-xs" onClick={handleDownload}>
-                                            <Download className="mr-2"/>
-                                            Descargar Resumen
-                                        </Button>
-                                        <p className="text-xs text-muted-foreground text-center max-w-xs">
-                                          En caso de no poseer la versión de WhatsApp en PC, puede escanear el QR con su celular que lo redirigirá a la aplicación para coordinar el pago.
-                                        </p>
-                                        <Popover>
-                                            <PopoverTrigger asChild>
-                                                <Button variant="outline" size="lg" className="h-12 text-base w-full max-w-xs">
-                                                    <QrCode className="mr-2"/>
-                                                    Escanear QR
-                                                </Button>
-                                            </PopoverTrigger>
-                                            <PopoverContent className="w-auto p-2">
-                                                <Image
-                                                    src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(whatsappLink)}`}
-                                                    alt={`QR para contactar por WhatsApp`}
-                                                    width={180}
-                                                    height={180}
-                                                />
-                                            </PopoverContent>
-                                        </Popover>
+                                    <div className="hidden md:flex flex-col items-center justify-center gap-3 w-full">
+                                        <div className="flex items-center gap-3 w-full max-w-md">
+                                            <Button asChild size="lg" className="h-12 text-sm font-semibold flex-1 rounded-xl">
+                                                <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
+                                                    <MessageSquare className="mr-2 w-4 h-4"/>
+                                                    Pagar por WhatsApp
+                                                </a>
+                                            </Button>
+                                            <Button variant="outline" size="lg" className="h-12 text-sm font-semibold rounded-xl" onClick={handleDownload}>
+                                                <Download className="mr-2 w-4 h-4"/>
+                                                Descargar PDF
+                                            </Button>
+                                            <Popover>
+                                                <PopoverTrigger asChild>
+                                                    <Button variant="outline" size="icon" className="h-12 w-12 rounded-xl shrink-0" title="Escanear código QR">
+                                                        <QrCode className="w-5 h-5"/>
+                                                    </Button>
+                                                </PopoverTrigger>
+                                                <PopoverContent className="w-auto p-3 rounded-xl">
+                                                    <Image
+                                                        src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(whatsappLink)}`}
+                                                        alt="QR para contactar por WhatsApp"
+                                                        width={180}
+                                                        height={180}
+                                                    />
+                                                </PopoverContent>
+                                            </Popover>
+                                        </div>
                                     </div>
                                 </>
                             ) : (
-                                <p className="font-semibold p-4 bg-yellow-100 border border-yellow-300 rounded-md">
-                                    No se ha configurado un número de WhatsApp. Por favor, contacta a la agencia directamente.
+                                <p className="font-semibold text-sm p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-800">
+                                    No se ha configurado un número de WhatsApp. Por favor, comunicate con la agencia directamente.
                                 </p>
                             )}
-                            <Separator className="mt-6" />
-                            <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                               <Button asChild variant="ghost">
+                            <Separator className="my-2" />
+                            <div className="flex flex-wrap gap-2 justify-center">
+                               <Button asChild variant="ghost" size="sm" className="rounded-xl">
                                    <Link href="/tours">
-                                       <ArrowLeft className="mr-2 h-4 w-4"/>
-                                       Ver más viajes
+                                       <ArrowLeft className="mr-1.5 h-4 w-4"/>
+                                       Todos los viajes
+                                   </Link>
+                               </Button>
+                               <Button asChild variant="ghost" size="sm" className="rounded-xl">
+                                   <Link href="/tours?category=miniturismo">
+                                       <Compass className="mr-1.5 h-3.5 w-3.5 text-primary"/>
+                                       Miniturismo
+                                   </Link>
+                               </Button>
+                               <Button asChild variant="ghost" size="sm" className="rounded-xl">
+                                   <Link href="/tours?category=nacional">
+                                       <MapPin className="mr-1.5 h-3.5 w-3.5 text-primary"/>
+                                       Nacional
+                                   </Link>
+                               </Button>
+                               <Button asChild variant="ghost" size="sm" className="rounded-xl">
+                                   <Link href="/tours?category=internacional">
+                                       <Globe className="mr-1.5 h-3.5 w-3.5 text-primary"/>
+                                       Internacional
                                    </Link>
                                </Button>
                            </div>

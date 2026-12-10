@@ -1,6 +1,6 @@
 {
-  "name": "Yo Te Llevo",
-  "description": "Plataforma de viajes y turismo para gestión de reservas, excursiones, tickets y administración.",
+  "name": "YO TE LLEVO",
+  "description": "Tu próxima aventura empieza acá. Reservá tu viaje de forma fácil y rápida.",
   "permissions": [],
   "capabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

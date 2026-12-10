@@ -3,7 +3,7 @@ import type {Metadata, Viewport} from 'next';
 import './globals.css';
 import 'leaflet/dist/leaflet.css';
 import { Toaster } from "@/components/ui/toaster"
-import { Lato, Lilita_One } from "next/font/google";
+import { Plus_Jakarta_Sans, Lilita_One } from "next/font/google";
 import { AuthProvider } from '@/components/auth/auth-provider';
 import { ThemeProvider } from '@/components/theme-provider';
 import { I18nProvider } from '@/components/i18n-provider';
@@ -16,16 +16,16 @@ import { getDisplayUrl } from '@/lib/utils';
 import { NotificationPermission } from '@/components/notification-permission';
 import { PageTracker } from '@/components/page-tracker';
 
-const lato = Lato({
+const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
-  weight: ['400', '700'],
+  weight: ['400', '500', '600', '700'],
   variable: '--font-body',
   display: 'swap',
 });
 
 const lilitaOne = Lilita_One({
   subsets: ['latin'],
-  weight: ['400'],
+  weight: '400',
   variable: '--font-headline',
   display: 'swap',
 });
@@ -72,7 +72,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es" suppressHydrationWarning>
-      <body className={`${lato.variable} ${lilitaOne.variable} font-body antialiased`}>
+      <body className={`${plusJakarta.variable} ${lilitaOne.variable} font-body antialiased`}>
         <I18nProvider>
           <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="ytl-theme-client">
             <AuthProvider>

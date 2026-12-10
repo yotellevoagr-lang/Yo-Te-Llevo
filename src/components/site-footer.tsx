@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { Logo } from "./logo"
-import { Instagram, Facebook, Phone, Mail, MapPin } from "lucide-react"
+import { Instagram, Facebook, Phone, Mail, MapPin, Compass, Globe, ShieldCheck, ArrowUpRight } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { GeneralSettings } from "@/lib/types"
 
@@ -31,7 +31,7 @@ export function SiteFooter() {
 
   const instagram = settings?.contact?.instagram
   const facebook = settings?.contact?.facebook
-  const whatsapp = settings?.mainWhatsappNumber
+  const whatsapp = settings?.mainWhatsappNumber || settings?.contact?.phone
   const email = settings?.contact?.email
   const phone = settings?.contact?.phone
   const address = settings?.contact?.address
@@ -41,32 +41,52 @@ export function SiteFooter() {
     : null
 
   return (
-    <footer className="bg-muted/40 border-t border-border w-full">
-      <div className="container px-4 md:px-6 py-12 md:py-16">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-10">
+    <footer className="bg-card border-t border-border/80 w-full mt-auto">
+      <div className="container px-4 md:px-6 py-14 md:py-16">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
 
+          {/* Brand Column */}
           <div className="space-y-4">
             <Logo />
             <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">
-              Tu agencia de viajes de confianza. Descubrí destinos increíbles con nosotros.
+              Tu agencia de viajes y turismo de confianza. Salidas grupales acompañadas, escapadas de miniturismo y destinos nacionales e internacionales.
             </p>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
+              <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
+              <span>Atención personalizada en cada salida</span>
+            </div>
             {(instagram || facebook || whatsappLink) && (
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex items-center gap-2.5 pt-2">
                 {instagram && (
-                  <a href={instagram} target="_blank" rel="noopener noreferrer"
-                    className="w-8 h-8 rounded-full bg-background border border-border flex items-center justify-center text-muted-foreground hover:text-[#E1306C] hover:border-[#E1306C] transition-colors">
+                  <a
+                    href={instagram}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Instagram"
+                    className="w-9 h-9 rounded-xl bg-muted/60 border border-border/70 flex items-center justify-center text-muted-foreground hover:text-[#E1306C] hover:border-[#E1306C]/50 hover:bg-[#E1306C]/10 transition-colors"
+                  >
                     <Instagram className="w-4 h-4" />
                   </a>
                 )}
                 {facebook && (
-                  <a href={facebook} target="_blank" rel="noopener noreferrer"
-                    className="w-8 h-8 rounded-full bg-background border border-border flex items-center justify-center text-muted-foreground hover:text-[#1877F2] hover:border-[#1877F2] transition-colors">
+                  <a
+                    href={facebook}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Facebook"
+                    className="w-9 h-9 rounded-xl bg-muted/60 border border-border/70 flex items-center justify-center text-muted-foreground hover:text-[#1877F2] hover:border-[#1877F2]/50 hover:bg-[#1877F2]/10 transition-colors"
+                  >
                     <Facebook className="w-4 h-4" />
                   </a>
                 )}
                 {whatsappLink && (
-                  <a href={whatsappLink} target="_blank" rel="noopener noreferrer"
-                    className="w-8 h-8 rounded-full bg-background border border-border flex items-center justify-center text-muted-foreground hover:text-[#25D366] hover:border-[#25D366] transition-colors">
+                  <a
+                    href={whatsappLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="WhatsApp"
+                    className="w-9 h-9 rounded-xl bg-muted/60 border border-border/70 flex items-center justify-center text-muted-foreground hover:text-[#25D366] hover:border-[#25D366]/50 hover:bg-[#25D366]/10 transition-colors"
+                  >
                     <WhatsAppIcon />
                   </a>
                 )}
@@ -74,18 +94,53 @@ export function SiteFooter() {
             )}
           </div>
 
-          <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-foreground tracking-wide uppercase">Navegación</h3>
-            <ul className="space-y-2">
+          {/* Categories Column */}
+          <div className="space-y-3.5">
+            <h3 className="text-sm font-semibold text-foreground">Categorías de Viaje</h3>
+            <ul className="space-y-2.5">
+              <li>
+                <Link href="/tours" prefetch={false} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
+                  <span>Todos los viajes</span>
+                </Link>
+              </li>
+              <li>
+                <Link href="/tours?category=miniturismo" prefetch={false} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
+                  <Compass className="w-3.5 h-3.5 text-primary/80" />
+                  <span>Miniturismo y Escapadas</span>
+                </Link>
+              </li>
+              <li>
+                <Link href="/tours?category=nacional" prefetch={false} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
+                  <MapPin className="w-3.5 h-3.5 text-primary/80" />
+                  <span>Destinos Nacionales</span>
+                </Link>
+              </li>
+              <li>
+                <Link href="/tours?category=internacional" prefetch={false} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
+                  <Globe className="w-3.5 h-3.5 text-primary/80" />
+                  <span>Viajes Internacionales</span>
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Navigation Column */}
+          <div className="space-y-3.5">
+            <h3 className="text-sm font-semibold text-foreground">Navegación</h3>
+            <ul className="space-y-2.5">
               {[
                 { href: '/', label: 'Inicio' },
-                { href: '/tours', label: 'Viajes' },
-                { href: '/flyers', label: 'Flyers' },
+                { href: '/tours', label: 'Catálogo de Viajes' },
+                { href: '/flyers', label: 'Novedades y Flyers' },
                 { href: '/contact', label: 'Contacto' },
+                { href: '/login', label: 'Acceso de Pasajeros' },
               ].map(({ href, label }) => (
                 <li key={href}>
-                  <Link href={href} prefetch={false}
-                    className="text-sm text-muted-foreground hover:text-primary transition-colors">
+                  <Link
+                    href={href}
+                    prefetch={false}
+                    className="text-sm text-muted-foreground hover:text-primary transition-colors"
+                  >
                     {label}
                   </Link>
                 </li>
@@ -93,46 +148,64 @@ export function SiteFooter() {
             </ul>
           </div>
 
-          {(phone || email || address || whatsapp) && (
-            <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-foreground tracking-wide uppercase">Contacto</h3>
+          {/* Contact Column */}
+          <div className="space-y-3.5">
+            <h3 className="text-sm font-semibold text-foreground">Atención al Viajero</h3>
+            {(phone || email || address || whatsapp) ? (
               <ul className="space-y-2.5">
                 {phone && (
-                  <li className="flex items-start gap-2 text-sm text-muted-foreground">
+                  <li className="flex items-start gap-2.5 text-sm text-muted-foreground">
                     <Phone className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                     <span>{phone}</span>
                   </li>
                 )}
-                {whatsapp && (
-                  <li className="flex items-start gap-2 text-sm text-muted-foreground">
-                    <WhatsAppIcon />
-                    <span>{whatsapp}</span>
+                {whatsappLink && (
+                  <li>
+                    <a
+                      href={whatsappLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors"
+                    >
+                      <span className="text-primary"><WhatsAppIcon /></span>
+                      <span>Consultar por WhatsApp</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </a>
                   </li>
                 )}
                 {email && (
-                  <li className="flex items-start gap-2 text-sm text-muted-foreground">
+                  <li className="flex items-start gap-2.5 text-sm text-muted-foreground">
                     <Mail className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                    <span>{email}</span>
+                    <span className="break-all">{email}</span>
                   </li>
                 )}
                 {address && (
-                  <li className="flex items-start gap-2 text-sm text-muted-foreground">
+                  <li className="flex items-start gap-2.5 text-sm text-muted-foreground">
                     <MapPin className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                     <span>{address}</span>
                   </li>
                 )}
               </ul>
-            </div>
-          )}
+            ) : (
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                ¿Tenés dudas sobre tu próximo viaje? Visitá nuestra sección de{" "}
+                <Link href="/contact" className="text-primary font-medium hover:underline">
+                  Contacto
+                </Link>{" "}
+                para comunicarte con nuestro equipo.
+              </p>
+            )}
+          </div>
+
         </div>
       </div>
 
-      <div className="border-t border-border">
-        <div className="container px-4 md:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div className="border-t border-border/70 bg-muted/20">
+        <div className="container px-4 md:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
             © {new Date().getFullYear()} YO TE LLEVO. Todos los derechos reservados.
           </p>
-          <nav className="flex gap-4">
+          <nav className="flex gap-5">
             <Link href="/terms" className="text-xs text-muted-foreground hover:text-primary transition-colors" prefetch={false}>
               Términos de Servicio
             </Link>

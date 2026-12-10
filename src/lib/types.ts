@@ -223,12 +223,21 @@ export interface GalleryItem {
   type: 'image' | 'video';
 }
 
+export type TourCategory = 'miniturismo' | 'nacional' | 'internacional';
+
+export const TOUR_CATEGORY_LABELS: Record<TourCategory, string> = {
+  miniturismo: 'Miniturismo',
+  nacional: 'Nacional',
+  internacional: 'Internacional',
+};
+
 export interface Tour {
   id: string;
   destination: string;
   date: Date;
   price: number;
   currency?: 'ARS' | 'USD';
+  category?: TourCategory;
   isPublic?: boolean; 
   isFeatured?: boolean;
   showAsPopup?: boolean;

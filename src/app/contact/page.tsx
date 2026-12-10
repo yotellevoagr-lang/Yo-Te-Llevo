@@ -1,12 +1,12 @@
-
 "use client"
 
 import { useState, useEffect } from "react"
 import Image from "next/image"
+import Link from "next/link"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Mail, Phone, MapPinIcon, Clock, Instagram, Facebook, QrCode, MessageSquare } from "lucide-react"
+import { Card, CardContent } from "@/components/ui/card"
+import { Mail, MapPinIcon, Clock, Instagram, Facebook, QrCode, MessageSquare, ArrowRight, Compass, MapPin, Globe, ShieldCheck } from "lucide-react"
 import type { GeneralSettings } from "@/lib/types"
 import { getDocumentById } from "@/lib/firestore-services"
 import {
@@ -16,42 +16,47 @@ import {
 } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
 
-const InfoRow = ({ icon: Icon, label, value, href }: { icon: React.ElementType, label: string, value?: string, href?: string }) => {
+const ContactItemCard = ({ icon: Icon, label, value, href }: { icon: React.ElementType, label: string, value?: string, href?: string }) => {
     if (!value) return null;
 
     const isWhatsApp = href && href.includes('wa.me');
     const isSocial = href && (href.includes('instagram') || href.includes('facebook'));
 
-    const content = href ? (
-        <a href={href} target="_blank" rel="noopener noreferrer" className="hover:underline hover:text-primary break-all">
-            {value}
-        </a>
-    ) : (
-        <span className="break-all">{value}</span>
-    );
-    
     return (
-        <div className="flex items-start gap-4">
-            <div className="flex-shrink-0 mt-1">
-                <Icon className="w-5 h-5 text-primary" />
+        <div className="flex items-start gap-4 p-4 rounded-2xl border border-border/70 bg-background/70 hover:border-primary/40 transition-colors">
+            <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                <Icon className="w-5 h-5" />
             </div>
-            <div className="flex flex-col flex-1">
-                <p className="font-semibold text-muted-foreground">{label}</p>
-                <div className="flex items-center gap-2">
-                    <p className="font-medium text-foreground">{content}</p>
-                    {(isWhatsApp || isSocial) && (
-                         <Popover>
+            <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+                <div className="flex items-center justify-between gap-2 mt-1">
+                    {href ? (
+                        <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-sm sm:text-base text-foreground hover:text-primary transition-colors break-all"
+                        >
+                            {value}
+                        </a>
+                    ) : (
+                        <span className="font-semibold text-sm sm:text-base text-foreground break-all">{value}</span>
+                    )}
+
+                    {(isWhatsApp || isSocial) && href && (
+                        <Popover>
                             <PopoverTrigger asChild>
-                               <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
+                                <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg text-muted-foreground hover:text-primary shrink-0" title={`Ver código QR de ${label}`}>
                                     <QrCode className="w-4 h-4" />
-                               </Button>
+                                </Button>
                             </PopoverTrigger>
-                            <PopoverContent className="w-auto p-2">
+                            <PopoverContent className="w-auto p-3 rounded-xl">
                                 <Image
                                     src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(href)}`}
                                     alt={`QR para ${label}`}
                                     width={150}
                                     height={150}
+                                    className="rounded-lg"
                                 />
                             </PopoverContent>
                         </Popover>
@@ -79,36 +84,126 @@ export default function ContactPage() {
   const whatsappNumber = contact?.phone?.replace(/\D/g, '');
   const whatsappLink = whatsappNumber ? `https://wa.me/${whatsappNumber}` : undefined;
 
-
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="flex flex-col min-h-screen bg-background">
       <SiteHeader />
       <main className="flex-1">
-        <div className="container py-12 md:py-24">
-          <div className="mx-auto max-w-2xl">
-            <Card className="shadow-lg">
-              <CardHeader className="text-center">
-                <div className="flex justify-center mb-2">
-                    <Mail className="w-10 h-10 text-primary" />
-                </div>
-                <CardTitle className="text-3xl font-headline">
-                  Ponete en Contacto
-                </CardTitle>
-                 <p className="text-muted-foreground pt-2">
-                  ¿Tenés dudas o consultas? Estamos para ayudarte.
-                </p>
-              </CardHeader>
-              <CardContent className="space-y-8 pt-4">
-                <div className="space-y-6 p-6 border bg-muted/20 rounded-lg">
-                  <InfoRow icon={MapPinIcon} label="Dirección" value={contact?.address} href={contact?.addressLink} />
-                  <InfoRow icon={MessageSquare} label="WhatsApp" value={contact?.phone} href={whatsappLink} />
-                  <InfoRow icon={Mail} label="Email" value={contact?.email} href={`mailto:${contact?.email}`} />
-                  <InfoRow icon={Clock} label="Horario de Atención" value={contact?.hours} />
-                  <InfoRow icon={Instagram} label="Instagram" value={contact?.instagram?.split('?')[0]} href={contact?.instagram}/>
-                  <InfoRow icon={Facebook} label="Facebook" value={contact?.facebook} href={contact?.facebook}/>
-                </div>
-              </CardContent>
-            </Card>
+        <div className="container py-10 md:py-16">
+          <div className="max-w-5xl mx-auto space-y-10">
+            {/* Editorial Header */}
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+                ATENCIÓN PERSONALIZADA AL VIAJERO
+              </p>
+              <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold font-headline tracking-tight text-foreground">
+                Estamos para acompañarte en cada viaje
+              </h1>
+              <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+                ¿Tenés dudas sobre una fecha de salida, formas de pago o puntos de embarque? Escribinos directamente y nuestro equipo te asesora al instante.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Direct Contact Channels */}
+              <Card className="lg:col-span-7 rounded-2xl border-border/80 shadow-sm">
+                <CardContent className="p-6 sm:p-8 space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-border/60">
+                    <div>
+                      <h2 className="text-xl font-bold font-headline">Canales de Contacto Directo</h2>
+                      <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                        Tocá cualquier canal para comunicarte o escaneá el código QR.
+                      </p>
+                    </div>
+                    {whatsappLink && (
+                      <Button asChild className="rounded-xl font-semibold shadow-sm shrink-0">
+                        <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
+                          <MessageSquare className="w-4 h-4 mr-2" />
+                          Escribir por WhatsApp
+                        </a>
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <ContactItemCard icon={MessageSquare} label="WhatsApp Oficial" value={contact?.phone} href={whatsappLink} />
+                    <ContactItemCard icon={Clock} label="Horario de Atención" value={contact?.hours} />
+                    <ContactItemCard icon={MapPinIcon} label="Nuestra Oficina" value={contact?.address} href={contact?.addressLink} />
+                    <ContactItemCard icon={Mail} label="Correo Electrónico" value={contact?.email} href={contact?.email ? `mailto:${contact.email}` : undefined} />
+                    <ContactItemCard icon={Instagram} label="Instagram" value={contact?.instagram?.split('?')[0]} href={contact?.instagram} />
+                    <ContactItemCard icon={Facebook} label="Facebook" value={contact?.facebook} href={contact?.facebook} />
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Right Column: How to Book & Quick Category Access */}
+              <div className="lg:col-span-5 space-y-6">
+                <Card className="rounded-2xl border-border/80 bg-card shadow-sm">
+                  <CardContent className="p-6 sm:p-7 space-y-5">
+                    <div className="flex items-center gap-2.5 text-primary">
+                      <ShieldCheck className="w-5 h-5" />
+                      <h3 className="font-headline font-bold text-lg text-foreground">¿Cómo reservar tu lugar?</h3>
+                    </div>
+                    <ol className="space-y-4 text-sm">
+                      <li className="flex items-start gap-3">
+                        <span className="h-6 w-6 rounded-lg bg-primary/10 text-primary font-bold text-xs flex items-center justify-center shrink-0 mt-0.5 tabular-nums">1</span>
+                        <div>
+                          <p className="font-semibold text-foreground">Elegí tu próximo destino</p>
+                          <p className="text-muted-foreground text-xs mt-0.5 leading-relaxed">
+                            Explorá nuestras salidas de Miniturismo, Nacionales o Internacionales.
+                          </p>
+                        </div>
+                      </li>
+                      <li className="flex items-start gap-3">
+                        <span className="h-6 w-6 rounded-lg bg-primary/10 text-primary font-bold text-xs flex items-center justify-center shrink-0 mt-0.5 tabular-nums">2</span>
+                        <div>
+                          <p className="font-semibold text-foreground">Completá los pasajeros online</p>
+                          <p className="text-muted-foreground text-xs mt-0.5 leading-relaxed">
+                            Ingresá los datos de los viajeros y seleccioná el punto de embarque más cómodo.
+                          </p>
+                        </div>
+                      </li>
+                      <li className="flex items-start gap-3">
+                        <span className="h-6 w-6 rounded-lg bg-primary/10 text-primary font-bold text-xs flex items-center justify-center shrink-0 mt-0.5 tabular-nums">3</span>
+                        <div>
+                          <p className="font-semibold text-foreground">Confirmá por WhatsApp con tu seña</p>
+                          <p className="text-muted-foreground text-xs mt-0.5 leading-relaxed">
+                            Coordinamos el pago y te enviamos tu pase de abordaje digital listo para viajar.
+                          </p>
+                        </div>
+                      </li>
+                    </ol>
+                  </CardContent>
+                </Card>
+
+                <Card className="rounded-2xl border-border/80 bg-card shadow-sm">
+                  <CardContent className="p-6 space-y-3">
+                    <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+                      EXPLORAR POR CATEGORÍA
+                    </p>
+                    <div className="grid grid-cols-1 gap-2">
+                      {([
+                        { href: '/tours?category=miniturismo', label: 'Miniturismo y Escapadas', icon: Compass },
+                        { href: '/tours?category=nacional', label: 'Viajes Nacionales', icon: MapPin },
+                        { href: '/tours?category=internacional', label: 'Destinos Internacionales', icon: Globe },
+                      ]).map(({ href, label, icon: Icon }) => (
+                        <Link
+                          key={href}
+                          href={href}
+                          prefetch={false}
+                          className="flex items-center justify-between p-3 rounded-xl border border-border/70 hover:border-primary/40 hover:bg-muted/40 transition-colors group"
+                        >
+                          <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-foreground">
+                            <Icon className="w-4 h-4 text-primary" />
+                            {label}
+                          </span>
+                          <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                        </Link>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
           </div>
         </div>
       </main>

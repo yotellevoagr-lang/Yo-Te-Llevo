@@ -1,24 +1,45 @@
-
 "use client"
 import { useMemo, useState, useEffect } from 'react';
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
-import { TourCard } from "@/components/tour-card"
-import type { Tour } from '@/lib/types';
-import { Card, CardContent } from '@/components/ui/card';
-import { Loader2, Filter, X } from 'lucide-react';
+import { TourCard, TourCardSkeleton } from "@/components/tour-card"
+import type { Tour, TourCategory } from '@/lib/types';
+import { Card } from '@/components/ui/card';
+import { Filter, X, Search, Calendar, Compass, Sparkles, MapPin, Globe, LayoutGrid, SlidersHorizontal } from 'lucide-react';
 import { getAllFromCollection_client } from '@/lib/firestore-services';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 
 export default function ToursPage() {
   const [tours, setTours] = useState<Tour[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<'all' | TourCategory>('all');
+  const [selectedTab, setSelectedTab] = useState<string>("all");
   const [sortOrder, setSortOrder] = useState<"default" | "price-asc" | "price-desc">("default");
   const [exchangeRate, setExchangeRate] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const categoryParam = params.get('category');
+      const monthParam = params.get('month');
+      const filterParam = params.get('filter');
+      const qParam = params.get('q');
+      const tagParam = params.get('tag');
+      if (categoryParam === 'miniturismo' || categoryParam === 'nacional' || categoryParam === 'internacional') {
+        setSelectedCategory(categoryParam);
+      }
+      if (monthParam) setSelectedTab(monthParam);
+      else if (filterParam === 'escapadas') setSelectedCategory('miniturismo');
+      if (qParam) setSearchQuery(qParam);
+      if (tagParam) setSelectedTags([tagParam]);
+    }
+  }, []);
   
   useEffect(() => {
     const fetchData = async () => {
@@ -58,6 +79,7 @@ export default function ToursPage() {
     fetchData();
     fetchExchangeRate();
   }, []);
+
   const activeTours = useMemo(() => {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -68,13 +90,74 @@ export default function ToursPage() {
     });
   }, [tours]);
 
+  const categoryCounts = useMemo(() => {
+    let miniturismo = 0;
+    let nacional = 0;
+    let internacional = 0;
+    activeTours.forEach(t => {
+      if (t.category === 'miniturismo') miniturismo++;
+      else if (t.category === 'nacional') nacional++;
+      else if (t.category === 'internacional') internacional++;
+    });
+    return {
+      all: activeTours.length,
+      miniturismo,
+      nacional,
+      internacional,
+    };
+  }, [activeTours]);
+
   useEffect(() => {
     const usedTags = new Set(activeTours.flatMap(tour => tour.tags || []));
     setAvailableTags(Array.from(usedTags));
   }, [activeTours]);
 
+  const monthTabs = useMemo(() => {
+    const monthsMap = new Map<string, string>();
+    const sorted = [...activeTours].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    sorted.forEach(tour => {
+      const d = new Date(tour.date);
+      if (isNaN(d.getTime())) return;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      if (!monthsMap.has(key)) {
+        const monthName = d.toLocaleDateString('es-AR', { month: 'long' });
+        const capitalized = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+        monthsMap.set(key, capitalized);
+      }
+    });
+    return Array.from(monthsMap.entries()).map(([key, label]) => ({ key, label }));
+  }, [activeTours]);
+
   const filteredAndSortedTours = useMemo(() => {
     let filtered = activeTours;
+
+    if (selectedCategory !== 'all') {
+      filtered = filtered.filter(tour => tour.category === selectedCategory);
+    }
+
+    if (searchQuery.trim() !== "") {
+      const q = searchQuery.trim().toLowerCase();
+      filtered = filtered.filter(tour =>
+        tour.destination.toLowerCase().includes(q) ||
+        (tour.origin && tour.origin.toLowerCase().includes(q)) ||
+        (tour.departurePoint && tour.departurePoint.toLowerCase().includes(q)) ||
+        (tour.description && tour.description.toLowerCase().includes(q)) ||
+        (tour.tags && tour.tags.some(tag => tag.toLowerCase().includes(q)))
+      );
+    }
+
+    if (selectedTab !== "all") {
+      if (selectedTab === "featured") {
+        filtered = filtered.filter(t => t.isFeatured);
+      } else {
+        filtered = filtered.filter(tour => {
+          const d = new Date(tour.date);
+          if (isNaN(d.getTime())) return false;
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          return key === selectedTab;
+        });
+      }
+    }
 
     if (selectedTags.length > 0) {
       filtered = filtered.filter(tour => 
@@ -98,7 +181,7 @@ export default function ToursPage() {
       default:
         return [...filtered].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     }
-  }, [activeTours, selectedTags, sortOrder, exchangeRate]);
+  }, [activeTours, selectedCategory, searchQuery, selectedTab, selectedTags, sortOrder, exchangeRate]);
 
   const handleTagToggle = (tag: string) => {
     setSelectedTags(prev => 
@@ -106,22 +189,37 @@ export default function ToursPage() {
     );
   };
 
+  const hasActiveFilters = selectedCategory !== "all" || searchQuery.trim() !== "" || selectedTab !== "all" || selectedTags.length > 0;
+
+  const clearAllFilters = () => {
+    setSelectedCategory("all");
+    setSearchQuery("");
+    setSelectedTab("all");
+    setSelectedTags([]);
+  };
+
   const renderContent = () => {
     if (isLoading) {
-      return (
-        <div className="col-span-full flex flex-col items-center justify-center h-64">
-          <Loader2 className="w-12 h-12 animate-spin text-primary"/>
-          <p className="mt-4 text-muted-foreground">Buscando viajes...</p>
-        </div>
-      );
+      return Array.from({ length: 4 }).map((_, index) => (
+        <TourCardSkeleton key={`skeleton-${index}`} />
+      ));
     }
     
     if (filteredAndSortedTours.length === 0) {
       return (
-         <div className="col-span-full flex flex-col items-center justify-center h-64 text-center">
-          <Filter className="w-12 h-12 text-muted-foreground mb-4"/>
-          <p className="text-lg font-semibold">No se encontraron viajes</p>
-          <p className="text-muted-foreground">Prueba ajustar los filtros o vuelve más tarde.</p>
+         <div className="col-span-full flex flex-col items-center justify-center py-20 px-4 text-center border border-dashed border-border/80 rounded-2xl bg-card/60">
+          <Filter className="w-10 h-10 text-muted-foreground/60 mb-3"/>
+          <p className="text-lg font-headline font-bold">No se encontraron viajes en esta sección</p>
+          <p className="text-sm text-muted-foreground mt-1.5 max-w-md leading-relaxed">
+            {selectedCategory !== 'all'
+              ? 'Todavía no hay viajes asignados a esta categoría o con los filtros seleccionados. Podés explorar el catálogo completo en "Todos los viajes".'
+              : 'Probá buscando otro destino o limpiá los filtros seleccionados para ver todas las salidas disponibles.'}
+          </p>
+          {hasActiveFilters && (
+            <Button variant="outline" size="sm" onClick={clearAllFilters} className="mt-5 rounded-xl font-semibold">
+              Ver todos los viajes
+            </Button>
+          )}
         </div>
       );
     }
@@ -132,55 +230,195 @@ export default function ToursPage() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="flex flex-col min-h-screen bg-background">
       <SiteHeader />
       <main className="flex-1">
-        <div className="container py-12 md:py-24">
-          <div className="flex flex-col items-center justify-center space-y-4 text-center mb-12">
-            <div className="space-y-2">
-              <h1 className="text-3xl font-bold tracking-tighter sm:text-5xl font-headline text-primary">
+        <div className="container py-10 md:py-16">
+          {/* Editorial Header */}
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+                CATÁLOGO DE SALIDAS GRUPALES
+              </p>
+              <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold font-headline tracking-tight text-foreground">
                 Todos Nuestros Viajes
               </h1>
-              <p className="max-w-[900px] text-muted-foreground md:text-xl/relaxed lg:text-base/relaxed xl:text-xl/relaxed">
-                Explorá el catálogo completo y encontrá tu próximo destino. La aventura te espera.
+              <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+                Explorá el catálogo completo o elegí entre Miniturismo, Nacional e Internacional para encontrar tu próxima experiencia.
               </p>
             </div>
+            {!isLoading && (
+              <div className="text-xs sm:text-sm font-medium text-muted-foreground tabular-nums shrink-0">
+                Mostrando <span className="font-bold text-foreground">{filteredAndSortedTours.length}</span> de <span className="font-bold text-foreground">{activeTours.length}</span> salidas disponibles
+              </div>
+            )}
+          </div>
+
+          {/* Primary Category Selector Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+            {([
+              { key: 'all' as const, label: 'Todos los viajes', sub: 'Catálogo completo', count: categoryCounts.all, icon: LayoutGrid },
+              { key: 'miniturismo' as const, label: 'Miniturismo', sub: 'Escapadas y traslados', count: categoryCounts.miniturismo, icon: Compass },
+              { key: 'nacional' as const, label: 'Nacional', sub: 'Por toda Argentina', count: categoryCounts.nacional, icon: MapPin },
+              { key: 'internacional' as const, label: 'Internacional', sub: 'Destinos del mundo', count: categoryCounts.internacional, icon: Globe },
+            ]).map(({ key, label, sub, count, icon: Icon }) => {
+              const isSelected = selectedCategory === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSelectedCategory(key)}
+                  className={cn(
+                    "flex items-center gap-3.5 p-4 rounded-2xl border text-left transition-all duration-200",
+                    isSelected
+                      ? "bg-primary text-primary-foreground border-primary shadow-md"
+                      : "bg-card text-foreground border-border/80 hover:border-primary/40 hover:bg-muted/40"
+                  )}
+                >
+                  <div className={cn(
+                    "h-10 w-10 rounded-xl flex items-center justify-center shrink-0 transition-colors",
+                    isSelected ? "bg-white/20 text-white" : "bg-primary/10 text-primary"
+                  )}>
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="font-headline font-bold text-sm sm:text-base truncate">{label}</p>
+                      <span className={cn(
+                        "text-xs font-bold tabular-nums shrink-0",
+                        isSelected ? "text-white/90" : "text-muted-foreground"
+                      )}>
+                        {count}
+                      </span>
+                    </div>
+                    <p className={cn(
+                      "text-xs truncate mt-0.5",
+                      isSelected ? "text-primary-foreground/80" : "text-muted-foreground"
+                    )}>
+                      {sub}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
           </div>
           
-           <Card className="mb-8 p-4">
-            <div className="flex flex-col sm:flex-row items-center gap-4">
-              <div className="flex items-center gap-2">
-                  <Filter className="w-5 h-5 text-muted-foreground" />
-                  <span className="font-semibold">Ordenar por:</span>
+          {/* Filter Console */}
+          <Card className="mb-8 p-4 sm:p-5 rounded-2xl border-border/80 bg-card/90 shadow-sm space-y-4">
+            {/* Row 1: Search bar + Sort selector */}
+            <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar por destino, punto de salida o palabra clave..."
+                  className="pl-10 pr-9 h-11 rounded-xl bg-background border-border/80"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Limpiar búsqueda"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
-              <Select value={sortOrder} onValueChange={(val) => setSortOrder(val as any)}>
-                  <SelectTrigger className="w-full sm:w-[180px]">
-                      <SelectValue placeholder="Ordenar" />
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <SlidersHorizontal className="w-4 h-4 text-muted-foreground hidden sm:block" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">Ordenar:</span>
+                <Select value={sortOrder} onValueChange={(val) => setSortOrder(val as any)}>
+                  <SelectTrigger className="w-full sm:w-[190px] h-11 rounded-xl bg-background border-border/80 font-medium">
+                    <SelectValue placeholder="Ordenar" />
                   </SelectTrigger>
                   <SelectContent>
-                      <SelectItem value="default">Fecha de salida</SelectItem>
-                      <SelectItem value="price-asc">Menor precio</SelectItem>
-                      <SelectItem value="price-desc">Mayor precio</SelectItem>
+                    <SelectItem value="default">Próximas salidas</SelectItem>
+                    <SelectItem value="price-asc">Menor precio</SelectItem>
+                    <SelectItem value="price-desc">Mayor precio</SelectItem>
                   </SelectContent>
-              </Select>
-              <div className="sm:ml-4 flex-1 w-full">
-                <ScrollArea className="max-h-24 w-full">
-                  <div className="flex flex-wrap items-center gap-2 py-1">
-                      {availableTags.map(tag => (
-                          <Button 
-                            key={tag}
-                            variant={selectedTags.includes(tag) ? 'default' : 'outline'}
-                            size="sm"
-                            onClick={() => handleTagToggle(tag)}
-                            className="rounded-full"
-                          >
-                            {tag}
-                            {selectedTags.includes(tag) && <X className="ml-2 w-3 h-3"/>}
-                          </Button>
-                      ))}
-                  </div>
-                </ScrollArea>
+                </Select>
               </div>
+            </div>
+
+            {/* Row 2: Horizontal tabs by Month & Tags */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar pt-3 border-t border-border/60">
+              <button
+                type="button"
+                onClick={() => setSelectedTab("all")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all shrink-0",
+                  selectedTab === "all"
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "bg-muted/60 text-foreground/75 hover:bg-muted hover:text-foreground"
+                )}
+              >
+                Todos los meses
+              </button>
+
+              {monthTabs.map(month => (
+                <button
+                  key={month.key}
+                  type="button"
+                  onClick={() => setSelectedTab(month.key)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all shrink-0",
+                    selectedTab === month.key
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "bg-muted/60 text-foreground/75 hover:bg-muted hover:text-foreground"
+                  )}
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  {month.label}
+                </button>
+              ))}
+
+              {activeTours.some(t => t.isFeatured) && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTab("featured")}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all shrink-0",
+                    selectedTab === "featured"
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "bg-muted/60 text-foreground/75 hover:bg-muted hover:text-foreground"
+                  )}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Destacados
+                </button>
+              )}
+
+              {availableTags.map(tag => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => handleTagToggle(tag)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 border",
+                    selectedTags.includes(tag)
+                      ? "bg-primary/15 text-primary border-primary/40"
+                      : "bg-background text-muted-foreground border-border/80 hover:border-primary/30 hover:text-foreground"
+                  )}
+                >
+                  #{tag}
+                  {selectedTags.includes(tag) && <X className="w-3 h-3 ml-0.5" />}
+                </button>
+              ))}
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground whitespace-nowrap ml-auto shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Limpiar filtros
+                </button>
+              )}
             </div>
           </Card>
 

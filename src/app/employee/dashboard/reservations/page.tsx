@@ -46,21 +46,24 @@ import {
 } from "@/components/ui/select"
 import { SearchableSelect } from "@/components/searchable-select"
 import { SeatSelector } from "@/components/booking/seat-selector"
-import { MoreHorizontal, CheckCircle, Clock, Trash2, Armchair, Bus, Plane, Ship, Edit, UserPlus, CreditCard, Users, Info, Calendar, MapPin, DollarSign, Home, Tag, ShieldCheck, Utensils, BedDouble, PercentSquare, Check, ChevronsUpDown, BadgePercent, Search, Star } from "lucide-react"
-import type { Tour, Reservation, LayoutCategory, LayoutItemType, Seller, PaymentStatus, Passenger, BoardingPoint, Pension, RoomType, TransportUnit, PaymentMethod, Installment, Transaction, CustomLayoutConfig } from "@/lib/types"
+import { MoreHorizontal, CheckCircle, Clock, Trash2, Armchair, Bus, Plane, Ship, Edit, UserPlus, CreditCard, Users, Info, Calendar, MapPin, DollarSign, Home, Tag, ShieldCheck, Utensils, BedDouble, PercentSquare, Check, ChevronsUpDown, BadgePercent, Search, Star, Compass, Globe, HelpCircle, LayoutGrid } from "lucide-react"
+import type { Tour, TourCategory, Reservation, LayoutCategory, LayoutItemType, Seller, PaymentStatus, Passenger, BoardingPoint, Pension, RoomType, TransportUnit, PaymentMethod, Installment, Transaction, CustomLayoutConfig } from "@/lib/types"
+import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { AddReservationForm } from "@/components/admin/add-reservation-form"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Separator } from "@/components/ui/separator"
 import { cn, generateDisplayID } from "@/lib/utils"
-import { getAllFromCollection_client, saveReservation, savePassenger, deleteDocument, saveDocument, getDocumentById } from "@/lib/firestore-services"
+import { getAllFromCollection_client, saveReservation, savePassenger, saveTour, deleteDocument, saveDocument, getDocumentById } from "@/lib/firestore-services"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/components/auth/auth-provider"
 import { DatePicker } from "@/components/ui/date-picker"
 import { format } from "date-fns"
 import { AssignTierDialog } from "@/components/admin/assign-tier-dialog"
 import { PassengerForm } from "@/components/admin/passenger-form"
+
+type CategoryFilterMode = 'all' | TourCategory | 'unassigned';
 
 type ActiveTransportUnitInfo = {
   unitNumber: number;
@@ -146,6 +149,7 @@ export default function ReservationsPage() {
   const [assignTierState, setAssignTierState] = useState<{ isOpen: boolean, reservationId: string | null }>({ isOpen: false, reservationId: null });
   const [isNewPassengerFormOpen, setIsNewPassengerFormOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterMode>('all');
   const { toast } = useToast();
   const { user } = useAuth();
 
@@ -199,9 +203,53 @@ export default function ReservationsPage() {
   
   useEffect(() => {
     const now = new Date();
+    now.setHours(0, 0, 0, 0);
     const filteredActiveTours = allTours.filter(tour => tour.date && new Date(tour.date) >= now);
     setActiveTours(filteredActiveTours);
   }, [allTours]);
+
+  const handleTripCategoryChange = async (tour: Tour, value: string) => {
+    const newCategory = value === 'unassigned' ? undefined : (value as TourCategory);
+    const updatedTour: Tour = { ...tour, category: newCategory };
+    await saveTour(updatedTour, tour.id);
+    setAllTours(prev => prev.map(t => t.id === tour.id ? updatedTour : t));
+    window.dispatchEvent(new Event('storage'));
+    toast({
+      title: "Categoría actualizada",
+      description: newCategory
+        ? `Las reservas de "${tour.destination}" ahora están en ${TOUR_CATEGORY_LABELS[newCategory]}.`
+        : `El viaje "${tour.destination}" quedó sin categoría asignada.`,
+    });
+  };
+
+  const categoryCounts = useMemo(() => {
+    const counts = {
+      all: { trips: 0, reservations: 0 },
+      miniturismo: { trips: 0, reservations: 0 },
+      nacional: { trips: 0, reservations: 0 },
+      internacional: { trips: 0, reservations: 0 },
+      unassigned: { trips: 0, reservations: 0 },
+    };
+    activeTours.forEach(tour => {
+      const resCount = reservations.filter(r => r.tripId === tour.id).length;
+      counts.all.trips++;
+      counts.all.reservations += resCount;
+      if (tour.category === 'miniturismo') {
+        counts.miniturismo.trips++;
+        counts.miniturismo.reservations += resCount;
+      } else if (tour.category === 'nacional') {
+        counts.nacional.trips++;
+        counts.nacional.reservations += resCount;
+      } else if (tour.category === 'internacional') {
+        counts.internacional.trips++;
+        counts.internacional.reservations += resCount;
+      } else {
+        counts.unassigned.trips++;
+        counts.unassigned.reservations += resCount;
+      }
+    });
+    return counts;
+  }, [activeTours, reservations]);
 
   const employeeFamilyDnis = useMemo(() => {
     if (!user) return new Set<string>();
@@ -240,7 +288,13 @@ export default function ReservationsPage() {
         }, 0);
     }
 
-    return activeTours.reduce((acc, tour) => {
+    const categoryFilteredTours = activeTours.filter(tour => {
+      if (categoryFilter === 'all') return true;
+      if (categoryFilter === 'unassigned') return !tour.category;
+      return tour.category === categoryFilter;
+    });
+
+    return categoryFilteredTours.reduce((acc, tour) => {
         const tripReservations = filteredReservations.filter(res => res.tripId === tour.id);
         const occupiedCount = tripReservations.reduce((sum, r) => sum + r.paxCount, 0);
         const capacity = getTourCapacity(tour);
@@ -258,7 +312,7 @@ export default function ReservationsPage() {
         }
         return acc;
     }, {} as Record<string, { tour: Tour, reservations: Reservation[], availableSeats: number, occupiedCount: number }>);
-  }, [reservations, activeTours, allTours, passengers, searchTerm, layoutConfig]);
+  }, [reservations, activeTours, allTours, passengers, searchTerm, layoutConfig, categoryFilter]);
 
   const getExpandedTransportList = (tour: Tour): TransportUnit[] => {
     return tour.transportUnits || [];
@@ -977,51 +1031,148 @@ export default function ReservationsPage() {
 
     <div className="space-y-6">
        <div>
-        <h2 className="text-2xl font-bold">Gestión de Reservas</h2>
-        <p className="text-muted-foreground">
-          Visualiza las reservas, asigna asientos y gestiona los estados.
+        <h2 className="text-2xl font-bold tracking-tight font-headline">Gestión de Reservas</h2>
+        <p className="text-muted-foreground text-sm mt-0.5">
+          Visualizá las reservas separadas por categoría (Miniturismo, Nacional e Internacional), asigná asientos y gestioná los estados.
         </p>
       </div>
-      <Card>
-        <CardHeader>
-            <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                <Input 
-                    placeholder="Buscar por pasajero, DNI o ID de reserva..."
-                    className="pl-10"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                />
+
+      {/* Pestañas de separación por Categoría */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        {([
+          { key: 'all' as const, label: 'Todas las reservas', icon: LayoutGrid, stats: categoryCounts.all, accent: false },
+          { key: 'miniturismo' as const, label: 'Miniturismo', icon: Compass, stats: categoryCounts.miniturismo, accent: false },
+          { key: 'nacional' as const, label: 'Nacional', icon: MapPin, stats: categoryCounts.nacional, accent: false },
+          { key: 'internacional' as const, label: 'Internacional', icon: Globe, stats: categoryCounts.internacional, accent: false },
+          ...(categoryCounts.unassigned.trips > 0
+            ? [{ key: 'unassigned' as const, label: 'Por separar', icon: HelpCircle, stats: categoryCounts.unassigned, accent: true }]
+            : []),
+        ]).map(({ key, label, icon: Icon, stats, accent }) => {
+          const active = categoryFilter === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setCategoryFilter(key)}
+              className={cn(
+                "flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all",
+                active
+                  ? accent
+                    ? "bg-amber-600 text-white border-amber-600 shadow-md"
+                    : "bg-primary text-primary-foreground border-primary shadow-md"
+                  : accent
+                  ? "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/15"
+                  : "bg-card text-foreground border-border/70 hover:border-primary/40 hover:bg-muted/40"
+              )}
+            >
+              <div className={cn(
+                "h-9 w-9 rounded-lg flex items-center justify-center shrink-0",
+                active
+                  ? "bg-white/20 text-white"
+                  : accent
+                  ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                  : "bg-primary/10 text-primary"
+              )}>
+                <Icon className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-sm truncate">{label}</p>
+                <p className={cn(
+                  "text-xs tabular-nums truncate mt-0.5",
+                  active ? "text-white/85" : "text-muted-foreground"
+                )}>
+                  {stats.reservations} {stats.reservations === 1 ? 'reserva' : 'reservas'} · {stats.trips} {stats.trips === 1 ? 'viaje' : 'viajes'}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <Card className="border-border/70 shadow-sm rounded-2xl overflow-hidden">
+        <CardHeader className="pb-4 border-b border-border/60 bg-muted/20">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <div className="relative flex-1">
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input 
+                        placeholder="Buscar por nombre de pasajero, DNI, destino o ID de reserva..."
+                        className="pl-10 h-10 rounded-xl bg-background"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                    />
+                </div>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground shrink-0 px-1">
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-green-500" />Pagado</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-orange-500" />Parcial</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-red-500" />Pendiente</span>
+                </div>
             </div>
         </CardHeader>
-        <CardContent className="pt-0">
+        <CardContent className="pt-5">
            {Object.keys(reservationsByTrip).length === 0 ? (
-                <div className="h-24 text-center flex items-center justify-center">
-                    No se encontraron reservas con los criterios de búsqueda.
+                <div className="py-14 text-center flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                    <p className="font-medium text-foreground">No hay viajes o reservas en esta sección</p>
+                    <p className="text-sm max-w-md">
+                        {categoryFilter !== 'all'
+                          ? 'Todavía no hay viajes asignados a esta categoría o con los criterios buscados. Podés clasificar los viajes directamente desde el selector de categoría de cada viaje.'
+                          : 'No se encontraron reservas con los criterios de búsqueda.'}
+                    </p>
+                    {categoryFilter !== 'all' && (
+                        <Button variant="outline" size="sm" onClick={() => setCategoryFilter('all')} className="mt-2 rounded-xl">
+                            Ver todas las categorías
+                        </Button>
+                    )}
                 </div>
             ) : (
-                <Accordion type="multiple" className="w-full space-y-4">
+                <Accordion type="multiple" className="w-full space-y-3">
                     {Object.values(reservationsByTrip).map(({ tour, reservations: tripReservations, availableSeats, occupiedCount }) => {
                        return (
-                       <AccordionItem value={tour.id} key={tour.id} className="border-b-0">
-                           <AccordionTrigger className="text-lg font-medium hover:no-underline bg-muted/50 px-4 rounded-t-lg">
-                               <div className="flex justify-between items-center w-full">
-                                  <span>{tour.destination} ({tripReservations.length} reservas)</span>
-                                  <div className="flex items-center gap-2 mr-4">
-                                      <Badge variant="secondary">Ocup: {occupiedCount}</Badge>
-                                      <Badge variant={availableSeats > 5 ? "default" : "destructive"}>Disp: {availableSeats}</Badge>
-                                  </div>
+                       <AccordionItem value={tour.id} key={tour.id} className="border border-border/70 rounded-xl overflow-hidden bg-card">
+                           <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-muted/35 hover:bg-muted/60 px-4 py-2 transition-colors gap-2">
+                               <AccordionTrigger className="flex-1 text-base font-medium hover:no-underline py-1.5 text-left">
+                                   <div className="flex flex-wrap items-center gap-2.5 pr-3">
+                                       <span className="font-bold text-foreground text-base sm:text-lg">{tour.destination}</span>
+                                       <span className="text-xs text-muted-foreground tabular-nums">
+                                         · {formatDate(tour.date)} · {tripReservations.length} {tripReservations.length === 1 ? 'reserva' : 'reservas'}
+                                       </span>
+                                   </div>
+                               </AccordionTrigger>
+                               <div className="flex flex-wrap items-center gap-2 shrink-0 pb-1.5 sm:pb-0">
+                                   <Select
+                                       value={tour.category || 'unassigned'}
+                                       onValueChange={(val) => handleTripCategoryChange(tour, val)}
+                                   >
+                                       <SelectTrigger
+                                           className={cn(
+                                               "h-7 w-[148px] text-xs font-medium rounded-lg",
+                                               !tour.category && "border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                                           )}
+                                       >
+                                           <SelectValue placeholder="Sin separar" />
+                                       </SelectTrigger>
+                                       <SelectContent>
+                                           <SelectItem value="unassigned">Sin separar</SelectItem>
+                                           <SelectItem value="miniturismo">Miniturismo</SelectItem>
+                                           <SelectItem value="nacional">Nacional</SelectItem>
+                                           <SelectItem value="internacional">Internacional</SelectItem>
+                                       </SelectContent>
+                                   </Select>
+                                   <Badge variant="secondary" className="tabular-nums">Ocup: {occupiedCount}</Badge>
+                                   <Badge variant={availableSeats > 5 ? "default" : "destructive"} className="tabular-nums">Disp: {availableSeats}</Badge>
                                </div>
-                            </AccordionTrigger>
-                           <AccordionContent className="p-0">
-                                <div className="flex justify-end p-4 border-x border-b rounded-b-lg">
-                                    <Button onClick={() => setAddingReservation({isOpen: true, tour: tour})}>
+                           </div>
+                           <AccordionContent className="p-4 pt-3 border-t border-border/60">
+                                <div className="flex items-center justify-between pb-3 mb-3 border-b border-border/50">
+                                    <p className="text-xs text-muted-foreground">
+                                        Lista de reservas activas para <span className="font-semibold text-foreground">{tour.destination}</span>
+                                    </p>
+                                    <Button size="sm" className="rounded-xl" onClick={() => setAddingReservation({isOpen: true, tour: tour})}>
                                         <UserPlus className="mr-2 h-4 w-4"/>
                                         Agregar Reserva
                                     </Button>
                                 </div>
                                {tripReservations.length > 0 ? (
-                                <div className="space-y-2 mt-4">
+                                <div className="space-y-2">
                                 {tripReservations.map((res, index) => {
                                     const reservationPassengers = passengers.filter(p => res.passengerIds.includes(p.id));
                                     const calculatedPrice = reservationPassengers.reduce((total, p) => {
@@ -1043,33 +1194,40 @@ export default function ReservationsPage() {
                                     
                                     return (
                                         <Accordion key={`${res.id}-${index}`} type="single" collapsible>
-                                            <AccordionItem value={res.id} className="border rounded-lg">
-                                                <AccordionTrigger className="px-4 hover:no-underline text-base">
-                                                    <div className="flex items-center gap-4">
-                                                        <div className={cn("w-3 h-3 rounded-full shrink-0", paymentColor)}></div>
-                                                        <span>{res.passenger}</span>
-                                                        <Badge variant={res.status === 'Confirmado' ? 'secondary' : 'outline'}>{res.status}</Badge>
+                                            <AccordionItem value={res.id} className="border border-border/70 rounded-xl overflow-hidden">
+                                                <AccordionTrigger className="px-4 py-3 hover:no-underline text-sm sm:text-base bg-background hover:bg-muted/30">
+                                                    <div className="flex flex-wrap items-center justify-between w-full pr-3 gap-2">
+                                                        <div className="flex items-center gap-3">
+                                                            <div className={cn("w-2.5 h-2.5 rounded-full shrink-0", paymentColor)}></div>
+                                                            <span className="font-semibold">{res.passenger}</span>
+                                                            <Badge variant={res.status === 'Confirmado' ? 'secondary' : 'outline'} className="text-xs">{res.status}</Badge>
+                                                        </div>
+                                                        <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
+                                                            <span>{res.paxCount} pax</span>
+                                                            <span>·</span>
+                                                            <span className="font-semibold text-foreground">${calculatedPrice.toLocaleString('es-AR')}</span>
+                                                        </div>
                                                     </div>
                                                 </AccordionTrigger>
-                                                <AccordionContent className="p-4 bg-secondary/20 space-y-4">
-                                                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                                                        <Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><Users className="w-5 h-5 text-primary"/>Pasajero Principal</CardTitle></CardHeader><CardContent className="space-y-3 text-sm"><InfoRow label="Nombre" value={res.passenger}/><InfoRow label="DNI" value={passengers.find(p => p.id === res.passengerIds[0])?.dni}/><InfoRow label="F. Nac." value={formatDate(passengers.find(p => p.id === res.passengerIds[0])?.dob)}/><InfoRow label="Edad" value={calculateAge(passengers.find(p => p.id === res.passengerIds[0])?.dob)}/><InfoRow label="Grupo" value={passengers.find(p => p.id === res.passengerIds[0])?.family}/></CardContent></Card>
-                                                        <Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><Tag className="w-5 h-5 text-primary"/>Detalles de Reserva</CardTitle></CardHeader><CardContent className="space-y-3 text-sm"><InfoRow label="ID Reserva" value={generateDisplayID('R', res, tour, passengers.find(p => p.id === res.passengerIds[0]))} /><InfoRow label="Cantidad" value={`${res.paxCount} pasajero(s)`}/><InfoRow label="Embarque" value={boardingPointName}/><InfoRow label="Ubicación" value={[(res.assignedSeats || []).map(s => s.seatId),(res.assignedCabins || []).map(c => c.cabinId)].flat().join(', ')}/><InfoRow label="Vendedor/a" value={sellers.find(s => s.id === res.sellerId)?.name} icon={<PercentSquare className="w-4 h-4 text-purple-600"/>}/></CardContent></Card>
-                                                        <Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><CreditCard className="w-5 h-5 text-primary"/>Información de Pago</CardTitle></CardHeader><CardContent className="space-y-3 text-sm"><InfoRow label="Monto Total" value={`$${(calculatedPrice).toLocaleString('es-AR')}`} /><InfoRow label="Pagado" value={`$${(paidAmount).toLocaleString('es-AR')}`} /><InfoRow label="Saldo" value={`$${(balance).toLocaleString('es-AR')}`} /><Separator className="my-2" /><div className="space-y-2">{(res.installments?.details || []).map((inst, idx) => {
+                                                <AccordionContent className="p-4 bg-muted/20 space-y-4 border-t border-border/50">
+                                                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                                        <Card className="shadow-none border-border/70"><CardHeader className="pb-2"><CardTitle className="text-sm font-semibold flex items-center gap-2"><Users className="w-4 h-4 text-primary"/>Pasajero Principal</CardTitle></CardHeader><CardContent className="space-y-2 text-xs"><InfoRow label="Nombre" value={res.passenger}/><InfoRow label="DNI" value={passengers.find(p => p.id === res.passengerIds[0])?.dni}/><InfoRow label="F. Nac." value={formatDate(passengers.find(p => p.id === res.passengerIds[0])?.dob)}/><InfoRow label="Edad" value={calculateAge(passengers.find(p => p.id === res.passengerIds[0])?.dob)}/><InfoRow label="Grupo" value={passengers.find(p => p.id === res.passengerIds[0])?.family}/></CardContent></Card>
+                                                        <Card className="shadow-none border-border/70"><CardHeader className="pb-2"><CardTitle className="text-sm font-semibold flex items-center gap-2"><Tag className="w-4 h-4 text-primary"/>Detalles de Reserva</CardTitle></CardHeader><CardContent className="space-y-2 text-xs"><InfoRow label="ID Reserva" value={generateDisplayID('R', res, tour, passengers.find(p => p.id === res.passengerIds[0]))} /><InfoRow label="Cantidad" value={`${res.paxCount} pasajero(s)`}/><InfoRow label="Embarque" value={boardingPointName}/><InfoRow label="Ubicación" value={[(res.assignedSeats || []).map(s => s.seatId),(res.assignedCabins || []).map(c => c.cabinId)].flat().join(', ')}/><InfoRow label="Vendedor/a" value={sellers.find(s => s.id === res.sellerId)?.name} icon={<PercentSquare className="w-3.5 h-3.5 text-purple-600"/>}/></CardContent></Card>
+                                                        <Card className="shadow-none border-border/70"><CardHeader className="pb-2"><CardTitle className="text-sm font-semibold flex items-center gap-2"><CreditCard className="w-4 h-4 text-primary"/>Información de Pago</CardTitle></CardHeader><CardContent className="space-y-2 text-xs"><InfoRow label="Monto Total" value={`$${(calculatedPrice).toLocaleString('es-AR')}`} /><InfoRow label="Pagado" value={`$${(paidAmount).toLocaleString('es-AR')}`} /><InfoRow label="Saldo" value={`$${(balance).toLocaleString('es-AR')}`} /><Separator className="my-2" /><div className="space-y-1.5">{(res.installments?.details || []).map((inst, idx) => {
                                                         const paidAtRaw = inst.paidAt;
                                                         const paidAtDate = paidAtRaw instanceof Date ? paidAtRaw : (paidAtRaw && (paidAtRaw as any).toDate ? (paidAtRaw as any).toDate() : (paidAtRaw ? new Date(paidAtRaw) : null));
                                                         const isValidDate = paidAtDate instanceof Date && !isNaN(paidAtDate.getTime());
-                                                        return (<div key={idx} className="flex justify-between items-center text-xs"><div className="flex items-center gap-2">{inst.isPaid ? <CheckCircle className="w-4 h-4 text-green-600"/> : <Clock className="w-4 h-4 text-muted-foreground"/>}<span>Cuota {idx + 1}</span></div><div className="flex flex-col items-end gap-0.5"><div className="flex items-center gap-1 font-mono">{inst.isPaid && inst.paymentMethod && <Badge variant="outline" className="text-[10px] p-0.5 px-1">{paymentMethodAbbreviations[inst.paymentMethod]}</Badge>}<span>${(inst.amount || 0).toLocaleString('es-AR')}</span></div>{isValidDate && <span className="text-[10px] text-muted-foreground flex items-center gap-1"><Calendar className="w-3 h-3"/>{format(paidAtDate, 'dd/MM/yy')}</span>}</div></div>);})}</div></CardContent></Card>
-                                                         <Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><Home className="w-5 h-5 text-primary"/>Detalles del Viaje</CardTitle></CardHeader><CardContent className="space-y-3 text-sm"><InfoRow label="Seguro" value={(res.insuredPassengerIds?.length || 0) > 0 ? `Sí (${res.insuredPassengerIds?.length})` : 'No'} icon={<ShieldCheck className="w-4 h-4 text-green-600"/>}/><InfoRow label="Liberados" value={(res.releasedPassengerIds?.length || 0) > 0 ? `Sí (${res.releasedPassengerIds?.length})` : 'No'} icon={<BadgePercent className="w-4 h-4 text-blue-600"/>}/><InfoRow label="Pensión" value={pensions.find(p => p.id === res.pensionId)?.name || 'No incluida'} icon={<Utensils className="w-4 h-4 text-orange-600"/>}/><InfoRow label="Tipo de Hab." value={roomTypes.find(rt => rt.id === res.roomTypeId)?.name} icon={<BedDouble className="w-4 h-4 text-blue-600"/>}/></CardContent></Card>
+                                                        return (<div key={idx} className="flex justify-between items-center text-xs"><div className="flex items-center gap-1.5">{inst.isPaid ? <CheckCircle className="w-3.5 h-3.5 text-green-600"/> : <Clock className="w-3.5 h-3.5 text-muted-foreground"/>}<span>Cuota {idx + 1}</span></div><div className="flex flex-col items-end gap-0.5"><div className="flex items-center gap-1 font-mono tabular-nums">{inst.isPaid && inst.paymentMethod && <Badge variant="outline" className="text-[10px] p-0.5 px-1">{paymentMethodAbbreviations[inst.paymentMethod]}</Badge>}<span>${(inst.amount || 0).toLocaleString('es-AR')}</span></div>{isValidDate && <span className="text-[10px] text-muted-foreground flex items-center gap-1"><Calendar className="w-3 h-3"/>{format(paidAtDate, 'dd/MM/yy')}</span>}</div></div>);})}</div></CardContent></Card>
+                                                         <Card className="shadow-none border-border/70"><CardHeader className="pb-2"><CardTitle className="text-sm font-semibold flex items-center gap-2"><Home className="w-4 h-4 text-primary"/>Detalles del Viaje</CardTitle></CardHeader><CardContent className="space-y-2 text-xs"><InfoRow label="Categoría" value={tour.category ? TOUR_CATEGORY_LABELS[tour.category] : 'Sin clasificar'} /><InfoRow label="Seguro" value={(res.insuredPassengerIds?.length || 0) > 0 ? `Sí (${res.insuredPassengerIds?.length})` : 'No'} icon={<ShieldCheck className="w-3.5 h-3.5 text-green-600"/>}/><InfoRow label="Liberados" value={(res.releasedPassengerIds?.length || 0) > 0 ? `Sí (${res.releasedPassengerIds?.length})` : 'No'} icon={<BadgePercent className="w-3.5 h-3.5 text-blue-600"/>}/><InfoRow label="Pensión" value={pensions.find(p => p.id === res.pensionId)?.name || 'No incluida'} icon={<Utensils className="w-3.5 h-3.5 text-orange-600"/>}/><InfoRow label="Tipo de Hab." value={roomTypes.find(rt => rt.id === res.roomTypeId)?.name} icon={<BedDouble className="w-3.5 h-3.5 text-blue-600"/>}/></CardContent></Card>
                                                     </div>
-                                                     <div className="flex justify-end gap-2 mt-4">
+                                                     <div className="flex justify-end gap-2 mt-3">
                                                         {canEdit ? (
                                                             <>
-                                                                <Button variant="outline" size="sm" onClick={() => setAssignTierState({ isOpen: true, reservationId: res.id })}>
+                                                                <Button variant="outline" size="sm" className="rounded-lg" onClick={() => setAssignTierState({ isOpen: true, reservationId: res.id })}>
                                                                     <BadgePercent className="mr-2 h-4 w-4" /> Asignar Tarifas
                                                                 </Button>
-                                                                <Button variant="outline" size="sm" onClick={() => handleDialogOpen(tour, res)}>
-                                                                    <Edit className="mr-2 h-4 w-4" /> Gestionar
+                                                                <Button size="sm" className="rounded-lg" onClick={() => handleDialogOpen(tour, res)}>
+                                                                    <Edit className="mr-2 h-4 w-4" /> Gestionar Reserva
                                                                 </Button>
                                                             </>
                                                         ) : (
@@ -1083,8 +1241,8 @@ export default function ReservationsPage() {
                                 })}
                                 </div>
                                ) : (
-                                <div className="text-center text-muted-foreground py-8">
-                                    No hay reservas para este viaje aún.
+                                <div className="text-center text-muted-foreground py-8 text-sm">
+                                    No hay reservas registradas para este viaje aún.
                                 </div>
                                )}
                            </AccordionContent>

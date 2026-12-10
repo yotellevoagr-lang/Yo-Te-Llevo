@@ -22,8 +22,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { PlusCircle, MoreHorizontal, Edit, Trash2, FileText, ShieldAlert } from "lucide-react"
-import type { Tour, Reservation, LayoutCategory, TransportUnit, BoardingPoint, GeneralSettings, CustomLayoutConfig } from "@/lib/types"
+import { PlusCircle, MoreHorizontal, Edit, Trash2, FileText, ShieldAlert, Compass, MapPin, Globe, HelpCircle } from "lucide-react"
+import type { Tour, TourCategory, Reservation, LayoutCategory, TransportUnit, BoardingPoint, GeneralSettings, CustomLayoutConfig } from "@/lib/types"
+import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { TripForm } from "@/components/admin/trip-form"
 import {
   Dialog,
@@ -33,6 +34,13 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
@@ -43,6 +51,7 @@ import { deleteFileFromStorage, deleteMultipleFilesFromStorage, isStorageUrl } f
 
 
 type GlobalTextType = 'observations' | 'cancellationPolicy' | null;
+type CategoryFilterMode = 'all' | TourCategory | 'unassigned';
 
 const MAX_POPUP_TOURS = 3;
 
@@ -96,8 +105,9 @@ export default function TripsPage() {
   }, [globalTextType, generalSettings]);
 
   const [filterMode, setFilterMode] = useState<'active' | 'all' | 'past'>('active');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterMode>('all');
 
-  const activeTours = useMemo(() => {
+  const timeFilteredTours = useMemo(() => {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
@@ -110,6 +120,32 @@ export default function TripsPage() {
       return true;
     });
   }, [tours, filterMode]);
+
+  const categoryCounts = useMemo(() => {
+    let miniturismo = 0;
+    let nacional = 0;
+    let internacional = 0;
+    let unassigned = 0;
+    timeFilteredTours.forEach(tour => {
+      if (tour.category === 'miniturismo') miniturismo++;
+      else if (tour.category === 'nacional') nacional++;
+      else if (tour.category === 'internacional') internacional++;
+      else unassigned++;
+    });
+    return {
+      all: timeFilteredTours.length,
+      miniturismo,
+      nacional,
+      internacional,
+      unassigned,
+    };
+  }, [timeFilteredTours]);
+
+  const activeTours = useMemo(() => {
+    if (categoryFilter === 'all') return timeFilteredTours;
+    if (categoryFilter === 'unassigned') return timeFilteredTours.filter(t => !t.category);
+    return timeFilteredTours.filter(t => t.category === categoryFilter);
+  }, [timeFilteredTours, categoryFilter]);
 
   const counts = useMemo(() => {
     const startOfToday = new Date();
@@ -246,11 +282,25 @@ export default function TripsPage() {
     setGlobalTextType(null);
   }
 
+  const handleCategoryChange = async (tour: Tour, value: string) => {
+    const newCategory = value === 'unassigned' ? undefined : (value as TourCategory);
+    const updatedTour: Tour = { ...tour, category: newCategory };
+    await saveTour(updatedTour, tour.id);
+    setTours(prevTours => prevTours.map(t => t.id === tour.id ? updatedTour : t));
+    window.dispatchEvent(new Event('storage'));
+    toast({
+      title: "Categoría actualizada",
+      description: newCategory
+        ? `El viaje "${tour.destination}" ahora está en ${TOUR_CATEGORY_LABELS[newCategory]}.`
+        : `El viaje "${tour.destination}" quedó sin categoría asignada.`,
+    });
+  };
+
   const handleToggleChange = async (tour: Tour, field: 'isPublic' | 'isFeatured' | 'showAsPopup', value: boolean) => {
     let updatedTour: Tour = { ...tour, [field]: value };
     
     if (field === 'showAsPopup' && value) {
-        const popupCount = activeTours.filter(t => t.showAsPopup).length;
+        const popupCount = timeFilteredTours.filter(t => t.showAsPopup).length;
         if (popupCount >= MAX_POPUP_TOURS) {
             toast({
                 title: "Límite de Popups alcanzado",
@@ -321,7 +371,7 @@ export default function TripsPage() {
         <div>
           <h2 className="text-2xl font-bold">Gestión de Viajes</h2>
           <p className="text-muted-foreground">
-            Aquí podrás crear, editar y eliminar los viajes. Los viajes pasados se ocultan automáticamente.
+            Aquí podrás crear, editar y clasificar los viajes en Miniturismo, Nacional e Internacional.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 self-end sm:self-center">
@@ -338,28 +388,82 @@ export default function TripsPage() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        <Button
-          variant={filterMode === 'active' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => setFilterMode('active')}
-        >
-          Próximos ({counts.active})
-        </Button>
-        <Button
-          variant={filterMode === 'all' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => setFilterMode('all')}
-        >
-          Todos ({counts.total})
-        </Button>
-        <Button
-          variant={filterMode === 'past' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => setFilterMode('past')}
-        >
-          Pasados ({counts.past})
-        </Button>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Button
+            variant={filterMode === 'active' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setFilterMode('active')}
+          >
+            Próximos ({counts.active})
+          </Button>
+          <Button
+            variant={filterMode === 'all' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setFilterMode('all')}
+          >
+            Todos ({counts.total})
+          </Button>
+          <Button
+            variant={filterMode === 'past' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setFilterMode('past')}
+          >
+            Pasados ({counts.past})
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant={categoryFilter === 'all' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setCategoryFilter('all')}
+            className="rounded-xl"
+          >
+            Todas las categorías ({categoryCounts.all})
+          </Button>
+          <Button
+            variant={categoryFilter === 'miniturismo' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setCategoryFilter('miniturismo')}
+            className="rounded-xl gap-1.5"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            Miniturismo ({categoryCounts.miniturismo})
+          </Button>
+          <Button
+            variant={categoryFilter === 'nacional' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setCategoryFilter('nacional')}
+            className="rounded-xl gap-1.5"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            Nacional ({categoryCounts.nacional})
+          </Button>
+          <Button
+            variant={categoryFilter === 'internacional' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setCategoryFilter('internacional')}
+            className="rounded-xl gap-1.5"
+          >
+            <Globe className="w-3.5 h-3.5" />
+            Internacional ({categoryCounts.internacional})
+          </Button>
+          {categoryCounts.unassigned > 0 && (
+            <Button
+              variant={categoryFilter === 'unassigned' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setCategoryFilter('unassigned')}
+              className={cn(
+                "rounded-xl gap-1.5",
+                categoryFilter !== 'unassigned' && "border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20"
+              )}
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              Por separar ({categoryCounts.unassigned})
+            </Button>
+          )}
+        </div>
       </div>
 
       <Card>
@@ -372,6 +476,7 @@ export default function TripsPage() {
                   <TableHead>Destacado</TableHead>
                   {hasFeaturedTours && <TableHead>Popup</TableHead>}
                   <TableHead>Destino</TableHead>
+                  <TableHead>Categoría</TableHead>
                   <TableHead>Fecha</TableHead>
                   <TableHead>Precio</TableHead>
                   <TableHead>Asientos</TableHead>
@@ -384,8 +489,10 @@ export default function TripsPage() {
               <TableBody>
                 {activeTours.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="h-24 text-center">
-                      {filterMode === 'active'
+                    <TableCell colSpan={11} className="h-24 text-center">
+                      {categoryFilter !== 'all'
+                        ? 'No hay viajes en esta categoría.'
+                        : filterMode === 'active'
                         ? 'No hay viajes próximos.'
                         : filterMode === 'past'
                         ? 'No hay viajes pasados.'
@@ -400,7 +507,7 @@ export default function TripsPage() {
                   const currencySymbol = tour.currency === 'USD' ? 'U$S' : '$';
 
                   return (
-                    <TableRow key={tour.id} className={cn(!tour.isPublic && "bg-orange-50", tour.isFeatured && "bg-pink-100 hover:bg-pink-200")}>
+                    <TableRow key={tour.id} className={cn(!tour.isPublic && "bg-orange-50 dark:bg-orange-950/20", tour.isFeatured && "bg-pink-100/70 hover:bg-pink-200/70 dark:bg-pink-950/30")}>
                       <TableCell>
                           <Switch
                               checked={tour.isPublic}
@@ -427,6 +534,27 @@ export default function TripsPage() {
                         </TableCell>
                       )}
                       <TableCell className="font-medium">{tour.destination}</TableCell>
+                      <TableCell>
+                        <Select
+                          value={tour.category || 'unassigned'}
+                          onValueChange={(val) => handleCategoryChange(tour, val)}
+                        >
+                          <SelectTrigger
+                            className={cn(
+                              "h-8 w-[150px] text-xs font-semibold rounded-lg",
+                              !tour.category && "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                            )}
+                          >
+                            <SelectValue placeholder="Sin separar" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="unassigned">Sin separar</SelectItem>
+                            <SelectItem value="miniturismo">Miniturismo</SelectItem>
+                            <SelectItem value="nacional">Nacional</SelectItem>
+                            <SelectItem value="internacional">Internacional</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </TableCell>
                       <TableCell>
                         {new Date(tour.date).toLocaleDateString("es-AR", {
                           year: "numeric",
@@ -475,5 +603,3 @@ export default function TripsPage() {
     </div>
   )
 }
-
-    
