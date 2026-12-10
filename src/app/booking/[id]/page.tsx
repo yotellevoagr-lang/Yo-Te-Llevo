@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { useToast } from "@/hooks/use-toast"
-import { getTourById, savePassenger, saveReservation, getAllFromCollection_client, getDocumentById, saveDocument } from "@/lib/firestore-services"
+import { getTourById, savePassenger, saveReservation, getAllFromCollection_client, getDocumentById, getCachedDocSync, saveDocument } from "@/lib/firestore-services"
 import type { Tour, TourCategory, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote } from "@/lib/types"
 import { DatePicker } from "@/components/ui/date-picker"
 import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2 } from "lucide-react"
@@ -41,11 +41,12 @@ interface GeoVerificationCardProps {
     status: 'prompting' | 'denied' | 'checking' | 'loading';
     onAllow: () => void;
     onManualSubmit: (province: string, city: string) => void;
+    onResetLocation?: () => void;
     manualLocation: { province: string; city: string } | null;
     mainWhatsappNumber?: string;
 }
 
-function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, mainWhatsappNumber }: GeoVerificationCardProps) {
+function GeoVerificationCard({ status, onAllow, onManualSubmit, onResetLocation, manualLocation, mainWhatsappNumber }: GeoVerificationCardProps) {
     const [province, setProvince] = useState(manualLocation?.province || "");
     const [city, setCity] = useState(manualLocation?.city || "");
     const [localities, setLocalities] = useState<string[]>([]);
@@ -129,6 +130,11 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, manualLocation, 
                                 </Button>
                             )}
                         </div>
+                    )}
+                    {onResetLocation && (
+                        <Button variant="outline" size="sm" className="w-full rounded-xl mt-2" onClick={onResetLocation}>
+                            Cambiar ubicación seleccionada
+                        </Button>
                     )}
                 </CardContent>
             </Card>
@@ -291,7 +297,7 @@ export default function BookingPage() {
   const router = useRouter();
   const { toast } = useToast()
   const { user: loggedInUser, userRole, loading: authLoading } = useAuth();
-  const { status: geoStatus, checkBrowserPermission, checkManualLocation, manualLocation, mainWhatsappNumber } = useGeoAccess();
+  const { status: geoStatus, checkBrowserPermission, checkManualLocation, resetLocation, manualLocation, mainWhatsappNumber } = useGeoAccess();
 
   const [tour, setTour] = useState<Tour | null>(null)
   const [allPassengers, setAllPassengers] = useState<Passenger[]>([])
@@ -359,6 +365,35 @@ export default function BookingPage() {
     
     if (id) {
       let isMounted = true;
+
+      const applyTourData = (raw: Tour | null) => {
+        if (!raw) return;
+        const date = (raw.date as any)?.toDate ? (raw.date as any).toDate() : new Date(raw.date);
+        const tourData = { ...raw, date };
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        if (new Date(tourData.date) >= startOfToday) {
+          setTour(tourData);
+          setActiveMedia(prev => {
+            if (prev) return prev;
+            if (tourData.backgroundImage) {
+              return { url: tourData.backgroundImage, type: 'image' };
+            }
+            if (tourData.gallery && tourData.gallery.length > 0) {
+              return { url: tourData.gallery[0].url, type: tourData.gallery[0].type };
+            }
+            return null;
+          });
+        }
+      };
+
+      const cachedTour = getCachedDocSync<Tour>('tours', id as string);
+      const cachedLayouts = getCachedDocSync<any>('settings', 'layouts');
+      if (cachedLayouts) setLayoutConfig(cachedLayouts);
+      if (cachedTour) {
+        applyTourData(cachedTour);
+        setIsLoading(false);
+      }
       
       const fetchData = async () => {
           try {
@@ -370,21 +405,7 @@ export default function BookingPage() {
               if (!isMounted) return;
               
               setLayoutConfig(layoutsData);
-              
-              if (tourDataRaw) {
-                const date = (tourDataRaw.date as any)?.toDate ? (tourDataRaw.date as any).toDate() : new Date(tourDataRaw.date);
-                const tourData = { ...tourDataRaw, date };
-                const startOfToday = new Date();
-                startOfToday.setHours(0, 0, 0, 0);
-                if (new Date(tourData.date) >= startOfToday) {
-                  setTour(tourData);
-                  if (tourData.backgroundImage) {
-                      setActiveMedia({ url: tourData.backgroundImage, type: 'image' });
-                  } else if (tourData.gallery && tourData.gallery.length > 0) {
-                      setActiveMedia({ url: tourData.gallery[0].url, type: tourData.gallery[0].type });
-                  }
-                }
-              }
+              applyTourData(tourDataRaw);
               setIsLoading(false);
 
               // Load reservations, passengers, and sellers in the background without blocking initial page render
@@ -978,6 +999,7 @@ export default function BookingPage() {
                           status={geoStatus}
                           onAllow={checkBrowserPermission}
                           onManualSubmit={checkManualLocation}
+                          onResetLocation={resetLocation}
                           manualLocation={manualLocation}
                           mainWhatsappNumber={mainWhatsappNumber}
                       />

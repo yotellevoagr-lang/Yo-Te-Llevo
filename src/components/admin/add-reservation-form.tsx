@@ -14,10 +14,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
-import type { Passenger, Seller, Reservation, PaymentStatus, Tour, BoardingPoint, RoomType, CreatorContext } from "@/lib/types"
+import type { Passenger, Seller, Reservation, PaymentStatus, Tour, BoardingPoint, RoomType, CreatorContext, SeatLocationPreference } from "@/lib/types"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select"
 import { SearchableSelect } from "@/components/searchable-select"
-import { UserPlus, XCircle, Trash2, Users } from "lucide-react"
+import { UserPlus, XCircle, Trash2, Users, Armchair } from "lucide-react"
 import { Checkbox } from "../ui/checkbox"
 import { ScrollArea } from "../ui/scroll-area"
 import { DatePicker } from "../ui/date-picker"
@@ -43,6 +43,7 @@ type BookingPassenger = Partial<Omit<Passenger, 'id'>> & {
     tempId: string;
     isNew: boolean;
     existingId?: string;
+    seatLocationPreference?: SeatLocationPreference;
 };
 
 const createNewBookingPassenger = (): BookingPassenger => ({
@@ -55,6 +56,7 @@ const createNewBookingPassenger = (): BookingPassenger => ({
     family: "",
     nationality: "Argentina",
     tierId: "adult",
+    seatLocationPreference: "sin_preferencia",
 });
 
 
@@ -196,6 +198,7 @@ export function AddReservationForm({
         };
         
         const passengerIds: string[] = [];
+        const passengerSeatTypes: Record<string, SeatLocationPreference> = {};
         
         for (const bp of bookingPassengers) {
             if (!bp.fullName || !bp.dni) {
@@ -203,6 +206,7 @@ export function AddReservationForm({
                 return;
             }
 
+            let resolvedPassengerId = '';
             if (bp.isNew) {
                 const isUnique = await isDniUnique(bp.dni);
                 if (!isUnique) {
@@ -210,12 +214,18 @@ export function AddReservationForm({
                      return;
                 }
                 const newId = await savePassenger({ ...bp, family: bp.family || `Familia ${bp.fullName.split(' ').pop()}`.trim() });
+                resolvedPassengerId = newId;
                 passengerIds.push(newId);
                 onPassengerCreated({ ...bp, id: newId } as Passenger);
             } else if (bp.existingId) {
                 // Save any potentially updated fields for the existing passenger
                 await savePassenger({ phone: bp.phone, dob: bp.dob }, bp.existingId);
+                resolvedPassengerId = bp.existingId;
                 passengerIds.push(bp.existingId);
+            }
+
+            if (resolvedPassengerId && bp.seatLocationPreference && bp.seatLocationPreference !== 'sin_preferencia') {
+                passengerSeatTypes[resolvedPassengerId] = bp.seatLocationPreference;
             }
         }
         
@@ -225,6 +235,7 @@ export function AddReservationForm({
             tripId: tour.id,
             passenger: mainPassengerName,
             passengerIds: passengerIds,
+            passengerSeatTypes: Object.keys(passengerSeatTypes).length > 0 ? passengerSeatTypes : undefined,
             paxCount: bookingPassengers.length,
             assignedSeats: [],
             assignedCabins: [],
@@ -295,6 +306,27 @@ export function AddReservationForm({
                                         <Label>Teléfono</Label>
                                         <Input value={pax.phone || ''} onChange={e => handlePassengerDataChange(pax.tempId, 'phone', e.target.value)} disabled={!pax.isNew && !!pax.phone} />
                                     </div>
+                                </div>
+                                <div className="space-y-1">
+                                    <Label className="flex items-center gap-1.5">
+                                        <Armchair className="w-4 h-4 text-primary" />
+                                        Ubicación / Tipo de Asiento deseado
+                                    </Label>
+                                    <Select
+                                        value={pax.seatLocationPreference || 'sin_preferencia'}
+                                        onValueChange={(val: SeatLocationPreference) => handlePassengerDataChange(pax.tempId, 'seatLocationPreference', val)}
+                                    >
+                                        <SelectTrigger>
+                                            <SelectValue placeholder="Seleccionar ubicación de asiento..." />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="sin_preferencia">Sin preferencia</SelectItem>
+                                            <SelectItem value="cama">Butaca Cama</SelectItem>
+                                            <SelectItem value="panoramica">Panorámica</SelectItem>
+                                            <SelectItem value="cafetera">Cafetera</SelectItem>
+                                            <SelectItem value="semicama">Butaca Semicama</SelectItem>
+                                        </SelectContent>
+                                    </Select>
                                 </div>
                             </div>
                         </Card>

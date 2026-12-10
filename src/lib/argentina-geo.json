@@ -31,7 +31,7 @@
     "Chubut": ["Rawson", "Comodoro Rivadavia", "Puerto Madryn", "Trelew", "Esquel", "Sarmiento", "Gaiman", "Trevelin", "Rada Tilly"],
     "Córdoba": ["Córdoba", "Villa Carlos Paz", "Río Cuarto", "Villa María", "San Francisco", "Alta Gracia", "Jesús María", "La Calera", "Villa Allende", "Cosquín", "La Falda", "Mina Clavero"],
     "Corrientes": ["Corrientes", "Goya", "Paso de los Libres", "Curuzú Cuatiá", "Mercedes", "Santo Tomé", "Monte Caseros", "Esquina"],
-    "Entre Ríos": ["Paraná", "Concordia", "Gualeguaychú", "Concepción del Uruguay", "Colón", "Villaguay", "La Paz", "Federación", "Chajarí"],
+    "Entre Ríos": ["Paraná", "Victoria", "Diamante", "Concordia", "Gualeguaychú", "Gualeguay", "Concepción del Uruguay", "Colón", "Villaguay", "La Paz", "Federación", "Chajarí"],
     "Formosa": ["Formosa", "Clorinda", "Pirané", "El Colorado", "Ingeniero Juárez"],
     "Jujuy": ["San Salvador de Jujuy", "Libertador General San Martín", "Palpalá", "San Pedro de Jujuy", "La Quiaca", "Humahuaca", "Tilcara"],
     "La Pampa": ["Santa Rosa", "General Pico", "Toay", "General Acha", "Eduardo Castex", "Victorica"],
@@ -44,7 +44,7 @@
     "San Juan": ["San Juan", "Rivadavia", "Chimbas", "Santa Lucía", "Pocito", "Caucete", "Jáchal", "Albardón", "Villa Krause"],
     "San Luis": ["San Luis", "Villa Mercedes", "Merlo", "La Punta", "Justo Daract", "Quines"],
     "Santa Cruz": ["Río Gallegos", "Caleta Olivia", "El Calafate", "Pico Truncado", "Puerto Deseado", "Las Heras", "El Chaltén"],
-    "Santa Fe": ["Santa Fe", "Rosario", "Venado Tuerto", "Rafaela", "San Lorenzo", "Reconquista", "Vera", "Granadero Baigorria", "Capitán Bermúdez", "Fray Luis Beltrán", "Puerto General San Martín", "Ricardone", "Timbúes", "Santo Tomé", "Villa Gobernador Gálvez", "Sunchales", "Cañada de Gómez", "Casilda"],
+    "Santa Fe": ["Capitán Bermúdez", "San Lorenzo", "Granadero Baigorria", "Fray Luis Beltrán", "Puerto General San Martín", "Rosario", "Ricardone", "Timbúes", "Villa Gobernador Gálvez", "Roldán", "Funes", "Pérez", "Arroyo Seco", "Villa Constitución", "Carcarañá", "Cañada de Gómez", "Casilda", "Oliveros", "Maciel", "Coronda", "Santa Fe", "Santo Tomé", "Venado Tuerto", "Rafaela", "Reconquista", "Vera", "Sunchales"],
     "Santiago del Estero": ["Santiago del Estero", "La Banda", "Termas de Río Hondo", "Añatuya", "Frías", "Fernández"],
     "Tierra del Fuego, Antártida e Islas del Atlántico Sur": ["Ushuaia", "Río Grande", "Tolhuin"],
     "Tucumán": ["San Miguel de Tucumán", "Yerba Buena", "Tafí Viejo", "Concepción", "Banda del Río Salí", "Aguilares", "Monteros", "Lules"]

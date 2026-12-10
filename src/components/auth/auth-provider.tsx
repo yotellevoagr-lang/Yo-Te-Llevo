@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, User as FirebaseAuthUser } from 'firebase/auth';
 import { auth, messaging } from '@/lib/firebase';
 import { getMessaging, getToken, onMessage } from "firebase/messaging";
-import { getDocumentById, seedInitialAdmin, saveDocument } from '@/lib/firestore-services';
+import { getDocumentById, getCachedDocSync, seedInitialAdmin, saveDocument } from '@/lib/firestore-services';
 import type { Passenger, Employee, GeneralSettings } from '@/lib/types';
 
 type UserRole = 'admin' | 'client' | 'employee' | null;
@@ -62,11 +62,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadInitialData = useCallback(async () => {
-    await seedInitialAdmin();
+    const cachedSettings = getCachedDocSync<GeneralSettings>('settings', 'general');
+    if (cachedSettings?.logoUrl) {
+        setLogoUrl(cachedSettings.logoUrl);
+    }
+
     const settings = await getDocumentById<GeneralSettings>('settings', 'general');
     if (settings) {
         setLogoUrl(settings.logoUrl || null);
         localStorage.setItem("ytl_general_settings", JSON.stringify(settings));
+    }
+
+    if (typeof sessionStorage !== 'undefined' && !sessionStorage.getItem('ytl_admin_seeded')) {
+        sessionStorage.setItem('ytl_admin_seeded', '1');
+        seedInitialAdmin().catch(() => {});
     }
   }, []);
 
@@ -100,14 +109,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     loadInitialData();
 
+    // Instant hydration from local cache if user session is already stored
+    try {
+      const savedRole = localStorage.getItem('ytl_auth_role') as UserRole;
+      const savedUserId = localStorage.getItem('ytl_user_id');
+      if (savedRole && savedUserId) {
+        const colName = savedRole === 'admin' ? 'admin' : savedRole === 'employee' ? 'employees' : 'passengers';
+        const cachedUser = getCachedDocSync<Passenger | Employee>(colName, savedUserId);
+        if (cachedUser) {
+          const rolesStr = localStorage.getItem('ytl_available_roles');
+          const allRoles = rolesStr ? JSON.parse(rolesStr) : [savedRole];
+          setUser(cachedUser);
+          setAvailableRoles(allRoles);
+          setUserRole(savedRole);
+          setLoading(false);
+        }
+      }
+    } catch {}
+
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      setLoading(true);
       if (fbUser && fbUser.emailVerified) {
         setFirebaseUser(fbUser);
         const role = localStorage.getItem('ytl_auth_role') as UserRole;
         const userId = localStorage.getItem('ytl_user_id');
 
         if (role && userId) {
+            const colName = role === 'admin' ? 'admin' : role === 'employee' ? 'employees' : 'passengers';
+            const cachedUser = getCachedDocSync<Passenger | Employee>(colName, userId);
+            if (cachedUser) {
+              const rolesStr = localStorage.getItem('ytl_available_roles');
+              const allRoles = rolesStr ? JSON.parse(rolesStr) : [role];
+              setUser(cachedUser);
+              setAvailableRoles(allRoles);
+              setUserRole(role);
+              setLoading(false);
+            }
+
             let userData = null;
             if (role === 'admin') userData = await getDocumentById<Employee>('admin', userId);
             else if (role === 'employee') userData = await getDocumentById<Employee>('employees', userId);

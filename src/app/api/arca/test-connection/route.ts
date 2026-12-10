@@ -4,7 +4,8 @@ import { getTA, getCertAndKey, WSAA_URLS, WSFE_URLS } from '@/lib/arca-service';
 
 export async function POST(req: NextRequest) {
     try {
-        const { mode = 'homo' } = await req.json();
+        const body = await req.json().catch(() => ({}));
+        const mode: 'homo' | 'prod' = body?.mode === 'prod' ? 'prod' : 'homo';
 
         const hasCert = !!(process.env.ARCA_CERT && process.env.ARCA_PRIVATE_KEY);
         if (!hasCert) {
@@ -32,12 +33,12 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({
                 success: false,
                 hasCert: true,
-                message: `Error conectando con WSAA: ${err.message}`,
+                message: `Error conectando con WSAA: ${err?.message || 'Error de conexión'}`,
                 wsaaUrl: WSAA_URLS[mode],
                 wsfeUrl: WSFE_URLS[mode],
             });
         }
-    } catch (err: any) {
-        return NextResponse.json({ success: false, message: err.message }, { status: 500 });
+    } catch {
+        return NextResponse.json({ success: false, message: 'Solicitud inválida.' }, { status: 400 });
     }
 }

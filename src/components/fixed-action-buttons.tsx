@@ -57,14 +57,18 @@ export function FixedActionButtons() {
     const [settings, setSettings] = useState<GeneralSettings | null>(null);
     const [isClient, setIsClient] = useState(false);
     const [isExpanded, setIsExpanded] = useState(true);
-    const [isMobile, setIsMobile] = useState(false);
 
     useEffect(() => {
         setIsClient(true);
 
-        const checkMobile = () => setIsMobile(window.innerWidth < 768);
-        checkMobile();
-        window.addEventListener('resize', checkMobile);
+        try {
+            const cached = localStorage.getItem("ytl_general_settings");
+            if (cached) {
+                setSettings(JSON.parse(cached));
+            }
+        } catch {
+            // Ignore malformed localStorage cache
+        }
 
         const fetchSettings = async () => {
             const fetchedSettings = await getDocumentById<GeneralSettings>('settings', 'general');
@@ -74,39 +78,44 @@ export function FixedActionButtons() {
             }
         };
         fetchSettings();
-
-        return () => window.removeEventListener('resize', checkMobile);
     }, []);
 
     const instagramUrl = settings?.contact?.instagram;
     const facebookUrl = settings?.contact?.facebook;
-    const whatsappNumber = settings?.mainWhatsappNumber;
+    const whatsappNumber = settings?.mainWhatsappNumber || settings?.contact?.phone;
     const whatsappLink = whatsappNumber
         ? `https://wa.me/${whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent("Hola! Quisiera hacer una consulta.")}`
         : null;
-
-    const hasAnyButtons = instagramUrl || facebookUrl || whatsappLink;
 
     if (!isClient) return null;
 
     return (
         <div className="fixed bottom-6 right-5 z-50 flex flex-col items-end gap-2.5">
-            {isMobile && hasAnyButtons && (
+            <div className="relative group/toggle flex items-center">
+                <span className={cn(
+                    "absolute right-12 whitespace-nowrap text-xs font-semibold px-2.5 py-1 rounded-lg shadow-md",
+                    "bg-background border border-border text-foreground",
+                    "opacity-0 group-hover/toggle:opacity-100 pointer-events-none",
+                    "transition-all duration-200 translate-x-1 group-hover/toggle:translate-x-0"
+                )}>
+                    {isExpanded ? "Ocultar botones" : "Mostrar botones"}
+                </span>
                 <Button
                     size="icon"
                     variant="secondary"
-                    className="rounded-full w-9 h-9 shadow-md border border-border/60"
+                    className="rounded-full w-9 h-9 shadow-md border border-border/60 bg-background/90 backdrop-blur-sm hover:bg-background transition-all duration-200"
                     onClick={() => setIsExpanded(!isExpanded)}
                     aria-expanded={isExpanded}
                     aria-label={isExpanded ? "Ocultar botones" : "Mostrar botones"}
+                    title={isExpanded ? "Ocultar botones" : "Mostrar botones"}
                 >
                     {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
                 </Button>
-            )}
+            </div>
 
             <div className={cn(
                 "flex flex-col items-end gap-2.5 transition-all duration-300 ease-in-out",
-                isMobile && !isExpanded
+                !isExpanded
                     ? 'opacity-0 pointer-events-none max-h-0 overflow-hidden'
                     : 'opacity-100 max-h-[600px]'
             )}>

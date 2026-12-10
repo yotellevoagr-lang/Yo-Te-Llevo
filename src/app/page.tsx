@@ -25,7 +25,7 @@ import type { Tour, TourCategory, GeneralSettings, AboutUsBlock } from "@/lib/ty
 import { SearchableSelect } from "@/components/searchable-select"
 import { cn, getDisplayUrl } from "@/lib/utils"
 import { useTranslation } from "react-i18next"
-import { getAllFromCollection_client, getDocumentById } from "@/lib/firestore-services"
+import { getAllFromCollection_client, getDocumentById, getCachedCollectionSync, getCachedDocSync } from "@/lib/firestore-services"
 import { FeaturedTripPopup } from "@/components/featured-trip-popup"
 
 const Slideshow = ({ items }: { items: { id: string; image: string; destination: string }[] }) => {
@@ -131,16 +131,28 @@ export default function Home() {
   const router = useRouter()
   const { t } = useTranslation();
 
-  const loadData = async () => {
-    const toursData = await getAllFromCollection_client<Tour>('tours');
-    const settingsData = await getDocumentById<GeneralSettings>('settings', 'general');
-
-    const processedTours = toursData.map(t => {
+  const processTourDates = (list: Tour[]) =>
+    list.map(t => {
       const date = (t.date as any)?.toDate ? (t.date as any).toDate() : new Date(t.date);
       return { ...t, date };
     });
 
-    setTours(processedTours);
+  const loadData = async () => {
+    const cachedTours = getCachedCollectionSync<Tour>('tours');
+    if (cachedTours && cachedTours.length > 0) {
+      setTours(processTourDates(cachedTours));
+    }
+    const cachedSettings = getCachedDocSync<GeneralSettings>('settings', 'general');
+    if (cachedSettings) {
+      setGeneralSettings(cachedSettings);
+    }
+
+    const [toursData, settingsData] = await Promise.all([
+      getAllFromCollection_client<Tour>('tours'),
+      getDocumentById<GeneralSettings>('settings', 'general'),
+    ]);
+
+    setTours(processTourDates(toursData));
     setGeneralSettings(settingsData);
   };
 
@@ -281,7 +293,6 @@ export default function Home() {
                     value={""}
                     onChange={handleDestinationSelect}
                     placeholder={t('hero.destination_placeholder')}
-                    readOnly
                     listHeight="h-72"
                   />
                 </div>

@@ -319,11 +319,22 @@ export type CreatorContext = {
     role: 'client' | 'employee' | 'admin';
 };
 
+export type SeatLocationPreference = 'sin_preferencia' | 'cama' | 'panoramica' | 'cafetera' | 'semicama';
+
+export const SEAT_LOCATION_LABELS: Record<SeatLocationPreference, string> = {
+    sin_preferencia: 'Sin preferencia',
+    cama: 'Butaca Cama',
+    panoramica: 'Panorámica',
+    cafetera: 'Cafetera',
+    semicama: 'Butaca Semicama',
+};
+
 export type Reservation = {
     id: string;
     tripId: string;
     passenger: string; 
     passengerIds: string[]; 
+    passengerSeatTypes?: Record<string, SeatLocationPreference>;
     insuredPassengerIds?: string[];
     releasedPassengerIds?: string[];
     paxCount: number; 

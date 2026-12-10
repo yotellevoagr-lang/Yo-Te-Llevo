@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ArrowRight, Maximize, Loader2, Image as ImageIcon, Compass, MapPin, Globe, Sparkles, LayoutGrid } from "lucide-react"
-import { getAllFromCollection_client } from "@/lib/firestore-services";
+import { getAllFromCollection_client, getCachedCollectionSync } from "@/lib/firestore-services";
 import { getDisplayUrl, cn } from "@/lib/utils";
 import type { Flyer, Tour, TourCategory } from "@/lib/types";
 
@@ -105,7 +105,15 @@ export default function FlyersPage() {
     const [viewingMedia, setViewingMedia] = useState<{ url: string; type: 'image' | 'video' } | null>(null);
 
     const fetchData = async () => {
-        setIsLoading(true);
+        const cachedFlyers = getCachedCollectionSync<Flyer>('flyers');
+        const cachedTours = getCachedCollectionSync<Tour>('tours');
+        if (cachedFlyers && cachedFlyers.length > 0) {
+            setFlyers(cachedFlyers);
+            if (cachedTours) setTours(cachedTours);
+            setIsLoading(false);
+        } else {
+            setIsLoading(true);
+        }
         try {
             const [flyersData, toursData] = await Promise.all([
                 getAllFromCollection_client<Flyer>('flyers'),

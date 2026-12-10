@@ -129,13 +129,123 @@ function mergeWithOfflineQueue<T extends { id: string }>(collectionName: string,
     return Array.from(itemMap.values());
 }
 
+function isStaffSession(): boolean {
+    if (!isBrowser()) return false;
+    try {
+        const role = localStorage.getItem('ytl_auth_role');
+        return role === 'admin' || role === 'employee';
+    } catch {
+        return false;
+    }
+}
+
+function isTourAvailableForClient(tour: any): boolean {
+    if (!tour || !tour.isPublic || !tour.date) return false;
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    let tourDate: Date;
+    if (tour.date instanceof Date) {
+        tourDate = tour.date;
+    } else if (typeof tour.date?.toDate === 'function') {
+        tourDate = tour.date.toDate();
+    } else if (typeof tour.date?.__ytlDate === 'string') {
+        tourDate = new Date(tour.date.__ytlDate);
+    } else if (typeof tour.date?.seconds === 'number') {
+        tourDate = new Date(tour.date.seconds * 1000);
+    } else {
+        tourDate = new Date(tour.date);
+    }
+    return !isNaN(tourDate.getTime()) && tourDate >= startOfToday;
+}
+
+function extractMediaUrlsFromItem(item: any): string[] {
+    if (!item || typeof item !== 'object') return [];
+    const urls: string[] = [];
+    if (typeof item.backgroundImage === 'string' && item.backgroundImage) {
+        urls.push(item.backgroundImage);
+    }
+    if (typeof item.url === 'string' && item.url) {
+        urls.push(item.url);
+    }
+    if (Array.isArray(item.gallery)) {
+        for (const g of item.gallery) {
+            if (typeof g?.url === 'string' && g.url) {
+                urls.push(g.url);
+            }
+        }
+    }
+    return urls;
+}
+
+function purgeObsoletePwaMediaCache(removedUrls: string[]): void {
+    if (!isBrowser() || removedUrls.length === 0 || typeof window.caches === 'undefined') return;
+    const urlSet = new Set(removedUrls);
+    window.caches.keys().then(cacheNames => {
+        for (const name of cacheNames) {
+            window.caches.open(name).then(cache => {
+                for (const url of urlSet) {
+                    cache.delete(url).catch(() => {});
+                }
+            }).catch(() => {});
+        }
+    }).catch(() => {});
+}
+
+function purgeStaleDocEntriesForCollection(collectionName: string, activeIds: Set<string>): void {
+    if (!isBrowser()) return;
+    try {
+        const prefix = `${DOC_CACHE_PREFIX}${collectionName}_`;
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith(prefix)) {
+                const docId = key.slice(prefix.length);
+                if (!activeIds.has(docId)) {
+                    keysToRemove.push(key);
+                }
+            }
+        }
+        for (const k of keysToRemove) {
+            localStorage.removeItem(k);
+        }
+    } catch {}
+}
+
+function filterItemsForActiveCache<T extends { id: string }>(collectionName: string, items: T[]): T[] {
+    if (isStaffSession()) {
+        return items;
+    }
+    if (collectionName === 'tours') {
+        return items.filter(isTourAvailableForClient);
+    }
+    if (collectionName === 'flyers') {
+        const cachedTours = getCachedCollection<any>('tours');
+        if (cachedTours && cachedTours.length > 0) {
+            const activeTourIds = new Set(cachedTours.filter(isTourAvailableForClient).map(t => t.id));
+            return items.filter((f: any) => f.isGeneralPromotion || !f.tourId || activeTourIds.has(f.tourId));
+        }
+    }
+    return items;
+}
+
 function getCachedCollection<T extends { id: string }>(collectionName: string): T[] | null {
     if (!isBrowser()) return null;
     try {
         const raw = localStorage.getItem(`${COL_CACHE_PREFIX}${collectionName}`);
         if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        return deserializeFromCache(parsed) as T[];
+        const parsed = deserializeFromCache(JSON.parse(raw)) as T[];
+        if (!isStaffSession() && collectionName === 'tours') {
+            const available = parsed.filter(isTourAvailableForClient);
+            if (available.length !== parsed.length) {
+                const activeIds = new Set(available.map(i => i.id));
+                purgeStaleDocEntriesForCollection('tours', activeIds);
+                try {
+                    localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(available)));
+                } catch {}
+            }
+            return available;
+        }
+        return parsed;
     } catch {
         return null;
     }
@@ -144,14 +254,32 @@ function getCachedCollection<T extends { id: string }>(collectionName: string): 
 function setCachedCollection<T extends { id: string }>(collectionName: string, items: T[]): void {
     if (!isBrowser()) return;
     try {
+        const previousItems = getCachedCollection<T>(collectionName) || [];
         const merged = mergeWithOfflineQueue(collectionName, items);
+        const filteredForCache = filterItemsForActiveCache(collectionName, merged);
+
+        // 1. Purge any doc-level cache entries (ytl_cache_doc_<col>_<id>) that are no longer in the active collection
+        const activeIds = new Set(filteredForCache.map(item => item.id));
+        purgeStaleDocEntriesForCollection(collectionName, activeIds);
+
+        // 2. If tours or flyers were removed/expired, also delete their media URLs from PWA CacheStorage so cache never bloats
+        if (collectionName === 'tours' || collectionName === 'flyers') {
+            const activeMediaUrls = new Set(filteredForCache.flatMap(extractMediaUrlsFromItem));
+            const removedMediaUrls = previousItems
+                .flatMap(extractMediaUrlsFromItem)
+                .filter(url => !activeMediaUrls.has(url));
+            if (removedMediaUrls.length > 0) {
+                purgeObsoletePwaMediaCache(removedMediaUrls);
+            }
+        }
+
         try {
-            localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(merged)));
+            localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(filteredForCache)));
         } catch (err: any) {
             // QuotaExceededError handling: prune duplicate doc-level caches and retry once
             pruneOldCaches();
             try {
-                localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(merged)));
+                localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(filteredForCache)));
             } catch {
                 // If it still exceeds quota, remove this collection cache so it does not leave a stale partial list
                 localStorage.removeItem(`${COL_CACHE_PREFIX}${collectionName}`);
@@ -168,7 +296,12 @@ function getCachedDoc<T>(collectionName: string, id: string): T | null {
     try {
         const rawDoc = localStorage.getItem(`${DOC_CACHE_PREFIX}${collectionName}_${id}`);
         if (rawDoc) {
-            return deserializeFromCache(JSON.parse(rawDoc)) as T;
+            const parsedDoc = deserializeFromCache(JSON.parse(rawDoc)) as T;
+            if (!isStaffSession() && collectionName === 'tours' && !isTourAvailableForClient(parsedDoc)) {
+                localStorage.removeItem(`${DOC_CACHE_PREFIX}${collectionName}_${id}`);
+                return null;
+            }
+            return parsedDoc;
         }
         const col = getCachedCollection<{ id: string }>(collectionName);
         if (col) {
@@ -188,6 +321,10 @@ function getCachedDoc<T>(collectionName: string, id: string): T | null {
 function setCachedDoc<T>(collectionName: string, id: string, data: T): void {
     if (!isBrowser() || !id) return;
     try {
+        if (!isStaffSession() && collectionName === 'tours' && !isTourAvailableForClient(data)) {
+            localStorage.removeItem(`${DOC_CACHE_PREFIX}${collectionName}_${id}`);
+            return;
+        }
         const docWithId = { ...(data as any), id };
         localStorage.setItem(`${DOC_CACHE_PREFIX}${collectionName}_${id}`, JSON.stringify(serializeForCache(docWithId)));
     } catch {
@@ -497,23 +634,61 @@ const removeUndefined = (obj: any): any => {
     return obj;
 };
 
+export function getCachedCollectionSync<T extends { id: string }>(collectionName: string): T[] | null {
+    const mem = memoryColCache.get(collectionName);
+    if (mem) return mem.data as T[];
+    return getCachedCollection<T>(collectionName);
+}
+
+export function getCachedDocSync<T>(collectionName: string, id: string): T | null {
+    if (!id) return null;
+    const mem = memoryDocCache.get(`${collectionName}_${id}`);
+    if (mem) return mem.data as T;
+    return getCachedDoc<T>(collectionName, id);
+}
+
+const MEMORY_CACHE_TTL_MS = 4000;
+const memoryColCache = new Map<string, { data: any[]; timestamp: number }>();
+const memoryDocCache = new Map<string, { data: any; timestamp: number }>();
+const inFlightColFetches = new Map<string, Promise<any[]>>();
+const inFlightDocFetches = new Map<string, Promise<any>>();
+
+function invalidateMemoryCache(collectionName: string, docId?: string) {
+    memoryColCache.delete(collectionName);
+    inFlightColFetches.delete(collectionName);
+    if (docId) {
+        memoryDocCache.delete(`${collectionName}_${docId}`);
+        inFlightDocFetches.delete(`${collectionName}_${docId}`);
+    }
+}
+
 export async function getAllFromCollection<T extends { id: string }>(collectionName: string): Promise<T[]> {
+    const mem = memoryColCache.get(collectionName);
+    if (mem && Date.now() - mem.timestamp < MEMORY_CACHE_TTL_MS) {
+        return mem.data as T[];
+    }
+
     const cached = getCachedCollection<T>(collectionName);
     if (!hasValidFirebaseConfig || !db || isOffline()) {
         return cached || [];
     }
 
-    const fetchPromise = getDocs(collection(db, collectionName)).then(querySnapshot => {
-        const items = querySnapshot.docs.map(d => ({ id: d.id, ...d.data() } as T));
-        const merged = mergeWithOfflineQueue(collectionName, items);
-        setCachedCollection(collectionName, merged);
-        return merged;
-    });
+    let fetchPromise = inFlightColFetches.get(collectionName) as Promise<T[]> | undefined;
+    if (!fetchPromise) {
+        fetchPromise = getDocs(collection(db, collectionName)).then(querySnapshot => {
+            const items = querySnapshot.docs.map(d => ({ id: d.id, ...d.data() } as T));
+            const merged = mergeWithOfflineQueue(collectionName, items);
+            memoryColCache.set(collectionName, { data: merged, timestamp: Date.now() });
+            setCachedCollection(collectionName, merged);
+            return merged;
+        }).finally(() => {
+            inFlightColFetches.delete(collectionName);
+        });
+        fetchPromise.catch(() => {});
+        inFlightColFetches.set(collectionName, fetchPromise);
+    }
 
-    // Keep background cache update safe from unhandled rejections
-    fetchPromise.catch(() => {});
-
-    const timeoutMs = cached && cached.length > 0 ? 5000 : 15000;
+    const timeoutMs = cached && cached.length > 0 ? 2500 : 12000;
     const result = await raceTimeout(fetchPromise, timeoutMs);
     if (result === TIMEOUT_SYMBOL) {
         return cached || [];
@@ -527,24 +702,43 @@ export async function getAllFromCollection_client<T extends { id: string }>(coll
 
 export async function getDocumentById<T>(collectionName: string, id: string): Promise<T | null> {
     if (!id) return null;
+    const cacheKey = `${collectionName}_${id}`;
+    const mem = memoryDocCache.get(cacheKey);
+    if (mem && Date.now() - mem.timestamp < MEMORY_CACHE_TTL_MS) {
+        return mem.data as T | null;
+    }
+
     const cached = getCachedDoc<T>(collectionName, id);
     if (!hasValidFirebaseConfig || !db || isOffline()) {
         return cached;
     }
 
-    const docRef = doc(db, collectionName, id);
-    const fetchPromise = getDoc(docRef).then(docSnap => {
-        if (docSnap.exists()) {
-            const data = { id: docSnap.id, ...docSnap.data() } as T;
-            setCachedDoc(collectionName, id, data);
-            return data;
-        }
-        return null;
-    });
+    let fetchPromise = inFlightDocFetches.get(cacheKey) as Promise<T | null> | undefined;
+    if (!fetchPromise) {
+        const docRef = doc(db, collectionName, id);
+        fetchPromise = getDoc(docRef).then(docSnap => {
+            if (docSnap.exists()) {
+                const data = { id: docSnap.id, ...docSnap.data() } as T;
+                memoryDocCache.set(cacheKey, { data, timestamp: Date.now() });
+                setCachedDoc(collectionName, id, data);
+                if (collectionName === 'settings' && id === 'general' && isBrowser()) {
+                    try {
+                        localStorage.setItem('ytl_general_settings', JSON.stringify(serializeForCache(data)));
+                    } catch {}
+                }
+                return data;
+            }
+            memoryDocCache.delete(cacheKey);
+            removeCachedDoc(collectionName, id);
+            return null;
+        }).finally(() => {
+            inFlightDocFetches.delete(cacheKey);
+        });
+        fetchPromise.catch(() => {});
+        inFlightDocFetches.set(cacheKey, fetchPromise);
+    }
 
-    fetchPromise.catch(() => {});
-
-    const timeoutMs = cached ? 5000 : 15000;
+    const timeoutMs = cached ? 2500 : 12000;
     const result = await raceTimeout(fetchPromise, timeoutMs);
     if (result === TIMEOUT_SYMBOL) {
         return cached;
@@ -571,6 +765,8 @@ export async function saveDocument<T extends object>(collectionName: string, dat
 
     const cleanedData = removeUndefined(dataWithoutId);
     const finalId = docId || (data as any)?.id || generateDocumentId(collectionName);
+
+    invalidateMemoryCache(collectionName, finalId);
 
     // 1. Optimistically update local cache immediately so offline UI & subsequent reads see the change right away
     upsertCachedDoc(collectionName, finalId, cleanedData);
@@ -602,6 +798,8 @@ export async function saveDocument<T extends object>(collectionName: string, dat
 
 export async function deleteDocument(collectionName: string, id: string): Promise<void> {
     if (!id) return;
+
+    invalidateMemoryCache(collectionName, id);
 
     // 1. Optimistically remove from local cache immediately
     removeCachedDoc(collectionName, id);

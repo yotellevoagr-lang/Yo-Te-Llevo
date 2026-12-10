@@ -6,7 +6,7 @@ import { TourCard, TourCardSkeleton } from "@/components/tour-card"
 import type { Tour, TourCategory } from '@/lib/types';
 import { Card } from '@/components/ui/card';
 import { Filter, X, Search, Calendar, Compass, Sparkles, MapPin, Globe, LayoutGrid, SlidersHorizontal } from 'lucide-react';
-import { getAllFromCollection_client } from '@/lib/firestore-services';
+import { getAllFromCollection_client, getCachedCollectionSync } from '@/lib/firestore-services';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,16 +42,23 @@ export default function ToursPage() {
   }, []);
   
   useEffect(() => {
-    const fetchData = async () => {
-        setIsLoading(true);
-        const toursData = await getAllFromCollection_client<Tour>('tours');
-        
-        const processedTours = toursData.map(t => ({
-          ...t,
-          date: t.date ? new Date((t.date as any).seconds ? (t.date as any).toDate() : t.date) : new Date()
-        }));
+    const processTours = (list: Tour[]) =>
+      list.map(t => ({
+        ...t,
+        date: t.date ? new Date((t.date as any).seconds ? (t.date as any).toDate() : t.date) : new Date()
+      }));
 
-        setTours(processedTours);
+    const fetchData = async () => {
+        const cached = getCachedCollectionSync<Tour>('tours');
+        if (cached && cached.length > 0) {
+            setTours(processTours(cached));
+            setIsLoading(false);
+        } else {
+            setIsLoading(true);
+        }
+
+        const toursData = await getAllFromCollection_client<Tour>('tours');
+        setTours(processTours(toursData));
         setIsLoading(false);
     };
 

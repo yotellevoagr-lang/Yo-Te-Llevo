@@ -2,8 +2,24 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdminOrEmployee() {
+      return isSignedIn() && (
+        firestore.exists(/databases/(default)/documents/admin/$(request.auth.uid)) ||
+        firestore.exists(/databases/(default)/documents/employees/$(request.auth.uid))
+      );
+    }
+
     match /{allPaths=**} {
-      allow read, write: if true;
+      // Cualquier visitante puede ver las fotos, videos, flyers y logos del sitio web
+      allow read: if true;
+
+      // Solo Administradores o Empleados autenticados pueden subir, modificar o borrar archivos (máximo 50 MB)
+      allow write: if isAdminOrEmployee()
+                   && (request.resource == null || request.resource.size < 50 * 1024 * 1024);
     }
   }
 }

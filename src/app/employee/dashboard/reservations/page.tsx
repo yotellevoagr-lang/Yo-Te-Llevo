@@ -47,8 +47,8 @@ import {
 import { SearchableSelect } from "@/components/searchable-select"
 import { SeatSelector } from "@/components/booking/seat-selector"
 import { MoreHorizontal, CheckCircle, Clock, Trash2, Armchair, Bus, Plane, Ship, Edit, UserPlus, CreditCard, Users, Info, Calendar, MapPin, DollarSign, Home, Tag, ShieldCheck, Utensils, BedDouble, PercentSquare, Check, ChevronsUpDown, BadgePercent, Search, Star, Compass, Globe, HelpCircle, LayoutGrid } from "lucide-react"
-import type { Tour, TourCategory, Reservation, LayoutCategory, LayoutItemType, Seller, PaymentStatus, Passenger, BoardingPoint, Pension, RoomType, TransportUnit, PaymentMethod, Installment, Transaction, CustomLayoutConfig } from "@/lib/types"
-import { TOUR_CATEGORY_LABELS } from "@/lib/types"
+import type { Tour, TourCategory, Reservation, LayoutCategory, LayoutItemType, Seller, PaymentStatus, Passenger, BoardingPoint, Pension, RoomType, TransportUnit, PaymentMethod, Installment, Transaction, CustomLayoutConfig, SeatLocationPreference } from "@/lib/types"
+import { TOUR_CATEGORY_LABELS, SEAT_LOCATION_LABELS } from "@/lib/types"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { AddReservationForm } from "@/components/admin/add-reservation-form"
@@ -613,6 +613,38 @@ export default function ReservationsPage() {
       });
     };
 
+    const handleUpdatePassengerSeatType = async (passengerId: string, seatType: SeatLocationPreference) => {
+      if (!editingReservation.reservation) return;
+      const currentReservation = editingReservation.reservation;
+      const currentMap = { ...(currentReservation.passengerSeatTypes || {}) };
+      if (seatType === 'sin_preferencia') {
+        delete currentMap[passengerId];
+      } else {
+        currentMap[passengerId] = seatType;
+      }
+
+      setEditingReservation(prev => {
+        if (!prev.reservation) return prev;
+        return {
+          ...prev,
+          reservation: {
+            ...prev.reservation,
+            passengerSeatTypes: currentMap,
+          },
+        };
+      });
+
+      setReservations(prev =>
+        prev.map(r => (r.id === currentReservation.id ? { ...r, passengerSeatTypes: currentMap } : r))
+      );
+
+      try {
+        await saveReservation({ passengerSeatTypes: currentMap }, currentReservation.id);
+      } catch {
+        // Saved on modal confirm as well
+      }
+    };
+
   const categoryIcons: Record<LayoutCategory, React.ElementType> = {
     vehicles: Bus,
     airplanes: Plane,
@@ -660,25 +692,48 @@ export default function ReservationsPage() {
                 </CardHeader>
                 <CardContent className="space-y-3">
                     <div className="space-y-2">
-                        {reservationPassengers.map((p, index) => (
-                            <div key={p.id} className="flex items-center justify-between p-2 bg-secondary/50 rounded-md">
-                                <div className="flex items-center gap-2">
-                                    {index === 0 ? (
-                                        <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
-                                    ) : (
-                                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => handleSetPrincipal(p.id)} title="Hacer principal">
-                                            <Star className="w-4 h-4 text-muted-foreground hover:text-amber-500"/>
-                                        </Button>
-                                    )}
-                                    <p className="font-medium text-sm">
-                                        {p.fullName} <span className="text-xs text-muted-foreground">({p.dni})</span>
-                                    </p>
+                        {reservationPassengers.map((p, index) => {
+                            const selectedSeatType: SeatLocationPreference = reservation.passengerSeatTypes?.[p.id] || 'sin_preferencia';
+                            return (
+                            <div key={p.id} className="p-2.5 bg-secondary/50 rounded-md space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                        {index === 0 ? (
+                                            <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
+                                        ) : (
+                                            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => handleSetPrincipal(p.id)} title="Hacer principal">
+                                                <Star className="w-4 h-4 text-muted-foreground hover:text-amber-500"/>
+                                            </Button>
+                                        )}
+                                        <p className="font-medium text-sm">
+                                            {p.fullName} <span className="text-xs text-muted-foreground">({p.dni})</span>
+                                        </p>
+                                    </div>
+                                    <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => handleRemovePassengerFromReservation(p.id)}>
+                                        <Trash2 className="w-4 h-4"/>
+                                    </Button>
                                 </div>
-                                <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => handleRemovePassengerFromReservation(p.id)}>
-                                    <Trash2 className="w-4 h-4"/>
-                                </Button>
+                                <div className="flex items-center gap-1.5 pl-6">
+                                    <Armchair className="w-3.5 h-3.5 text-primary shrink-0" />
+                                    <Select
+                                        value={selectedSeatType}
+                                        onValueChange={(val: SeatLocationPreference) => handleUpdatePassengerSeatType(p.id, val)}
+                                    >
+                                        <SelectTrigger className="h-7 text-xs">
+                                            <SelectValue placeholder="Ubicación / Butaca" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="sin_preferencia">Ubicación: Sin preferencia</SelectItem>
+                                            <SelectItem value="cama">Butaca Cama</SelectItem>
+                                            <SelectItem value="panoramica">Panorámica</SelectItem>
+                                            <SelectItem value="cafetera">Cafetera</SelectItem>
+                                            <SelectItem value="semicama">Butaca Semicama</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                     <Separator />
                     <div className="space-y-2">
@@ -934,7 +989,32 @@ export default function ReservationsPage() {
                   </div>
                )}
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              {reservationPassengers.length > 0 && (
+                <div className="p-3 rounded-lg bg-muted/40 border border-border/70 space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+                    <Armchair className="w-3.5 h-3.5 text-primary" />
+                    Preferencia de ubicación por pasajero:
+                  </p>
+                  <div className="space-y-1.5">
+                    {reservationPassengers.map((p, idx) => {
+                      const seatPref: SeatLocationPreference = reservation.passengerSeatTypes?.[p.id] || 'sin_preferencia';
+                      const assignedSeat = reservation.assignedSeats?.[idx];
+                      return (
+                        <div key={p.id} className="flex items-center justify-between gap-2 text-xs bg-background/80 px-2.5 py-1.5 rounded-md border border-border/50">
+                          <span className="font-medium truncate">
+                            {idx + 1}. {p.fullName}
+                            {assignedSeat ? <span className="ml-1.5 text-primary font-bold">(Butaca {assignedSeat.seatId})</span> : null}
+                          </span>
+                          <Badge variant={seatPref === 'sin_preferencia' ? 'outline' : 'default'} className="text-[11px] shrink-0">
+                            {SEAT_LOCATION_LABELS[seatPref]}
+                          </Badge>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {activeUnit && (
                 <SeatSelector
                     category={activeUnit.category}

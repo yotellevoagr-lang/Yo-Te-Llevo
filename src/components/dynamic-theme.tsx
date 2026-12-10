@@ -27,14 +27,20 @@ function hexToHsl(hex: string): string {
 
 export function DynamicTheme() {
     useEffect(() => {
-        const apply = async () => {
+        const applySettings = (settings: GeneralSettings | null) => {
+            if (!settings) return
             try {
-                const cached = localStorage.getItem('ytl_general_settings')
-                const settings: GeneralSettings | null = cached
-                    ? JSON.parse(cached)
-                    : await getDocumentById<GeneralSettings>('settings', 'general')
-                if (!settings?.themeColors) return
+                if (settings.pwaIconUrl) {
+                    let appleIcon = document.querySelector("link[rel='apple-touch-icon']") as HTMLLinkElement | null
+                    if (!appleIcon) {
+                        appleIcon = document.createElement('link')
+                        appleIcon.rel = 'apple-touch-icon'
+                        document.head.appendChild(appleIcon)
+                    }
+                    appleIcon.href = settings.pwaIconUrl
+                }
 
+                if (!settings.themeColors) return
                 const { primaryHex, darkPrimaryHex } = settings.themeColors
                 const lightHsl = primaryHex ? hexToHsl(primaryHex) : ''
                 const darkHsl = (darkPrimaryHex ? hexToHsl(darkPrimaryHex) : lightHsl)
@@ -59,6 +65,18 @@ export function DynamicTheme() {
                         --ring: ${darkHsl};
                     }
                 `
+            } catch {}
+        }
+
+        const apply = async () => {
+            try {
+                const cached = localStorage.getItem('ytl_general_settings')
+                if (cached) {
+                    applySettings(JSON.parse(cached))
+                } else {
+                    const settings = await getDocumentById<GeneralSettings>('settings', 'general')
+                    applySettings(settings)
+                }
             } catch {}
         }
 

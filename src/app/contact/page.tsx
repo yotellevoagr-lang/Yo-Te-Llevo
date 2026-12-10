@@ -8,7 +8,7 @@ import { SiteFooter } from "@/components/site-footer"
 import { Card, CardContent } from "@/components/ui/card"
 import { Mail, MapPinIcon, Clock, Instagram, Facebook, QrCode, MessageSquare, ArrowRight, Compass, MapPin, Globe, ShieldCheck } from "lucide-react"
 import type { GeneralSettings } from "@/lib/types"
-import { getDocumentById } from "@/lib/firestore-services"
+import { getDocumentById, getCachedDocSync } from "@/lib/firestore-services"
 import {
   Popover,
   PopoverContent,
@@ -71,6 +71,10 @@ export default function ContactPage() {
   const [settings, setSettings] = useState<GeneralSettings | null>(null);
 
   useEffect(() => {
+    const cached = getCachedDocSync<GeneralSettings>('settings', 'general');
+    if (cached) {
+        setSettings(cached);
+    }
     const fetchData = async () => {
         const storedSettings = await getDocumentById<GeneralSettings>('settings', 'general');
         if (storedSettings) {

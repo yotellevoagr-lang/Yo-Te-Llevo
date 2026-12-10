@@ -115,13 +115,14 @@ export function SearchableSelect({ options, value, onChange, placeholder, listHe
                     value={searchTerm}
                     onChange={handleInputChange}
                     onFocus={() => { if (!readOnly) setIsOpen(true); }}
-                    onClick={() => { if (readOnly) setIsOpen(prev => !prev); }}
+                    onClick={() => { if (readOnly) setIsOpen(prev => !prev); else setIsOpen(true); }}
                     disabled={disabled}
                     readOnly={readOnly}
-                    className={cn("h-10 text-base", readOnly && "cursor-pointer select-none")}
+                    className={cn("h-10 text-base pr-9", readOnly && "cursor-pointer select-none")}
                 />
-                {value && !disabled ? (
+                {(value || searchTerm) && !disabled && !readOnly ? (
                     <Button
+                        type="button"
                         variant="ghost"
                         size="icon"
                         onClick={handleClear}
@@ -130,7 +131,7 @@ export function SearchableSelect({ options, value, onChange, placeholder, listHe
                     >
                         <X className="w-4 h-4" />
                     </Button>
-                ) : readOnly ? (
+                ) : !disabled ? (
                     <ChevronDown className={cn(
                         "absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none transition-transform duration-200",
                         isOpen && "rotate-180"

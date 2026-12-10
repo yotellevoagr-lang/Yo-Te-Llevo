@@ -76,23 +76,23 @@ service cloud.firestore {
 
     match /admin/{adminId} {
       allow read: if true;
-      allow create: if isSignedIn();
+      allow create: if isAdmin();
       allow update: if isOwner(adminId) || isAdmin();
       allow delete: if isAdmin();
     }
 
     match /employees/{employeeId} {
       allow read: if true;
-      allow create: if isSignedIn();
+      allow create: if isAdmin() || isOwner(employeeId);
       allow update: if isOwner(employeeId) || isAdmin();
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (isSignedIn() && (!('email' in resource.data) || resource.data.email == ''));
     }
 
     match /passengers/{passengerId} {
       allow read: if true;
       allow create: if true;
       allow update: if isOwner(passengerId) || isAdminOrEmployee();
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (isSignedIn() && (!('email' in resource.data) || resource.data.email == ''));
 
       match /benefits/{benefitId} {
         allow read: if isOwner(passengerId) || isAdminOrEmployee();
@@ -130,7 +130,7 @@ service cloud.firestore {
 
     match /transactions/{transactionId} {
       allow read: if isAdminOrEmployee();
-      allow write: if isAdmin();
+      allow write: if isAdminOrEmployee();
     }
 
     match /custom_expenses/{expenseId} {
@@ -197,8 +197,18 @@ service cloud.firestore {
 
     match /location_votes/{voteId} {
       allow read: if isAdminOrEmployee();
-      allow create: if isSignedIn();
+      allow create: if true;
       allow update, delete: if isAdmin();
+    }
+
+    // ==========================================
+    // NOTIFICACIONES PUSH (FCM TOKENS)
+    // ==========================================
+
+    match /fcmTokens/{tokenId} {
+      allow read: if isAdminOrEmployee();
+      allow create, update: if true;
+      allow delete: if isAdmin();
     }
 
     // ==========================================

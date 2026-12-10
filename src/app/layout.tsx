@@ -34,31 +34,19 @@ const lilitaOne = Lilita_One({
 const defaultTitle = 'Yo Te Llevo';
 const defaultDescription = 'Plataforma de viajes y turismo para gestión de reservas, excursiones, tickets y administración.';
 
-export async function generateMetadata(): Promise<Metadata> {
-  let pwaIconUrl = '/favicon.ico';
-  try {
-    const settings = await getDocumentById<GeneralSettings>('settings', 'general');
-    if (settings?.pwaIconUrl) {
-      pwaIconUrl = getDisplayUrl(settings.pwaIconUrl);
-    }
-  } catch {
-    // Fallback to static favicon when offline
-  }
-
-  return {
+export const metadata: Metadata = {
+  title: defaultTitle,
+  description: defaultDescription,
+  openGraph: {
     title: defaultTitle,
     description: defaultDescription,
-    openGraph: {
-      title: defaultTitle,
-      description: defaultDescription,
-    },
-    manifest: "/manifest.json",
-    icons: {
-      icon: "/favicon.ico", // Always use the static favicon for the browser tab
-      apple: pwaIconUrl, // Use the dynamic icon for Apple devices
-    },
-  };
-}
+  },
+  manifest: "/manifest.json",
+  icons: {
+    icon: "/favicon.ico",
+    apple: "/favicon.ico",
+  },
+};
 
 
 export const viewport: Viewport = {
