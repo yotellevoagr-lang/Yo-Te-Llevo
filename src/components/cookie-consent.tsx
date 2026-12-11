@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -55,6 +56,7 @@ export function saveCookieConsentPreferences(prefs: CookiePreferences) {
 }
 
 export function CookieConsent() {
+  const { t } = useTranslation();
   const [mounted, setMounted] = useState(false);
   const [showBanner, setShowBanner] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -139,7 +141,7 @@ export function CookieConsent() {
       {showBanner && (
         <div
           role="region"
-          aria-label="Aviso de privacidad y cookies"
+          aria-label={t("cookies_banner.aria_label")}
           className="fixed bottom-0 inset-x-0 z-50 p-3 sm:p-4 pointer-events-none"
         >
           <div className="container max-w-5xl mx-auto pointer-events-auto">
@@ -150,19 +152,16 @@ export function CookieConsent() {
                 </div>
                 <div className="space-y-1">
                   <h2 className="text-sm font-semibold text-foreground">
-                    Tu privacidad y experiencia de viaje en YO TE LLEVO
+                    {t("cookies_banner.title")}
                   </h2>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Utilizamos cookies esenciales para que puedas iniciar sesión y gestionar tus
-                    reservas de forma segura, y cookies opcionales para habilitar el modo rápido
-                    offline y mejorar nuestros destinos. Podés aceptar todas, rechazar las
-                    opcionales o personalizar tu elección. Consultá nuestra{" "}
+                    {t("cookies_banner.description_before")}{" "}
                     <Link
                       href="/cookies"
                       className="text-primary font-medium hover:underline"
                       prefetch={false}
                     >
-                      Política de Cookies
+                      {t("cookies_banner.cookies_link")}
                     </Link>
                     ,{" "}
                     <Link
@@ -170,15 +169,15 @@ export function CookieConsent() {
                       className="text-primary font-medium hover:underline"
                       prefetch={false}
                     >
-                      Privacidad
+                      {t("cookies_banner.privacy_link")}
                     </Link>{" "}
-                    y{" "}
+                    {t("cookies_banner.and")}{" "}
                     <Link
                       href="/terms"
                       className="text-primary font-medium hover:underline"
                       prefetch={false}
                     >
-                      Términos
+                      {t("cookies_banner.terms_link")}
                     </Link>
                     .
                   </p>
@@ -194,7 +193,7 @@ export function CookieConsent() {
                   className="text-xs h-9 px-3 whitespace-nowrap"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5 mr-1.5" />
-                  Personalizar
+                  {t("cookies_banner.customize")}
                 </Button>
                 <Button
                   type="button"
@@ -204,7 +203,7 @@ export function CookieConsent() {
                   className="text-xs h-9 px-3.5 flex-1 sm:flex-initial whitespace-nowrap"
                 >
                   <X className="w-3.5 h-3.5 mr-1.5" />
-                  Rechazar opcionales
+                  {t("cookies_banner.reject_optional")}
                 </Button>
                 <Button
                   type="button"
@@ -213,7 +212,7 @@ export function CookieConsent() {
                   className="text-xs h-9 px-4 flex-1 sm:flex-initial font-semibold whitespace-nowrap"
                 >
                   <Check className="w-3.5 h-3.5 mr-1.5" />
-                  Aceptar todas
+                  {t("cookies_banner.accept_all")}
                 </Button>
               </div>
             </div>
@@ -226,11 +225,10 @@ export function CookieConsent() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg font-headline">
               <Cookie className="w-5 h-5 text-primary" />
-              Preferencias de Cookies y Privacidad
+              {t("cookies_banner.modal_title")}
             </DialogTitle>
             <DialogDescription className="text-xs sm:text-sm leading-relaxed">
-              En YO TE LLEVO respetamos tu privacidad. Aquí podés elegir qué categorías de cookies y
-              almacenamiento local autorizás en tu navegador.
+              {t("cookies_banner.modal_desc")}
             </DialogDescription>
           </DialogHeader>
 
@@ -240,17 +238,15 @@ export function CookieConsent() {
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
                   <span className="text-sm font-semibold text-foreground">
-                    1. Cookies Esenciales y de Seguridad
+                    {t("cookies_banner.essential_title")}
                   </span>
                 </div>
                 <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                  Siempre activas
+                  {t("cookies_banner.always_active")}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Indispensables para que el sitio funcione: mantienen tu sesión de pasajero activa,
-                protegen tus reservas contra accesos no autorizados y guardan tu decisión sobre las
-                cookies.
+                {t("cookies_banner.essential_desc")}
               </p>
             </div>
 
@@ -260,7 +256,7 @@ export function CookieConsent() {
                   htmlFor="cookie-functional"
                   className="text-sm font-semibold text-foreground cursor-pointer"
                 >
-                  2. Funcionalidad y Caché Inteligente Offline (PWA)
+                  {t("cookies_banner.functional_title")}
                 </label>
                 <Switch
                   id="cookie-functional"
@@ -269,9 +265,7 @@ export function CookieConsent() {
                 />
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Permiten recordar tu ciudad o zona geográfica, el tema visual y almacenar en caché
-                los viajes vigentes y tus pases de abordo para que la web cargue al instante e
-                incluso funcione sin conexión a internet.
+                {t("cookies_banner.functional_desc")}
               </p>
             </div>
 
@@ -281,7 +275,7 @@ export function CookieConsent() {
                   htmlFor="cookie-analytics"
                   className="text-sm font-semibold text-foreground cursor-pointer"
                 >
-                  3. Estadísticas y Mejora de Destinos
+                  {t("cookies_banner.analytics_title")}
                 </label>
                 <Switch
                   id="cookie-analytics"
@@ -290,8 +284,7 @@ export function CookieConsent() {
                 />
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Nos ayudan a conocer de forma estadística qué excursiones, escapadas de miniturismo
-                o viajes nacionales son los más consultados para ofrecer mejores salidas grupales.
+                {t("cookies_banner.analytics_desc")}
               </p>
             </div>
           </div>
@@ -304,7 +297,7 @@ export function CookieConsent() {
               onClick={handleRejectOptional}
               className="text-xs"
             >
-              Solo esenciales
+              {t("cookies_banner.only_essential")}
             </Button>
             <Button
               type="button"
@@ -313,7 +306,7 @@ export function CookieConsent() {
               onClick={handleSaveCustom}
               className="text-xs"
             >
-              Guardar mi selección
+              {t("cookies_banner.save_selection")}
             </Button>
             <Button
               type="button"
@@ -321,7 +314,7 @@ export function CookieConsent() {
               onClick={handleAcceptAll}
               className="text-xs font-semibold"
             >
-              Aceptar todas
+              {t("cookies_banner.accept_all")}
             </Button>
           </DialogFooter>
         </DialogContent>

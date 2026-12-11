@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Instagram, Facebook, ChevronUp, ChevronDown } from 'lucide-react';
 import AIChatbot from '@/components/ai-chatbot';
@@ -54,6 +55,7 @@ function SocialButton({ href, label, colorClass, children }: SocialButtonProps) 
 }
 
 export function FixedActionButtons() {
+    const { t } = useTranslation();
     const [settings, setSettings] = useState<GeneralSettings | null>(null);
     const [isClient, setIsClient] = useState(false);
     const [isExpanded, setIsExpanded] = useState(true);
@@ -98,7 +100,7 @@ export function FixedActionButtons() {
                     "opacity-0 group-hover/toggle:opacity-100 pointer-events-none",
                     "transition-all duration-200 translate-x-1 group-hover/toggle:translate-x-0"
                 )}>
-                    {isExpanded ? "Ocultar botones" : "Mostrar botones"}
+                    {isExpanded ? t("common.hide_buttons") : t("common.show_buttons")}
                 </span>
                 <Button
                     size="icon"
@@ -106,8 +108,8 @@ export function FixedActionButtons() {
                     className="rounded-full w-9 h-9 shadow-md border border-border/60 bg-background/90 backdrop-blur-sm hover:bg-background transition-all duration-200"
                     onClick={() => setIsExpanded(!isExpanded)}
                     aria-expanded={isExpanded}
-                    aria-label={isExpanded ? "Ocultar botones" : "Mostrar botones"}
-                    title={isExpanded ? "Ocultar botones" : "Mostrar botones"}
+                    aria-label={isExpanded ? t("common.hide_buttons") : t("common.show_buttons")}
+                    title={isExpanded ? t("common.hide_buttons") : t("common.show_buttons")}
                 >
                     {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
                 </Button>

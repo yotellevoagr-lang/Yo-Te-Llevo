@@ -63,6 +63,172 @@ body {
     --chart-5: 340 75% 55%;
   }
 }
+
+/* === CURATED PINK & PURPLE LIGHT THEME VARIANTS (unlayered for clean cascade over DynamicTheme) === */
+html[data-theme-variant="light-blush"] {
+  --background: 344 55% 97.5%;
+  --foreground: 338 35% 15%;
+  --card: 345 45% 99.6%;
+  --card-foreground: 338 35% 15%;
+  --popover: 345 45% 99.6%;
+  --popover-foreground: 338 35% 15%;
+  --primary: 340 82% 52%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 343 68% 93%;
+  --secondary-foreground: 338 35% 16%;
+  --muted: 344 40% 94%;
+  --muted-foreground: 338 18% 42%;
+  --accent: 340 82% 52%;
+  --accent-foreground: 0 0% 100%;
+  --border: 343 38% 88%;
+  --input: 343 36% 87%;
+  --ring: 340 82% 52%;
+}
+
+html[data-theme-variant="light-fuchsia"] {
+  --background: 325 45% 98%;
+  --foreground: 322 38% 14%;
+  --card: 0 0% 100%;
+  --card-foreground: 322 38% 14%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 322 38% 14%;
+  --primary: 322 82% 48%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 324 62% 93%;
+  --secondary-foreground: 322 38% 16%;
+  --muted: 325 32% 94%;
+  --muted-foreground: 322 18% 42%;
+  --accent: 322 82% 48%;
+  --accent-foreground: 0 0% 100%;
+  --border: 324 30% 87%;
+  --input: 324 28% 86%;
+  --ring: 322 82% 48%;
+}
+
+html[data-theme-variant="light-lavender"] {
+  --background: 274 52% 97.5%;
+  --foreground: 270 36% 15%;
+  --card: 0 0% 100%;
+  --card-foreground: 270 36% 15%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 270 36% 15%;
+  --primary: 272 72% 52%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 274 60% 93%;
+  --secondary-foreground: 270 36% 16%;
+  --muted: 274 34% 94%;
+  --muted-foreground: 270 18% 43%;
+  --accent: 272 72% 52%;
+  --accent-foreground: 0 0% 100%;
+  --border: 274 32% 87.5%;
+  --input: 274 30% 86.5%;
+  --ring: 272 72% 52%;
+}
+
+html[data-theme-variant="light-orchid"] {
+  --background: 294 38% 97.5%;
+  --foreground: 292 38% 14%;
+  --card: 295 45% 99.6%;
+  --card-foreground: 292 38% 14%;
+  --popover: 295 45% 99.6%;
+  --popover-foreground: 292 38% 14%;
+  --primary: 292 66% 44%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 293 52% 92.5%;
+  --secondary-foreground: 292 38% 16%;
+  --muted: 294 28% 93.5%;
+  --muted-foreground: 292 17% 42%;
+  --accent: 292 66% 44%;
+  --accent-foreground: 0 0% 100%;
+  --border: 293 26% 87%;
+  --input: 293 24% 86%;
+  --ring: 292 66% 44%;
+}
+
+/* === CURATED PINK & PURPLE DARK THEME VARIANTS === */
+html.dark[data-theme-variant="dark-rose"],
+html[data-theme-variant="dark-rose"] {
+  --background: 342 32% 7.5%;
+  --foreground: 340 28% 96%;
+  --card: 342 28% 11.5%;
+  --card-foreground: 340 28% 96%;
+  --popover: 342 30% 9.5%;
+  --popover-foreground: 340 28% 96%;
+  --primary: 342 86% 62%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 342 26% 17.5%;
+  --secondary-foreground: 340 28% 96%;
+  --muted: 342 24% 15.5%;
+  --muted-foreground: 340 16% 70%;
+  --accent: 342 86% 62%;
+  --accent-foreground: 0 0% 100%;
+  --border: 342 24% 21%;
+  --input: 342 24% 21%;
+  --ring: 342 86% 62%;
+}
+
+html.dark[data-theme-variant="dark-magenta"],
+html[data-theme-variant="dark-magenta"] {
+  --background: 320 34% 7.5%;
+  --foreground: 320 26% 96%;
+  --card: 320 30% 11.5%;
+  --card-foreground: 320 26% 96%;
+  --popover: 320 32% 9.5%;
+  --popover-foreground: 320 26% 96%;
+  --primary: 322 86% 60%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 320 26% 18%;
+  --secondary-foreground: 320 26% 96%;
+  --muted: 320 24% 16%;
+  --muted-foreground: 320 16% 70%;
+  --accent: 322 86% 60%;
+  --accent-foreground: 0 0% 100%;
+  --border: 320 24% 21.5%;
+  --input: 320 24% 21.5%;
+  --ring: 322 86% 60%;
+}
+
+html.dark[data-theme-variant="dark-amethyst"],
+html[data-theme-variant="dark-amethyst"] {
+  --background: 274 36% 7.5%;
+  --foreground: 274 28% 96%;
+  --card: 274 32% 11.8%;
+  --card-foreground: 274 28% 96%;
+  --popover: 274 34% 9.5%;
+  --popover-foreground: 274 28% 96%;
+  --primary: 274 84% 66%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 274 28% 18%;
+  --secondary-foreground: 274 28% 96%;
+  --muted: 274 26% 16%;
+  --muted-foreground: 274 18% 71%;
+  --accent: 274 84% 66%;
+  --accent-foreground: 0 0% 100%;
+  --border: 274 26% 22%;
+  --input: 274 26% 22%;
+  --ring: 274 84% 66%;
+}
+
+html.dark[data-theme-variant="dark-plum"],
+html[data-theme-variant="dark-plum"] {
+  --background: 0 0% 0%;
+  --foreground: 300 18% 97%;
+  --card: 292 22% 6.5%;
+  --card-foreground: 300 18% 97%;
+  --popover: 292 24% 5%;
+  --popover-foreground: 300 18% 97%;
+  --primary: 296 82% 64%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 292 22% 13%;
+  --secondary-foreground: 300 18% 97%;
+  --muted: 292 18% 11.5%;
+  --muted-foreground: 296 14% 68%;
+  --accent: 296 82% 64%;
+  --accent-foreground: 0 0% 100%;
+  --border: 292 20% 18%;
+  --input: 292 20% 18%;
+  --ring: 296 82% 64%;
+}
  
 @layer base {
   * {

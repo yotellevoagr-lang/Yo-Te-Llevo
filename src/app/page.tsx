@@ -282,7 +282,7 @@ export default function Home() {
                     href="/tours"
                     className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
                   >
-                    Ver catálogo completo ({categoryCounts.all})
+                    {`Ver catálogo completo (${categoryCounts.all})`}
                     <ArrowRight className="w-3 h-3" />
                   </Link>
                 </div>
@@ -370,7 +370,7 @@ export default function Home() {
                 href="/tours"
                 className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline shrink-0"
               >
-                Ver todas las salidas disponibles ({categoryCounts.all})
+                {`Ver todas las salidas disponibles (${categoryCounts.all})`}
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
@@ -429,7 +429,7 @@ export default function Home() {
                       </div>
                     </div>
                     <div className="pt-5 mt-5 border-t border-border/60 flex items-center justify-between text-sm font-semibold text-primary">
-                      <span>Ver viajes de {cat.title}</span>
+                      <span>{`Ver viajes de ${cat.title}`}</span>
                       <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
                     </div>
                   </Link>

@@ -60,9 +60,9 @@ export function SiteHeader() {
   ]
 
   const categoryQuickLinks = [
-    { href: "/tours?category=miniturismo", label: "Miniturismo", icon: Compass },
-    { href: "/tours?category=nacional", label: "Nacional", icon: MapPin },
-    { href: "/tours?category=internacional", label: "Internacional", icon: Globe },
+    { href: "/tours?category=miniturismo", label: t('nav.miniturismo'), icon: Compass },
+    { href: "/tours?category=nacional", label: t('nav.nacional'), icon: MapPin },
+    { href: "/tours?category=internacional", label: t('nav.internacional'), icon: Globe },
   ]
   
   return (
@@ -76,7 +76,7 @@ export function SiteHeader() {
               const active = isActiveLink(href);
               return (
                 <Link
-                  key={label}
+                  key={href}
                   href={href}
                   className={cn(
                     "relative py-2 transition-colors",
@@ -114,14 +114,14 @@ export function SiteHeader() {
           {/* Mobile Menu */}
           <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="md:hidden rounded-xl">
+              <Button variant="ghost" size="icon" className="md:hidden rounded-xl" aria-label={t('nav.toggle_menu')}>
                 <MenuIcon className="w-6 h-6" />
-                <span className="sr-only">Toggle Menu</span>
+                <span className="sr-only">{t('nav.toggle_menu')}</span>
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="w-[310px] sm:w-[360px] flex flex-col p-0">
               <SheetHeader className="p-5 border-b border-border/60">
-                 <SheetTitle className="sr-only">Menú Principal</SheetTitle>
+                 <SheetTitle className="sr-only">{t('nav.main_menu')}</SheetTitle>
                  <Logo />
               </SheetHeader>
               <div className="flex-1 flex flex-col justify-between overflow-y-auto">
@@ -130,7 +130,7 @@ export function SiteHeader() {
                     const active = isActiveLink(href);
                     return (
                       <button
-                        key={label}
+                        key={href}
                         onClick={() => handleNavigation(href)}
                         className={cn(
                           "w-full text-left block transition-colors px-3.5 py-2.5 rounded-xl text-base",
@@ -146,7 +146,7 @@ export function SiteHeader() {
 
                   <div className="pt-3 pb-1">
                     <p className="px-3.5 pb-1.5 text-xs font-semibold text-muted-foreground">
-                      Explorar por categoría
+                      {t('nav.explore_by_category')}
                     </p>
                     <div className="grid grid-cols-1 gap-1">
                       {categoryQuickLinks.map(({ href, label, icon: Icon }) => (
@@ -168,20 +168,20 @@ export function SiteHeader() {
                         <p className="text-xs font-semibold text-muted-foreground px-3.5 pb-1">{t('my_account')}</p>
                         {userRole === 'admin' && <button onClick={() => handleNavigation('/admin/dashboard')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><LayoutDashboard className="w-4 h-4 text-primary" />{t('admin_panel')}</button>}
                         {userRole === 'employee' && <button onClick={() => handleNavigation('/employee/dashboard')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><LayoutDashboard className="w-4 h-4 text-primary" />{t('employee_panel')}</button>}
-                        <button onClick={() => handleNavigation('/profile')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><UserCog className="w-4 h-4 text-primary" />Mis Datos</button>
+                        <button onClick={() => handleNavigation('/profile')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><UserCog className="w-4 h-4 text-primary" />{t('my_profile')}</button>
                         <button onClick={() => handleNavigation('/profile/my-trips')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Plane className="w-4 h-4 text-primary" />{t('my_trips')}</button>
                         {availableRoles.length > 1 && (
-                             <button onClick={() => handleNavigation('/login/select-role')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Shuffle className="w-4 h-4 text-primary" />Cambiar de Panel</button>
+                             <button onClick={() => handleNavigation('/login/select-role')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Shuffle className="w-4 h-4 text-primary" />{t('nav.switch_panel')}</button>
                         )}
                     </>
                   )}
                    
                   <div className="w-full border-t border-border/60 my-3"></div>
-                  <button onClick={() => handleNavigation('/settings')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Settings className="w-4 h-4 text-primary" />Ajustes</button>
+                  <button onClick={() => handleNavigation('/settings')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Settings className="w-4 h-4 text-primary" />{t('nav.settings')}</button>
                 </nav>
                 <div className="p-4 mt-auto space-y-4 border-t border-border/60 bg-muted/20">
                     <div className="flex justify-between items-center px-2">
-                        <span className="text-xs font-medium text-muted-foreground">Apariencia e idioma</span>
+                        <span className="text-xs font-medium text-muted-foreground">{t('nav.appearance_language')}</span>
                         <div className="flex gap-1">
                             <LanguageToggle />
                             <ThemeToggle />
@@ -233,17 +233,17 @@ export function SiteHeader() {
                         {userRole === 'admin' && <DropdownMenuItem asChild><Link href="/admin/dashboard"><LayoutDashboard className="mr-2 h-4 w-4"/>{t('admin_panel')}</Link></DropdownMenuItem>}
                         {userRole === 'employee' && <DropdownMenuItem asChild><Link href="/employee/dashboard"><LayoutDashboard className="mr-2 h-4 w-4"/>{t('employee_panel')}</Link></DropdownMenuItem>}
                         <DropdownMenuItem asChild>
-                            <Link href="/profile"><UserCog className="mr-2 h-4 w-4"/>Mis Datos</Link>
+                            <Link href="/profile"><UserCog className="mr-2 h-4 w-4"/>{t('my_profile')}</Link>
                         </DropdownMenuItem>
                         <DropdownMenuItem asChild>
-                            <Link href="/settings"><Settings className="mr-2 h-4 w-4"/>Ajustes</Link>
+                            <Link href="/settings"><Settings className="mr-2 h-4 w-4"/>{t('nav.settings')}</Link>
                         </DropdownMenuItem>
                         <DropdownMenuItem asChild>
                            <Link href="/profile/my-trips"><Plane className="mr-2 h-4 w-4"/>{t('my_trips')}</Link>
                         </DropdownMenuItem>
                         {availableRoles.length > 1 && (
                             <DropdownMenuItem asChild>
-                                <Link href="/login/select-role"><Shuffle className="mr-2 h-4 w-4"/>Cambiar de Panel</Link>
+                                <Link href="/login/select-role"><Shuffle className="mr-2 h-4 w-4"/>{t('nav.switch_panel')}</Link>
                             </DropdownMenuItem>
                         )}
                         <DropdownMenuSeparator/>

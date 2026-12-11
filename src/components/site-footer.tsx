@@ -4,6 +4,7 @@ import Link from "next/link"
 import { Logo } from "./logo"
 import { Instagram, Facebook, Phone, Mail, MapPin, Compass, Globe, ShieldCheck, ArrowUpRight } from "lucide-react"
 import { useEffect, useState } from "react"
+import { useTranslation } from "react-i18next"
 import type { GeneralSettings } from "@/lib/types"
 
 const WhatsAppIcon = () => (
@@ -14,6 +15,7 @@ const WhatsAppIcon = () => (
 )
 
 export function SiteFooter() {
+  const { t } = useTranslation()
   const [settings, setSettings] = useState<GeneralSettings | null>(null)
 
   useEffect(() => {
@@ -49,11 +51,11 @@ export function SiteFooter() {
           <div className="space-y-4">
             <Logo />
             <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">
-              Tu agencia de viajes y turismo de confianza. Salidas grupales acompañadas, escapadas de miniturismo y destinos nacionales e internacionales.
+              {t('footer.tagline')}
             </p>
             <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
               <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
-              <span>Atención personalizada en cada salida</span>
+              <span>{t('footer.trust_badge')}</span>
             </div>
             {(instagram || facebook || whatsappLink) && (
               <div className="flex items-center gap-2.5 pt-2">
@@ -96,29 +98,29 @@ export function SiteFooter() {
 
           {/* Categories Column */}
           <div className="space-y-3.5">
-            <h3 className="text-sm font-semibold text-foreground">Categorías de Viaje</h3>
+            <h3 className="text-sm font-semibold text-foreground">{t('footer.categories_title')}</h3>
             <ul className="space-y-2.5">
               <li>
                 <Link href="/tours" prefetch={false} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
-                  <span>Todos los viajes</span>
+                  <span>{t('footer.all_trips')}</span>
                 </Link>
               </li>
               <li>
                 <Link href="/tours?category=miniturismo" prefetch={false} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
                   <Compass className="w-3.5 h-3.5 text-primary/80" />
-                  <span>Miniturismo y Escapadas</span>
+                  <span>{t('footer.cat_miniturismo')}</span>
                 </Link>
               </li>
               <li>
                 <Link href="/tours?category=nacional" prefetch={false} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
                   <MapPin className="w-3.5 h-3.5 text-primary/80" />
-                  <span>Destinos Nacionales</span>
+                  <span>{t('footer.cat_nacional')}</span>
                 </Link>
               </li>
               <li>
                 <Link href="/tours?category=internacional" prefetch={false} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors">
                   <Globe className="w-3.5 h-3.5 text-primary/80" />
-                  <span>Viajes Internacionales</span>
+                  <span>{t('footer.cat_internacional')}</span>
                 </Link>
               </li>
             </ul>
@@ -126,14 +128,14 @@ export function SiteFooter() {
 
           {/* Navigation Column */}
           <div className="space-y-3.5">
-            <h3 className="text-sm font-semibold text-foreground">Navegación</h3>
+            <h3 className="text-sm font-semibold text-foreground">{t('footer.nav_title')}</h3>
             <ul className="space-y-2.5">
               {[
-                { href: '/', label: 'Inicio' },
-                { href: '/tours', label: 'Catálogo de Viajes' },
-                { href: '/flyers', label: 'Novedades y Flyers' },
-                { href: '/contact', label: 'Contacto' },
-                { href: '/login', label: 'Acceso de Pasajeros' },
+                { href: '/', label: t('footer.nav_home') },
+                { href: '/tours', label: t('footer.nav_catalog') },
+                { href: '/flyers', label: t('footer.nav_flyers') },
+                { href: '/contact', label: t('footer.nav_contact') },
+                { href: '/login', label: t('footer.nav_login') },
               ].map(({ href, label }) => (
                 <li key={href}>
                   <Link
@@ -150,7 +152,7 @@ export function SiteFooter() {
 
           {/* Contact Column */}
           <div className="space-y-3.5">
-            <h3 className="text-sm font-semibold text-foreground">Atención al Viajero</h3>
+            <h3 className="text-sm font-semibold text-foreground">{t('footer.support_title')}</h3>
             {(phone || email || address || whatsapp) ? (
               <ul className="space-y-2.5">
                 {phone && (
@@ -168,7 +170,7 @@ export function SiteFooter() {
                       className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors"
                     >
                       <span className="text-primary"><WhatsAppIcon /></span>
-                      <span>Consultar por WhatsApp</span>
+                      <span>{t('footer.whatsapp_cta')}</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </a>
                   </li>
@@ -188,11 +190,11 @@ export function SiteFooter() {
               </ul>
             ) : (
               <p className="text-sm text-muted-foreground leading-relaxed">
-                ¿Tenés dudas sobre tu próximo viaje? Visitá nuestra sección de{" "}
+                {t('footer.fallback_prefix')}{" "}
                 <Link href="/contact" className="text-primary font-medium hover:underline">
-                  Contacto
+                  {t('footer.fallback_link')}
                 </Link>{" "}
-                para comunicarte con nuestro equipo.
+                {t('footer.fallback_suffix')}
               </p>
             )}
           </div>
@@ -203,17 +205,17 @@ export function SiteFooter() {
       <div className="border-t border-border/70 bg-muted/20">
         <div className="container px-4 md:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
-            © {new Date().getFullYear()} YO TE LLEVO. Todos los derechos reservados.
+            © {new Date().getFullYear()} YO TE LLEVO. {t('footer.rights')}
           </p>
           <nav className="flex flex-wrap items-center justify-center gap-4 sm:gap-5">
             <Link href="/terms" className="text-xs text-muted-foreground hover:text-primary transition-colors whitespace-nowrap" prefetch={false}>
-              Términos de Servicio
+              {t('footer.terms')}
             </Link>
             <Link href="/privacy" className="text-xs text-muted-foreground hover:text-primary transition-colors whitespace-nowrap" prefetch={false}>
-              Política de Privacidad
+              {t('footer.privacy')}
             </Link>
             <Link href="/cookies" className="text-xs text-muted-foreground hover:text-primary transition-colors whitespace-nowrap" prefetch={false}>
-              Política de Cookies
+              {t('footer.cookies')}
             </Link>
             <button
               type="button"
@@ -224,7 +226,7 @@ export function SiteFooter() {
               }}
               className="text-xs text-muted-foreground hover:text-primary transition-colors whitespace-nowrap"
             >
-              Configurar Cookies
+              {t('footer.cookie_settings')}
             </button>
           </nav>
         </div>

@@ -9,35 +9,60 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Globe } from "lucide-react"
+import { Check, Globe } from "lucide-react"
+import { LANGUAGE_STORAGE_KEY } from "@/components/i18n-provider"
 
 export function LanguageToggle() {
-  const { i18n } = useTranslation()
+  const { i18n, t } = useTranslation()
+  const isSpanish = !i18n.language || i18n.language.startsWith("es")
+  const currentCode = isSpanish ? "ES" : "EN"
 
-  const changeLanguage = (lng: string) => {
+  const changeLanguage = (lng: "es" | "en") => {
     i18n.changeLanguage(lng)
+    try {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, lng)
+    } catch {
+      // Ignore storage errors
+    }
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = lng
+    }
   }
-
-  const currentLanguageLabel = i18n.language.startsWith('es') ? 'ES' : 'EN';
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon">
-          <Globe className="h-[1.2rem] w-[1.2rem] transition-all" />
-          <span className="sr-only">Change language</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-9 px-2.5 gap-1.5 rounded-xl font-semibold text-xs"
+          aria-label={t("language.change", isSpanish ? "Cambiar idioma" : "Change language")}
+          title={t("language.change", isSpanish ? "Cambiar idioma" : "Change language")}
+        >
+          <Globe className="h-4 w-4 text-primary/90" />
+          <span data-no-translate="true" className="tracking-wide">{currentCode}</span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => changeLanguage("es")}>
+      <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5">
+        <DropdownMenuItem
+          onClick={() => changeLanguage("es")}
+          className="rounded-lg flex items-center justify-between gap-2 cursor-pointer"
+        >
           <div className="flex items-center gap-2">
-            <span>Español</span>
+            <span data-no-translate="true" className="text-xs font-bold text-muted-foreground w-5">ES</span>
+            <span data-no-translate="true">Español</span>
           </div>
+          {isSpanish && <Check className="w-4 h-4 text-primary" />}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => changeLanguage("en")}>
+        <DropdownMenuItem
+          onClick={() => changeLanguage("en")}
+          className="rounded-lg flex items-center justify-between gap-2 cursor-pointer"
+        >
           <div className="flex items-center gap-2">
-            <span>English</span>
+            <span data-no-translate="true" className="text-xs font-bold text-muted-foreground w-5">EN</span>
+            <span data-no-translate="true">English</span>
           </div>
+          {!isSpanish && <Check className="w-4 h-4 text-primary" />}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
