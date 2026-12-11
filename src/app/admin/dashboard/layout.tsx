@@ -26,6 +26,7 @@ import {
   Gift,
   ReceiptText,
   Activity,
+  CloudSun,
 } from "lucide-react";
 import type { GeneralSettings } from "@/lib/types";
 import { getDocumentById } from "@/lib/firestore-services";
@@ -94,6 +95,7 @@ export default function DashboardLayout({
     { href: "/admin/dashboard/receipts", label: t('admin_nav.receipts'), icon: Receipt },
     { href: "/admin/dashboard/reports", label: t('admin_nav.reports'), icon: BarChart3 },
     { href: "/admin/dashboard/calendar", label: t('admin_nav.calendar'), icon: Calendar },
+    { href: "/admin/dashboard/weather", label: t('admin_nav.weather') || "Clima", icon: CloudSun },
     { href: "/admin/dashboard/analytics", label: "Analítica", icon: Activity },
     { href: "/admin/dashboard/settings", label: t('admin_nav.settings'), icon: Settings },
   ];
