@@ -645,6 +645,52 @@ export default function ReservationsPage() {
       }
     };
 
+    const handleUpdatePassengerBoardingPoint = async (passengerId: string, boardingPointId: string) => {
+      const passenger = passengers.find(p => p.id === passengerId);
+      if (!passenger) return;
+      const nextBpId = boardingPointId === 'none' ? undefined : boardingPointId;
+      const updatedPassenger: Passenger = {
+        ...passenger,
+        boardingPointId: nextBpId,
+      };
+      try {
+        await savePassenger({ ...passenger, boardingPointId: nextBpId ?? (null as any) }, passengerId);
+        const currentRes = editingReservation.reservation;
+        const updatesByPassengerId: Record<string, Passenger> = { [passengerId]: updatedPassenger };
+
+        if (currentRes?.boardingPointId) {
+          const prevValidResBp = boardingPoints.some(bp => bp.id === currentRes.boardingPointId)
+            ? currentRes.boardingPointId
+            : undefined;
+          if (prevValidResBp) {
+            for (const otherId of currentRes.passengerIds) {
+              if (otherId === passengerId) continue;
+              const otherPassenger = passengers.find(p => p.id === otherId);
+              if (otherPassenger && !otherPassenger.boardingPointId) {
+                const preserved = { ...otherPassenger, boardingPointId: prevValidResBp };
+                updatesByPassengerId[otherId] = preserved;
+                await savePassenger(preserved, otherId);
+              }
+            }
+          }
+          await saveReservation({ boardingPointId: null as any }, currentRes.id);
+          setEditingReservation(prev =>
+            prev.reservation
+              ? { ...prev, reservation: { ...prev.reservation, boardingPointId: undefined } }
+              : prev
+          );
+          setReservations(prev =>
+            prev.map(r => (r.id === currentRes.id ? { ...r, boardingPointId: undefined } : r))
+          );
+        }
+
+        setPassengers(prev => prev.map(p => updatesByPassengerId[p.id] || p));
+        toast({ title: "Embarque actualizado", description: `Punto de embarque de ${passenger.fullName} actualizado.` });
+      } catch {
+        toast({ title: "Error", description: "No se pudo actualizar el embarque.", variant: "destructive" });
+      }
+    };
+
   const categoryIcons: Record<LayoutCategory, React.ElementType> = {
     vehicles: Bus,
     airplanes: Plane,
@@ -694,6 +740,9 @@ export default function ReservationsPage() {
                     <div className="space-y-2">
                         {reservationPassengers.map((p, index) => {
                             const selectedSeatType: SeatLocationPreference = reservation.passengerSeatTypes?.[p.id] || 'sin_preferencia';
+                            const passengerBpValid = p.boardingPointId && boardingPoints.some(bp => bp.id === p.boardingPointId) ? p.boardingPointId : undefined;
+                            const reservationBpValid = reservation.boardingPointId && boardingPoints.some(bp => bp.id === reservation.boardingPointId) ? reservation.boardingPointId : undefined;
+                            const selectedBoardingPointId = passengerBpValid || reservationBpValid || 'none';
                             return (
                             <div key={p.id} className="p-2.5 bg-secondary/50 rounded-md space-y-2">
                                 <div className="flex items-center justify-between">
@@ -713,23 +762,42 @@ export default function ReservationsPage() {
                                         <Trash2 className="w-4 h-4"/>
                                     </Button>
                                 </div>
-                                <div className="flex items-center gap-1.5 pl-6">
-                                    <Armchair className="w-3.5 h-3.5 text-primary shrink-0" />
-                                    <Select
-                                        value={selectedSeatType}
-                                        onValueChange={(val: SeatLocationPreference) => handleUpdatePassengerSeatType(p.id, val)}
-                                    >
-                                        <SelectTrigger className="h-7 text-xs">
-                                            <SelectValue placeholder="Ubicación / Butaca" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="sin_preferencia">Ubicación: Sin preferencia</SelectItem>
-                                            <SelectItem value="cama">Butaca Cama</SelectItem>
-                                            <SelectItem value="panoramica">Panorámica</SelectItem>
-                                            <SelectItem value="cafetera">Cafetera</SelectItem>
-                                            <SelectItem value="semicama">Butaca Semicama</SelectItem>
-                                        </SelectContent>
-                                    </Select>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pl-6">
+                                    <div className="flex items-center gap-1.5">
+                                        <Armchair className="w-3.5 h-3.5 text-primary shrink-0" />
+                                        <Select
+                                            value={selectedSeatType}
+                                            onValueChange={(val: SeatLocationPreference) => handleUpdatePassengerSeatType(p.id, val)}
+                                        >
+                                            <SelectTrigger className="h-7 text-xs">
+                                                <SelectValue placeholder="Ubicación / Butaca" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="sin_preferencia">Ubicación: Sin preferencia</SelectItem>
+                                                <SelectItem value="cama">Butaca Cama</SelectItem>
+                                                <SelectItem value="panoramica">Panorámica</SelectItem>
+                                                <SelectItem value="cafetera">Cafetera</SelectItem>
+                                                <SelectItem value="semicama">Butaca Semicama</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                        <MapPin className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                                        <Select
+                                            value={selectedBoardingPointId}
+                                            onValueChange={(val) => handleUpdatePassengerBoardingPoint(p.id, val)}
+                                        >
+                                            <SelectTrigger className="h-7 text-xs">
+                                                <SelectValue placeholder="Sin embarque asignado" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="none">Sin embarque asignado</SelectItem>
+                                                {boardingPoints.map(bp => (
+                                                    <SelectItem key={bp.id} value={bp.id}>{bp.name}</SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
                                 </div>
                             </div>
                             );
@@ -765,13 +833,13 @@ export default function ReservationsPage() {
                 <div className="space-y-2 pt-4">
                     <Label htmlFor="boardingPoint">Punto de Embarque de la Reserva</Label>
                     <Select
-                        value={reservation.boardingPointId || 'default'}
+                        value={reservation.boardingPointId && boardingPoints.some(bp => bp.id === reservation.boardingPointId) ? reservation.boardingPointId : 'default'}
                         onValueChange={(value) =>
                             setEditingReservation((prev) => ({
                             ...prev,
                             reservation: {
                                 ...prev.reservation!,
-                                boardingPointId: value === 'default' ? undefined : value,
+                                boardingPointId: value === 'default' ? (null as any) : value,
                             },
                             }))
                         }

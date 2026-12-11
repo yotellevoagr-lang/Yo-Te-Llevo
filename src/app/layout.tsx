@@ -16,6 +16,7 @@ import { getDisplayUrl } from '@/lib/utils';
 import { NotificationPermission } from '@/components/notification-permission';
 import { PageTracker } from '@/components/page-tracker';
 import { CookieConsent } from '@/components/cookie-consent';
+import { CustomScrollbar } from '@/components/custom-scrollbar';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -68,6 +69,7 @@ export default function RootLayout({
               <DynamicTheme />
               <FirebaseMessaging />
               <PageTracker />
+              <CustomScrollbar />
               {children}
               <FixedActionButtons />
               <NotificationPermission />
