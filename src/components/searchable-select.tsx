@@ -3,7 +3,6 @@
 
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import { X, ChevronDown } from 'lucide-react';
 import { Button } from './ui/button';
@@ -57,24 +56,21 @@ export function SearchableSelect({ options, value, onChange, placeholder, listHe
     }, [wrapperRef, value, selectedOption]);
 
     const filteredOptions = useMemo(() => {
-        if (!searchTerm && value) return options.filter(opt => opt.value !== value);
-        if (!searchTerm) return options;
+        if (!searchTerm || (selectedOption && searchTerm === selectedOption.label)) {
+            return options;
+        }
 
         const lowercasedTerm = searchTerm.toLowerCase();
 
         return options.filter(opt => {
-            // 1. Verificación segura del label
             const labelMatch = opt.label?.toLowerCase().includes(lowercasedTerm) ?? false;
-
-            // 2. Verificación segura de las keywords
             const keywordsMatch = opt.keywords?.some(kw => 
                 kw && kw.toLowerCase().includes(lowercasedTerm)
             ) ?? false;
 
-            // 3. Excluir el ya seleccionado
-            return (labelMatch || keywordsMatch) && opt.value !== value;
+            return labelMatch || keywordsMatch;
         });
-    }, [options, searchTerm, value]);
+    }, [options, searchTerm, selectedOption]);
 
     const handleSelect = (optionValue: string, optionLabel: string) => {
         onChange(optionValue);
@@ -140,15 +136,17 @@ export function SearchableSelect({ options, value, onChange, placeholder, listHe
             </div>
 
             {isOpen && !disabled && (
-                <div className="absolute z-50 w-full mt-1 bg-background border border-border rounded-md shadow-lg">
-                    <ScrollArea className={listHeight}>
+                <div className="absolute left-0 right-0 z-50 w-full max-w-full mt-1 bg-popover text-popover-foreground border border-border rounded-xl shadow-xl ring-1 ring-black/5 dark:ring-white/10 overflow-hidden">
+                    <div className={cn("max-h-[min(15rem,45vh)] overflow-y-auto overscroll-contain", listHeight && listHeight !== 'h-60' ? listHeight : '')}>
                         {filteredOptions.length > 0 ? (
-                            filteredOptions.map(option => (
+                            filteredOptions.map(option => {
+                                const isSelected = option.value === value;
+                                return (
                                 <div
                                     key={option.value}
                                     className={cn(
-                                        "px-3 py-2 cursor-pointer text-foreground border-b border-primary/20 last:border-b-0",
-                                        "hover:bg-accent",
+                                        "px-3 py-2 cursor-pointer text-sm leading-snug text-foreground border-b border-border/50 last:border-b-0 break-words transition-colors",
+                                        isSelected ? "bg-primary/10 font-semibold text-primary" : "hover:bg-accent",
                                         getPriceColorClass(option.price, option.currency)
                                     )}
                                     onMouseDown={(e) => { 
@@ -156,18 +154,19 @@ export function SearchableSelect({ options, value, onChange, placeholder, listHe
                                         handleSelect(option.value, option.label);
                                     }}
                                 >
-                                    <p>{option.label}</p>
+                                    <p className="break-words">{option.label}</p>
                                     {option.keywords && (
-                                        <p className="text-xs text-muted-foreground">{option.keywords.join(', ')}</p>
+                                        <p className="text-xs text-muted-foreground break-words">{option.keywords.join(', ')}</p>
                                     )}
                                 </div>
-                            ))
+                                );
+                            })
                         ) : (
-                            <div className="px-3 py-2 text-sm text-muted-foreground">
+                            <div className="px-3 py-2.5 text-xs text-muted-foreground">
                                 No se encontraron resultados.
                             </div>
                         )}
-                    </ScrollArea>
+                    </div>
                 </div>
             )}
         </div>

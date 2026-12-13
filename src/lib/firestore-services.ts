@@ -561,7 +561,7 @@ export async function prefetchCoreDataForOffline(): Promise<void> {
                     'employees',
                     'custom_expenses',
                     'external_commissions',
-                    'excursions',
+                    'excursion_incomes',
                 ];
                 for (const col of staffCollections) {
                     if (isOffline()) return;
@@ -662,15 +662,25 @@ function invalidateMemoryCache(collectionName: string, docId?: string) {
     }
 }
 
-export async function getAllFromCollection<T extends { id: string }>(collectionName: string): Promise<T[]> {
-    const mem = memoryColCache.get(collectionName);
-    if (mem && Date.now() - mem.timestamp < MEMORY_CACHE_TTL_MS) {
-        return mem.data as T[];
+export async function getAllFromCollection<T extends { id: string }>(
+    collectionName: string,
+    options?: { forceRefresh?: boolean }
+): Promise<T[]> {
+    const forceRefresh = Boolean(options?.forceRefresh);
+    if (!forceRefresh) {
+        const mem = memoryColCache.get(collectionName);
+        if (mem && Date.now() - mem.timestamp < MEMORY_CACHE_TTL_MS) {
+            return mem.data as T[];
+        }
     }
 
     const cached = getCachedCollection<T>(collectionName);
     if (!hasValidFirebaseConfig || !db || isOffline()) {
         return cached || [];
+    }
+
+    if (forceRefresh) {
+        inFlightColFetches.delete(collectionName);
     }
 
     let fetchPromise = inFlightColFetches.get(collectionName) as Promise<T[]> | undefined;
@@ -681,6 +691,9 @@ export async function getAllFromCollection<T extends { id: string }>(collectionN
             memoryColCache.set(collectionName, { data: merged, timestamp: Date.now() });
             setCachedCollection(collectionName, merged);
             return merged;
+        }).catch(err => {
+            console.warn(`[Firestore] Failed to fetch collection "${collectionName}":`, err?.code || err?.message || err);
+            throw err;
         }).finally(() => {
             inFlightColFetches.delete(collectionName);
         });
@@ -688,7 +701,7 @@ export async function getAllFromCollection<T extends { id: string }>(collectionN
         inFlightColFetches.set(collectionName, fetchPromise);
     }
 
-    const timeoutMs = cached && cached.length > 0 ? 2500 : 12000;
+    const timeoutMs = !forceRefresh && cached && cached.length > 0 ? 2500 : 12000;
     const result = await raceTimeout(fetchPromise, timeoutMs);
     if (result === TIMEOUT_SYMBOL) {
         return cached || [];
@@ -696,21 +709,35 @@ export async function getAllFromCollection<T extends { id: string }>(collectionN
     return result;
 }
 
-export async function getAllFromCollection_client<T extends { id: string }>(collectionName: string): Promise<T[]> {
-    return getAllFromCollection<T>(collectionName);
+export async function getAllFromCollection_client<T extends { id: string }>(
+    collectionName: string,
+    options?: { forceRefresh?: boolean }
+): Promise<T[]> {
+    return getAllFromCollection<T>(collectionName, options);
 }
 
-export async function getDocumentById<T>(collectionName: string, id: string): Promise<T | null> {
+export async function getDocumentById<T>(
+    collectionName: string,
+    id: string,
+    options?: { forceRefresh?: boolean }
+): Promise<T | null> {
     if (!id) return null;
+    const forceRefresh = Boolean(options?.forceRefresh);
     const cacheKey = `${collectionName}_${id}`;
-    const mem = memoryDocCache.get(cacheKey);
-    if (mem && Date.now() - mem.timestamp < MEMORY_CACHE_TTL_MS) {
-        return mem.data as T | null;
+    if (!forceRefresh) {
+        const mem = memoryDocCache.get(cacheKey);
+        if (mem && Date.now() - mem.timestamp < MEMORY_CACHE_TTL_MS) {
+            return mem.data as T | null;
+        }
     }
 
     const cached = getCachedDoc<T>(collectionName, id);
     if (!hasValidFirebaseConfig || !db || isOffline()) {
         return cached;
+    }
+
+    if (forceRefresh) {
+        inFlightDocFetches.delete(cacheKey);
     }
 
     let fetchPromise = inFlightDocFetches.get(cacheKey) as Promise<T | null> | undefined;
@@ -731,6 +758,9 @@ export async function getDocumentById<T>(collectionName: string, id: string): Pr
             memoryDocCache.delete(cacheKey);
             removeCachedDoc(collectionName, id);
             return null;
+        }).catch(err => {
+            console.warn(`[Firestore] Failed to fetch doc "${collectionName}/${id}":`, err?.code || err?.message || err);
+            throw err;
         }).finally(() => {
             inFlightDocFetches.delete(cacheKey);
         });
@@ -738,7 +768,7 @@ export async function getDocumentById<T>(collectionName: string, id: string): Pr
         inFlightDocFetches.set(cacheKey, fetchPromise);
     }
 
-    const timeoutMs = cached ? 2500 : 12000;
+    const timeoutMs = !forceRefresh && cached ? 2500 : 12000;
     const result = await raceTimeout(fetchPromise, timeoutMs);
     if (result === TIMEOUT_SYMBOL) {
         return cached;

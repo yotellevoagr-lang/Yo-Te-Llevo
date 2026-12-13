@@ -9,9 +9,13 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
-import { Settings as SettingsIcon, Bus, Trash2, Edit, PlusCircle, Ship, Plane, Save, Contact, Utensils, BedDouble, Folder, ShieldCheck, KeyRound, Mail, Eye, EyeOff, Image as ImageIcon, Globe, AppWindow, Loader2, Tag, Pin, AlignLeft, ChevronUp, ChevronDown, Type, Smile, Heading2, Shield } from "lucide-react"
+import { Settings as SettingsIcon, Bus, Trash2, Edit, PlusCircle, Ship, Plane, Save, Contact, Utensils, BedDouble, Folder, ShieldCheck, KeyRound, Mail, Eye, EyeOff, Image as ImageIcon, Globe, AppWindow, Loader2, Tag, Pin, AlignLeft, ChevronUp, ChevronDown, Type, Smile, Heading2, Shield, Copy, FileDown, AlertTriangle } from "lucide-react"
 import type { CustomLayoutConfig, LayoutCategory, GeneralSettings, ContactSettings, Pension, RoomType, Employee, DomainSettings, BoardingPoint, Tour, GeoSettings, AboutUsBlock } from "@/lib/types"
 import { LayoutEditor } from "@/components/admin/layout-editor"
+import { VehicleLayoutEditor } from "@/components/admin/vehicle-layout-editor"
+import { VehicleMiniPreview } from "@/components/admin/vehicle-mini-preview"
+import { analyzeVehicleLayout, cloneLayout, VEHICLE_SECTION_MAP } from "@/lib/vehicle-layout-utils"
+import { downloadVehicleLayoutPdf } from "@/lib/vehicle-pdf-export"
 import { updatePassword, updateEmail, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth"
 import {
   Dialog,
@@ -196,6 +200,8 @@ export default function SettingsPage() {
     const [editingLayout, setEditingLayout] = useState<{ category: LayoutCategory, key: string | null } | null>(null);
     const [adminUser, setAdminUser] = useState<Employee | null>(null);
     const [travelTags, setTravelTags] = useState<string[]>([]);
+    const [allTours, setAllTours] = useState<Tour[]>([]);
+    const [pendingDeleteVehicle, setPendingDeleteVehicle] = useState<{ key: string; name: string } | null>(null);
 
     const getNextLetterId = (lastId: string): string => {
         if (!lastId) return 'A';
@@ -229,7 +235,8 @@ export default function SettingsPage() {
                 roomTypesData,
                 layoutConfigData,
                 domainSettingsData,
-                geoSettingsData
+                geoSettingsData,
+                toursData
             ] = await Promise.all([
                 getDocumentById<GeneralSettings>('settings', 'general'),
                 getAllFromCollection_client<BoardingPoint>('boarding_points'),
@@ -237,8 +244,11 @@ export default function SettingsPage() {
                 getAllFromCollection_client<RoomType>('room_types'),
                 getDocumentById<any>('settings', 'layouts'),
                 getDocumentById<DomainSettings>('settings', 'domains'),
-                getDocumentById<GeoSettings>('settings', 'geo')
+                getDocumentById<GeoSettings>('settings', 'geo'),
+                getAllFromCollection_client<Tour>('tours').catch(() => [] as Tour[])
             ]);
+
+            setAllTours(toursData || []);
 
             if (generalSettingsData) {
                 setGeneralSettings(generalSettingsData);
@@ -689,6 +699,54 @@ export default function SettingsPage() {
         setIsEditorOpen(true);
     };
 
+    const activeTripsByVehicleKey = useMemo(() => {
+        const map: Record<string, { id: string; destination: string }[]> = {};
+        for (const tour of allTours) {
+            const units = tour.transportUnits || [];
+            for (const unit of units) {
+                if (unit.category === 'vehicles' && unit.type) {
+                    if (!map[unit.type]) map[unit.type] = [];
+                    if (!map[unit.type].some(t => t.id === tour.id)) {
+                        map[unit.type].push({ id: tour.id, destination: tour.destination || 'Viaje' });
+                    }
+                }
+            }
+        }
+        return map;
+    }, [allTours]);
+
+    const handleDuplicateVehicleLayout = async (sourceKey: string) => {
+        const source = layoutConfig.vehicles?.[sourceKey];
+        if (!source) return;
+        const baseName = `${source.name} (Copia)`;
+        let candidateName = baseName;
+        let suffix = 2;
+        const existingKeys = new Set(Object.keys(layoutConfig.vehicles || {}));
+        let newKey = candidateName.toLowerCase().replace(/\s+/g, '_');
+        while (existingKeys.has(newKey)) {
+            candidateName = `${source.name} (Copia ${suffix++})`;
+            newKey = candidateName.toLowerCase().replace(/\s+/g, '_');
+        }
+
+        const clonedConfig: CustomLayoutConfig = {
+            name: candidateName,
+            capacity: source.capacity,
+            layout: cloneLayout(source.layout),
+        };
+
+        const updatedConfig = {
+            ...layoutConfig,
+            vehicles: {
+                ...(layoutConfig.vehicles || {}),
+                [newKey]: clonedConfig,
+            },
+        };
+        await saveDocument('settings', updatedConfig, 'layouts');
+        setLayoutConfig(updatedConfig);
+        window.dispatchEvent(new Event('storage'));
+        toast({ title: "Vehículo duplicado", description: `Se creó "${candidateName}".` });
+    };
+
     const handleDeleteLayout = async (category: LayoutCategory, keyToDelete: string) => {
       const newConfig = {...layoutConfig};
       if (newConfig[category]) {
@@ -918,14 +976,25 @@ export default function SettingsPage() {
 
   return (
     <>
-     <LayoutEditor
-        isOpen={isEditorOpen}
-        onOpenChange={setIsEditorOpen}
-        onSave={handleSaveLayout}
-        layoutKey={editingLayout?.key}
-        category={editingLayout?.category}
-        layoutConfig={editingLayout?.key && editingLayout?.category ? layoutConfig[editingLayout.category]?.[editingLayout.key] : undefined}
-      />
+     {editingLayout?.category === 'vehicles' ? (
+       <VehicleLayoutEditor
+         isOpen={isEditorOpen}
+         onOpenChange={setIsEditorOpen}
+         onSave={handleSaveLayout}
+         layoutKey={editingLayout.key}
+         layoutConfig={editingLayout.key ? layoutConfig.vehicles?.[editingLayout.key] : undefined}
+         activeTripsUsingLayout={editingLayout.key ? (activeTripsByVehicleKey[editingLayout.key] || []) : []}
+       />
+     ) : (
+       <LayoutEditor
+         isOpen={isEditorOpen}
+         onOpenChange={setIsEditorOpen}
+         onSave={handleSaveLayout}
+         layoutKey={editingLayout?.key}
+         category={editingLayout?.category}
+         layoutConfig={editingLayout?.key && editingLayout?.category ? layoutConfig[editingLayout.category]?.[editingLayout.key] : undefined}
+       />
+     )}
     <div className="space-y-6">
         <Card>
             <CardHeader>
@@ -1470,25 +1539,135 @@ export default function SettingsPage() {
             {(Object.keys(layoutCategoryDetails) as LayoutCategory[]).map(category => {
                 const details = layoutCategoryDetails[category];
                 const Icon = details.icon;
+                const isVehicles = category === 'vehicles';
                 return (
                      <AccordionItem key={category} value={`layout-${category}`} className="border-b-0">
                          <Card>
                              <AccordionTrigger className="w-full px-6 text-left hover:no-underline text-xl"><Icon className="w-6 h-6 mr-2"/> {details.title}</AccordionTrigger>
-                             <AccordionContent className="p-6 pt-2">
-                                <CardDescription className="mb-4">Añade, edita o elimina los tipos y sus layouts.</CardDescription>
-                                <div className="space-y-2">
-                                    {Object.entries(layoutConfig[category] || {}).map(([key, config]) => (
-                                       <div key={key} className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50">
-                                          <div className="font-medium">{config.name}</div>
-                                           <div className="flex items-center gap-2">
-                                             <Button variant="outline" size="icon" onClick={() => handleEditLayout(category, key)}><Edit className="w-4 h-4" /><span className="sr-only">Editar</span></Button>
-                                             <Button variant="destructive" size="icon" onClick={() => handleDeleteLayout(category, key)}><Trash2 className="w-4 h-4" /><span className="sr-only">Eliminar</span></Button>
+                             <AccordionContent className="p-4 sm:p-6 pt-2">
+                                <CardDescription className="mb-4">
+                                    {isVehicles
+                                        ? "Diseñá planos de vehículos con secciones diferenciadas (Cama, Semicama, Panorámica, Cafetera), duplicá formatos o exportá la vista superior en PDF."
+                                        : "Añade, edita o elimina los tipos y sus layouts."}
+                                </CardDescription>
+                                {isVehicles ? (
+                                    <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3">
+                                        {Object.entries(layoutConfig.vehicles || {}).map(([key, config]) => {
+                                            const stats = analyzeVehicleLayout(config.layout);
+                                            const tripsUsing = activeTripsByVehicleKey[key] || [];
+                                            return (
+                                                <div
+                                                    key={key}
+                                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 border rounded-xl bg-card hover:border-primary/40 transition-colors"
+                                                >
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <VehicleMiniPreview layout={config.layout} />
+                                                        <div className="min-w-0 space-y-1">
+                                                            <div className="font-semibold text-sm sm:text-base truncate">
+                                                                {config.name}
+                                                            </div>
+                                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+                                                                <span className="font-medium text-foreground">{stats.totalSeats} plazas</span>
+                                                                <span aria-hidden="true">·</span>
+                                                                <span>{stats.floorCount} {stats.floorCount === 1 ? "piso" : "pisos"}</span>
+                                                                {stats.usedSections.length > 0 && (
+                                                                    <>
+                                                                        <span aria-hidden="true">·</span>
+                                                                        <span className="truncate">
+                                                                            {stats.usedSections.map(s => VEHICLE_SECTION_MAP[s].shortLabel).join(", ")}
+                                                                        </span>
+                                                                    </>
+                                                                )}
+                                                            </div>
+                                                            {tripsUsing.length > 0 && (
+                                                                <div className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                                                                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                                                                    <span>En uso en {tripsUsing.length} viaje(s)</span>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex items-center justify-end gap-1.5 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-border/50">
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-10 px-3"
+                                                            onClick={() => handleEditLayout('vehicles', key)}
+                                                        >
+                                                            <Edit className="w-4 h-4 sm:mr-1.5" />
+                                                            <span className="hidden sm:inline">Editar</span>
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="icon"
+                                                            className="h-10 w-10"
+                                                            title="Exportar vista superior en PDF"
+                                                            aria-label={`Exportar PDF de ${config.name}`}
+                                                            onClick={() => {
+                                                                downloadVehicleLayoutPdf(config);
+                                                                toast({
+                                                                    title: "PDF exportado",
+                                                                    description: `Se descargó el plano superior de "${config.name}".`,
+                                                                });
+                                                            }}
+                                                        >
+                                                            <FileDown className="w-4 h-4" />
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="icon"
+                                                            className="h-10 w-10"
+                                                            title="Duplicar vehículo"
+                                                            aria-label={`Duplicar ${config.name}`}
+                                                            onClick={() => handleDuplicateVehicleLayout(key)}
+                                                        >
+                                                            <Copy className="w-4 h-4" />
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            variant="destructive"
+                                                            size="icon"
+                                                            className="h-10 w-10"
+                                                            title="Eliminar vehículo"
+                                                            aria-label={`Eliminar ${config.name}`}
+                                                            onClick={() => setPendingDeleteVehicle({ key, name: config.name })}
+                                                        >
+                                                            <Trash2 className="w-4 h-4" />
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                        {Object.keys(layoutConfig.vehicles || {}).length === 0 && (
+                                            <p className="text-sm text-muted-foreground p-6 text-center col-span-full border rounded-xl border-dashed">
+                                                No hay tipos de vehículos definidos. Creá uno nuevo o usá una plantilla lista.
+                                            </p>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {Object.entries(layoutConfig[category] || {}).map(([key, config]) => (
+                                           <div key={key} className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50">
+                                              <div className="font-medium">{config.name}</div>
+                                               <div className="flex items-center gap-2">
+                                                 <Button variant="outline" size="icon" onClick={() => handleEditLayout(category, key)}><Edit className="w-4 h-4" /><span className="sr-only">Editar</span></Button>
+                                                 <Button variant="destructive" size="icon" onClick={() => handleDeleteLayout(category, key)}><Trash2 className="w-4 h-4" /><span className="sr-only">Eliminar</span></Button>
+                                               </div>
                                            </div>
-                                       </div>
-                                    ))}
-                                    {Object.keys(layoutConfig[category] || {}).length === 0 && (<p className="text-sm text-muted-foreground p-4 text-center">No hay tipos definidos.</p>)}
+                                        ))}
+                                        {Object.keys(layoutConfig[category] || {}).length === 0 && (<p className="text-sm text-muted-foreground p-4 text-center">No hay tipos definidos.</p>)}
+                                    </div>
+                                )}
+                                <div className="pt-4">
+                                    <Button variant="outline" className="h-10" onClick={() => handleAddNewLayout(category)}>
+                                        <PlusCircle className="mr-2 h-4 w-4" />
+                                        {isVehicles ? "Nuevo Vehículo / Plantilla" : "Añadir"}
+                                    </Button>
                                 </div>
-                                <div className="pt-4"><Button variant="outline" onClick={() => handleAddNewLayout(category)}><PlusCircle className="mr-2 h-4 w-4" /> Añadir</Button></div>
                             </AccordionContent>
                         </Card>
                     </AccordionItem>
@@ -1509,6 +1688,46 @@ export default function SettingsPage() {
         </div>
 
       <ChangeCredentialsDialog adminUser={adminUser} onUpdate={handleAdminUserUpdate} isOpen={isCredentialsDialogOpen} onOpenChange={setIsCredentialsDialogOpen}/>
+
+      <Dialog open={!!pendingDeleteVehicle} onOpenChange={(open) => { if (!open) setPendingDeleteVehicle(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-destructive" />
+              Eliminar vehículo
+            </DialogTitle>
+            <DialogDescription>
+              ¿Seguro que querés eliminar &ldquo;{pendingDeleteVehicle?.name}&rdquo;? Esta acción no se puede deshacer.
+            </DialogDescription>
+          </DialogHeader>
+          {pendingDeleteVehicle && (activeTripsByVehicleKey[pendingDeleteVehicle.key]?.length || 0) > 0 && (
+            <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+              <p className="font-semibold">
+                Atención: este vehículo está asignado a {activeTripsByVehicleKey[pendingDeleteVehicle.key].length} viaje(s) activo(s):
+              </p>
+              <p>
+                {activeTripsByVehicleKey[pendingDeleteVehicle.key].map(t => t.destination).join(", ")}
+              </p>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setPendingDeleteVehicle(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={async () => {
+                if (pendingDeleteVehicle) {
+                  await handleDeleteLayout('vehicles', pendingDeleteVehicle.key);
+                  setPendingDeleteVehicle(null);
+                }
+              }}
+            >
+              Eliminar definitivamente
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={showDevDialog} onOpenChange={open => { setShowDevDialog(open); if (!open) { setDevPassword(''); setDevPasswordError(false); } }}>
         <DialogContent className="sm:max-w-sm">

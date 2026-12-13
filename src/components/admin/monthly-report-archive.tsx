@@ -23,6 +23,8 @@ import { endOfMonth } from "date-fns"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
 import { toTitleCase } from "@/lib/utils"
+import { parseFirestoreDate } from "@/lib/reservation-utils"
+import { calculateReservationCommission, getReservationPaidEntries } from "@/lib/reports-utils"
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { toPng } from 'html-to-image';
 
@@ -66,9 +68,10 @@ export function MonthlyReportArchive({ isOpen, onOpenChange, allData }: MonthlyR
     const relevantMonths = new Set<string>();
     
     allData.tours
-      .filter(tour => new Date(tour.date) < now)
       .forEach(tour => {
-        const monthKey = tour.date.toISOString().slice(0, 7);
+        const d = parseFirestoreDate(tour.date);
+        if (!d || d >= now) return;
+        const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
         relevantMonths.add(monthKey);
     });
     
@@ -83,52 +86,46 @@ export function MonthlyReportArchive({ isOpen, onOpenChange, allData }: MonthlyR
     const to = endOfMonth(from);
 
     const filterByDate = <T extends { date: Date }>(items: T[]) => items.filter(item => {
-        const itemDate = new Date(item.date);
-        return itemDate >= from && itemDate <= to;
+        const itemDate = parseFirestoreDate(item.date);
+        return Boolean(itemDate && itemDate >= from && itemDate <= to);
     });
     
-    const toursInMonth = allData.tours.filter(t => new Date(t.date) >= from && new Date(t.date) <= to);
+    const toursInMonth = allData.tours.filter(t => {
+        const d = parseFirestoreDate(t.date);
+        return Boolean(d && d >= from && d <= to);
+    });
     
     const filteredData = {
         tours: toursInMonth,
         reservations: allData.reservations.filter(r => {
             const tour = allData.tours.find(t => t.id === r.tripId);
             if (!tour) return false;
-            const tourDate = new Date(tour.date);
-            return tourDate >= from && tourDate <= to;
+            const tourDate = parseFirestoreDate(tour.date);
+            return Boolean(tourDate && tourDate >= from && tourDate <= to);
         }),
         customExpenses: filterByDate(allData.customExpenses),
         externalCommissions: filterByDate(allData.externalCommissions),
         excursionIncomes: filterByDate(allData.excursionIncomes),
     };
 
-    const calculateCommission = (reservation: Reservation): CurrencyTotal => {
-        const seller = allData.sellers.find(s => s.id === reservation.sellerId);
-        if (!seller || !allData.commissionSettings) return INITIAL_CURRENCY_TOTAL;
-        const currency = allData.tours.find(t => t.id === reservation.tripId)?.currency || 'ARS';
-        let rate = 0;
-        if (seller.useFixedCommission) {
-            rate = seller.fixedCommissionRate || 0;
-        } else {
-            const rule = allData.commissionSettings.rules.find(r => reservation.paxCount >= r.from && (r.to === 'infinite' || reservation.paxCount <= r.to));
-            if (rule) rate = rule.rate;
-        }
-        return { ...INITIAL_CURRENCY_TOTAL, [currency]: (reservation.finalPrice * rate) / 100 };
-    };
+    const calculateCommission = (reservation: Reservation): CurrencyTotal =>
+        calculateReservationCommission(reservation, allData.tours, allData.sellers, allData.commissionSettings);
 
     const totalReservationIncome = filteredData.reservations.reduce((acc, res) => {
-        const currency = allData.tours.find(t => t.id === res.tripId)?.currency || 'ARS';
-        const paidAmount = res.installments?.details.filter(i => i.isPaid).reduce((sum, i) => sum + i.amount, 0) || 0;
-        return { ...acc, [currency as 'ARS' | 'USD']: (acc[currency as 'ARS' | 'USD'] || 0) + paidAmount };
+        const tour = allData.tours.find(t => t.id === res.tripId);
+        const currency = tour?.currency === 'USD' ? 'USD' : 'ARS';
+        const paidAmount = getReservationPaidEntries(res, parseFirestoreDate(tour?.date)).reduce((sum, e) => sum + e.amount, 0);
+        return { ...acc, [currency]: (acc[currency] || 0) + paidAmount };
     }, { ...INITIAL_CURRENCY_TOTAL });
     
     const incomeByMethod = filteredData.reservations.reduce((acc, res) => {
         const tour = allData.tours.find(t => t.id === res.tripId);
-        const paidInstallments = res.installments?.details.filter(i => i.isPaid) || [];
-        paidInstallments.forEach(inst => {
-            const method = inst.paymentMethod || 'Efectivo';
+        const currency = tour?.currency === 'USD' ? 'USD' : 'ARS';
+        const paidEntries = getReservationPaidEntries(res, parseFirestoreDate(tour?.date));
+        paidEntries.forEach(entry => {
+            const method = entry.method;
             if (!acc[method]) acc[method] = {...INITIAL_CURRENCY_TOTAL};
-            acc[method] = { ...acc[method], [tour?.currency || 'ARS']: (acc[method][tour?.currency || 'ARS'] || 0) + inst.amount };
+            acc[method] = { ...acc[method], [currency]: (acc[method][currency] || 0) + entry.amount };
         });
         return acc;
     }, {} as Record<PaymentMethod, CurrencyTotal>);
@@ -138,12 +135,17 @@ export function MonthlyReportArchive({ isOpen, onOpenChange, allData }: MonthlyR
     const totalIncome = [totalReservationIncome, totalExcursionIncome, totalExternalCommissions].reduce(addTotals, { ...INITIAL_CURRENCY_TOTAL });
     
     const totalCommissionsPaid = filteredData.reservations.reduce((acc, res) => addTotals(acc, calculateCommission(res)), { ...INITIAL_CURRENCY_TOTAL });
-    const totalTourFixedCosts = filteredData.tours.reduce((acc, tour) => {
+    const totalHotelCosts = filteredData.tours.reduce((acc, tour) => {
             const costs: TourCosts = tour.costs || { transport: [], hotel: { amount: 0, currency: 'ARS' }, extras: [] };
             const hotelCost = { ...INITIAL_CURRENCY_TOTAL, [costs.hotel?.currency || 'ARS']: costs.hotel?.amount || 0 };
-            const transportCost = (costs.transport || []).reduce((sum, c) => ({...sum, [c.currency || 'ARS']: (sum[c.currency || 'ARS'] || 0) + c.amount}), {...INITIAL_CURRENCY_TOTAL});
-            return addTotals(acc, addTotals(hotelCost, transportCost));
+            return addTotals(acc, hotelCost);
     }, { ...INITIAL_CURRENCY_TOTAL });
+    const totalTransportCosts = filteredData.tours.reduce((acc, tour) => {
+            const costs: TourCosts = tour.costs || { transport: [], hotel: { amount: 0, currency: 'ARS' }, extras: [] };
+            const transportCost = (costs.transport || []).reduce((sum, c) => ({...sum, [c.currency || 'ARS']: (sum[c.currency || 'ARS'] || 0) + c.amount}), {...INITIAL_CURRENCY_TOTAL});
+            return addTotals(acc, transportCost);
+    }, { ...INITIAL_CURRENCY_TOTAL });
+    const totalTourFixedCosts = addTotals(totalHotelCosts, totalTransportCosts);
     const totalTourExtraCosts = filteredData.tours.reduce((acc, tour) => {
              const extrasCost = (tour.costs?.extras || []).reduce((sum, e) => ({...sum, [e.currency || 'ARS']: (sum[e.currency || 'ARS'] || 0) + e.amount}), {...INITIAL_CURRENCY_TOTAL});
              return addTotals(acc, extrasCost);
@@ -156,11 +158,12 @@ export function MonthlyReportArchive({ isOpen, onOpenChange, allData }: MonthlyR
         const tourReservations = allData.reservations.filter(r => r.tripId === tour.id);
         
         const tourIncomeByMethod = tourReservations.reduce((acc, res) => {
-            const paidInstallments = res.installments?.details.filter(i => i.isPaid) || [];
-            paidInstallments.forEach(inst => {
-                const method = inst.paymentMethod || 'Efectivo';
+            const currency = tour.currency === 'USD' ? 'USD' : 'ARS';
+            const paidEntries = getReservationPaidEntries(res, parseFirestoreDate(tour.date));
+            paidEntries.forEach(entry => {
+                const method = entry.method;
                 if (!acc[method]) acc[method] = {...INITIAL_CURRENCY_TOTAL};
-                acc[method] = { ...acc[method], [tour.currency || 'ARS']: (acc[method][tour.currency || 'ARS'] || 0) + inst.amount };
+                acc[method] = { ...acc[method], [currency]: (acc[method][currency] || 0) + entry.amount };
             });
             return acc;
         }, {} as Record<PaymentMethod, CurrencyTotal>);
@@ -182,7 +185,7 @@ export function MonthlyReportArchive({ isOpen, onOpenChange, allData }: MonthlyR
         return { tour, tourIncome, tourIncomeByMethod, tourCommissions, hotelCost, transportCost, extrasCost, tourExcursionIncome, tourExternalCommissionIncome, tourTotalExpenses, tourNetProfit };
     });
 
-    return { totalIncome, totalExpenses, netProfit, tripReports, filteredData, totalCommissionsPaid, totalTourFixedCosts, totalTourExtraCosts, totalCustomExpenses, totalExcursionIncome, totalExternalCommissions, incomeByMethod };
+    return { totalIncome, totalExpenses, netProfit, tripReports, filteredData, totalCommissionsPaid, totalTourFixedCosts, totalHotelCosts, totalTransportCosts, totalTourExtraCosts, totalCustomExpenses, totalExcursionIncome, totalExternalCommissions, incomeByMethod };
   }
 
   const generatePdf = async (monthKey: string, tripId?: string) => {
@@ -302,8 +305,8 @@ export function MonthlyReportArchive({ isOpen, onOpenChange, allData }: MonthlyR
         autoTable(doc, {
             startY: yPos, head: [['Categoría', 'Monto ARS']],
             body: [
-                ['Costo de Hotel', formatCurrency(report.totalTourFixedCosts.ARS)],
-                ['Costo de Transporte', formatCurrency(report.totalTourFixedCosts.ARS)],
+                ['Costo de Hotel', formatCurrency(report.totalHotelCosts.ARS)],
+                ['Costo de Transporte', formatCurrency(report.totalTransportCosts.ARS)],
                 ['Comisiones de Vendedores', formatCurrency(report.totalCommissionsPaid.ARS)],
                 ['Costos Extras de Viajes', formatCurrency(report.totalTourExtraCosts.ARS)],
                 ['Gastos Manuales', formatCurrency(report.totalCustomExpenses.ARS)],

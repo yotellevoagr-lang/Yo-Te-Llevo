@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { initializeFirestore, persistentLocalCache, getFirestore } from "firebase/firestore";
+import { getFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { getMessaging } from "firebase/messaging";
 import { getAnalytics, isSupported, Analytics } from "firebase/analytics";
@@ -34,24 +34,10 @@ try {
   auth = {} as any;
 }
 
-// Use persistent cache for offline support (modern API, no deprecation warning)
+// Use default in-memory Firestore cache to avoid IndexedDB primary lease contention across tabs, iframes, and reloads
 let db: any;
 try {
-  if (app) {
-    if (typeof window !== 'undefined') {
-      try {
-        db = initializeFirestore(app, {
-          localCache: persistentLocalCache()
-        });
-      } catch {
-        db = getFirestore(app);
-      }
-    } else {
-      db = getFirestore(app);
-    }
-  } else {
-    db = {} as any;
-  }
+  db = app ? getFirestore(app) : ({} as any);
 } catch (e) {
   console.warn("[Firebase] getFirestore fallback error:", e);
   db = {} as any;
