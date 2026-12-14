@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Users, Eye, TrendingUp, Globe, Clock, Activity, BarChart2 } from "lucide-react";
 import { subscribeToActiveUsers, subscribeToRecentPageViews, getPageViewStats, PresenceData, PageViewData } from "@/lib/analytics-service";
+import { useAuth } from "@/components/auth/auth-provider";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 
@@ -39,6 +40,7 @@ const pathLabel = (path: string) => {
 };
 
 export default function AnalyticsPage() {
+  const { firebaseUser, loading: authLoading } = useAuth();
   const [activeUsers, setActiveUsers] = useState<PresenceData[]>([]);
   const [recentViews, setRecentViews] = useState<PageViewData[]>([]);
   const [pageStats, setPageStats] = useState<Record<string, number>>({});
@@ -46,6 +48,8 @@ export default function AnalyticsPage() {
   const [lastUpdate, setLastUpdate] = useState(new Date());
 
   useEffect(() => {
+    if (authLoading || !firebaseUser) return;
+
     const unsubPresence = subscribeToActiveUsers((users) => {
       setActiveUsers(users);
       setLastUpdate(new Date());
@@ -63,7 +67,7 @@ export default function AnalyticsPage() {
       unsubPresence();
       unsubViews();
     };
-  }, []);
+  }, [authLoading, firebaseUser]);
 
   const topPages = useMemo(() => {
     return Object.entries(pageStats)

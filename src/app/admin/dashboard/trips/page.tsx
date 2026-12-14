@@ -1,7 +1,8 @@
 
 "use client"
 
-import { useState, useMemo, useEffect } from "react"
+import { useState, useMemo, useEffect, useCallback } from "react"
+import { useNotificationHighlight, type NotificationTargetParams } from "@/hooks/use-notification-highlight"
 import {
   Card,
   CardContent,
@@ -106,6 +107,18 @@ export default function TripsPage() {
 
   const [filterMode, setFilterMode] = useState<'active' | 'all' | 'past'>('active');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilterMode>('all');
+
+  const handleNotifTarget = useCallback((params: NotificationTargetParams) => {
+    setCategoryFilter('all');
+    if (params.highlight?.startsWith('trip:')) {
+      setFilterMode('all');
+    }
+  }, []);
+
+  useNotificationHighlight({
+    ready: tours.length > 0,
+    onTarget: handleNotifTarget,
+  });
 
   const timeFilteredTours = useMemo(() => {
     const startOfToday = new Date();
@@ -511,7 +524,11 @@ export default function TripsPage() {
                   const currencySymbol = tour.currency === 'USD' ? 'U$S' : '$';
 
                   return (
-                    <TableRow key={tour.id} className={cn(!tour.isPublic && "bg-orange-50 dark:bg-orange-950/20", tour.isFeatured && "bg-pink-100/70 hover:bg-pink-200/70 dark:bg-pink-950/30")}>
+                    <TableRow
+                      key={tour.id}
+                      data-notif-target={`trip:${tour.id}`}
+                      className={cn(!tour.isPublic && "bg-orange-50 dark:bg-orange-950/20", tour.isFeatured && "bg-pink-100/70 hover:bg-pink-200/70 dark:bg-pink-950/30")}
+                    >
                       <TableCell>
                           <Switch
                               checked={tour.isPublic}

@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next"
 import { signOut } from "firebase/auth"
 import { auth } from "@/lib/firebase"
 import { cn } from "@/lib/utils"
+import { ClientNotificationBell } from "@/components/notifications/client-notification-bell"
 
 export function SiteHeader() {
   const { user, userRole, availableRoles } = useAuth();
@@ -110,7 +111,10 @@ export function SiteHeader() {
           </nav>
         </div>
 
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+          {/* Client Notifications Bell (visible on mobile & desktop) */}
+          <ClientNotificationBell />
+
           {/* Mobile Menu */}
           <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
             <SheetTrigger asChild>

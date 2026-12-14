@@ -25,6 +25,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import argentinaGeoData from '@/lib/argentina-geo.json'
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { useNotificationHighlight } from "@/hooks/use-notification-highlight"
+import { WhatsAppTripInfoButton } from "@/components/whatsapp-trip-info-button"
 
 const CATEGORY_META: Record<TourCategory, { label: string; sub: string; icon: typeof Compass }> = {
     miniturismo: { label: 'Miniturismo', sub: 'Escapadas y traslados del día', icon: Compass },
@@ -724,6 +726,8 @@ export default function BookingPage() {
   const categoryInfo = tour?.category ? CATEGORY_META[tour.category] : null;
   const CategoryIcon = categoryInfo?.icon || Compass;
 
+  useNotificationHighlight({ ready: !isLoading && Boolean(tour) });
+
   if (isLoading) {
     return <div className="flex items-center justify-center min-h-screen"><Loader2 className="w-10 h-10 animate-spin text-primary"/></div>;
   }
@@ -837,7 +841,7 @@ export default function BookingPage() {
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-start">
             {/* Left Column: Media Gallery, Trip Info, and Passenger Forms */}
             <div className="lg:col-span-8 space-y-8">
-                <Card className="overflow-hidden rounded-2xl border-border/80 shadow-sm">
+                <Card data-notif-target="booking-card" className="overflow-hidden rounded-2xl border-border/80 shadow-sm">
                     <CardContent className="p-0">
                         {/* Primary Interactive Media Viewer */}
                         {displayedMedia && (
@@ -1218,6 +1222,17 @@ export default function BookingPage() {
                             El pago y la seña se coordinan directamente por WhatsApp al confirmar tu solicitud.
                           </p>
                       </div>
+                  )}
+
+                  {tour.isPublic && (
+                    <div className="pt-2 border-t border-border/60">
+                      <WhatsAppTripInfoButton
+                        tourId={tour.id}
+                        destination={tour.destination}
+                        defaultPhone={bookingPassengers[0]?.phone || ""}
+                        agencyWhatsapp={mainWhatsappNumber}
+                      />
+                    </div>
                   )}
                 </CardContent>
               </Card>

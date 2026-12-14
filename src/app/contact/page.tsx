@@ -6,9 +6,13 @@ import Link from "next/link"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { Card, CardContent } from "@/components/ui/card"
-import { Mail, MapPinIcon, Clock, Instagram, Facebook, QrCode, MessageSquare, ArrowRight, Compass, MapPin, Globe, ShieldCheck } from "lucide-react"
-import type { GeneralSettings } from "@/lib/types"
-import { getDocumentById, getCachedDocSync } from "@/lib/firestore-services"
+import { Mail, MapPinIcon, Clock, Instagram, Facebook, QrCode, MessageSquare, ArrowRight, Compass, MapPin, Globe, ShieldCheck, Smartphone, Send, Loader2, CheckCircle2, ExternalLink } from "lucide-react"
+import type { GeneralSettings, Tour } from "@/lib/types"
+import { getDocumentById, getCachedDocSync, getAllFromCollection_client } from "@/lib/firestore-services"
+import { isTourUpcomingArgentina } from "@/lib/chat-utils"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Popover,
   PopoverContent,
@@ -69,6 +73,13 @@ const ContactItemCard = ({ icon: Icon, label, value, href }: { icon: React.Eleme
 
 export default function ContactPage() {
   const [settings, setSettings] = useState<GeneralSettings | null>(null);
+  const [publicTours, setPublicTours] = useState<Tour[]>([]);
+  const [selectedTourId, setSelectedTourId] = useState("");
+  const [clientPhone, setClientPhone] = useState("");
+  const [waSending, setWaSending] = useState(false);
+  const [waDelivered, setWaDelivered] = useState<string | null>(null);
+  const [waFallbackUrl, setWaFallbackUrl] = useState<string | null>(null);
+  const [waError, setWaError] = useState<string | null>(null);
 
   useEffect(() => {
     const cached = getCachedDocSync<GeneralSettings>('settings', 'general');
@@ -76,17 +87,60 @@ export default function ContactPage() {
         setSettings(cached);
     }
     const fetchData = async () => {
-        const storedSettings = await getDocumentById<GeneralSettings>('settings', 'general');
+        const [storedSettings, allTours] = await Promise.all([
+          getDocumentById<GeneralSettings>('settings', 'general'),
+          getAllFromCollection_client<Tour>('tours'),
+        ]);
         if (storedSettings) {
             setSettings(storedSettings);
+        }
+        const upcoming = allTours
+          .filter((t) => t.isPublic === true && isTourUpcomingArgentina(t.date))
+          .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        setPublicTours(upcoming);
+        if (upcoming.length > 0) {
+          setSelectedTourId(upcoming[0].id);
         }
     }
     fetchData();
   }, []);
 
   const contact = settings?.contact;
-  const whatsappNumber = contact?.phone?.replace(/\D/g, '');
+  const whatsappNumber = (settings?.whatsappApiConfig?.displayPhoneNumber || settings?.mainWhatsappNumber || contact?.phone || '').replace(/\D/g, '');
   const whatsappLink = whatsappNumber ? `https://wa.me/${whatsappNumber}` : undefined;
+
+  const handleRequestTripInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTourId || !clientPhone.trim()) return;
+    setWaSending(true);
+    setWaDelivered(null);
+    setWaFallbackUrl(null);
+    setWaError(null);
+    try {
+      const res = await fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'trip_info_request',
+          tourId: selectedTourId,
+          phone: clientPhone.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setWaDelivered(data.destination || 'el viaje seleccionado');
+      } else if (data.code === 'NOT_CONFIGURED' && data.fallbackUrl) {
+        setWaFallbackUrl(data.fallbackUrl);
+      } else {
+        setWaError(data.error || 'No pudimos enviar la información en este momento.');
+        if (data.fallbackUrl) setWaFallbackUrl(data.fallbackUrl);
+      }
+    } catch {
+      setWaError('No pudimos conectar con el servidor. Intentá nuevamente.');
+    } finally {
+      setWaSending(false);
+    }
+  };
 
   return (
     <div className="flex flex-col min-h-screen bg-background">
@@ -108,8 +162,9 @@ export default function ContactPage() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left Column: Direct Contact Channels */}
-              <Card className="lg:col-span-7 rounded-2xl border-border/80 shadow-sm">
+              {/* Left Column: Direct Contact Channels + WhatsApp API Trip Info */}
+              <div className="lg:col-span-7 space-y-6">
+              <Card className="rounded-2xl border-border/80 shadow-sm">
                 <CardContent className="p-6 sm:p-8 space-y-6">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-border/60">
                     <div>
@@ -138,6 +193,100 @@ export default function ContactPage() {
                   </div>
                 </CardContent>
               </Card>
+
+              {publicTours.length > 0 && (
+                <Card className="rounded-2xl border-emerald-600/25 bg-card shadow-sm">
+                  <CardContent className="p-6 sm:p-7 space-y-4">
+                    <div className="flex items-start gap-3">
+                      <div className="h-10 w-10 rounded-xl bg-emerald-600/10 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <Smartphone className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-lg font-bold font-headline">Recibí info de un viaje en tu WhatsApp</h2>
+                        <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                          Elegí un destino próximo y te enviamos fecha, tarifa, horarios y enlace de reserva automáticamente por nuestra API oficial.
+                        </p>
+                      </div>
+                    </div>
+
+                    <form onSubmit={handleRequestTripInfo} className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Viaje de interés</Label>
+                        <Select value={selectedTourId} onValueChange={setSelectedTourId}>
+                          <SelectTrigger className="rounded-xl">
+                            <SelectValue placeholder="Elegí un destino..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {publicTours.map((t) => (
+                              <SelectItem key={t.id} value={t.id}>
+                                {t.destination} — {new Date(t.date).toLocaleDateString('es-AR', { day: '2-digit', month: 'short' })}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Tu WhatsApp</Label>
+                        <Input
+                          type="tel"
+                          placeholder="Ej: 11 5555-1234"
+                          value={clientPhone}
+                          onChange={(e) => setClientPhone(e.target.value)}
+                          className="rounded-xl tabular-nums"
+                          disabled={waSending}
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                        <Button
+                          type="submit"
+                          disabled={waSending || !clientPhone.trim() || !selectedTourId}
+                          className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                        >
+                          {waSending ? (
+                            <>
+                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                              Enviando ficha…
+                            </>
+                          ) : (
+                            <>
+                              <Send className="w-4 h-4 mr-2" />
+                              Enviarme info por WhatsApp
+                            </>
+                          )}
+                        </Button>
+
+                        {waDelivered && (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="w-4 h-4" />
+                            Enviamos la ficha de {waDelivered} a tu WhatsApp.
+                          </span>
+                        )}
+
+                        {waFallbackUrl && !waError && (
+                          <a
+                            href={waFallbackUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 underline"
+                          >
+                            Abrir consulta precargada en WhatsApp
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+
+                        {waError && (
+                          <span className="text-xs text-destructive">
+                            {waError}
+                          </span>
+                        )}
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
+              )}
+              </div>
 
               {/* Right Column: How to Book & Quick Category Access */}
               <div className="lg:col-span-5 space-y-6">

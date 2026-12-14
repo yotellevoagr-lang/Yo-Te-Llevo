@@ -138,15 +138,22 @@ export function subscribeToCommunityPosts(
     );
   }
   
-  return onSnapshot(q, (snapshot) => {
-    const posts = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      createdAt: doc.data().createdAt?.toDate(),
-      updatedAt: doc.data().updatedAt?.toDate()
-    })) as CommunityPost[];
-    callback(posts);
-  });
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const posts = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        createdAt: doc.data().createdAt?.toDate(),
+        updatedAt: doc.data().updatedAt?.toDate()
+      })) as CommunityPost[];
+      callback(posts);
+    },
+    (error) => {
+      console.warn('[Community] Snapshot listener error:', error?.message || error);
+      callback([]);
+    }
+  );
 }
 
 export async function addComment(

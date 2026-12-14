@@ -27,6 +27,7 @@ import {
   ReceiptText,
   Activity,
   CloudSun,
+  Smartphone,
 } from "lucide-react";
 import type { GeneralSettings } from "@/lib/types";
 import { getDocumentById } from "@/lib/firestore-services";
@@ -52,6 +53,7 @@ import { useTranslation } from "react-i18next";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ThemeToggle } from "@/app/theme-toggle";
+import { StaffNotificationBell } from "@/components/notifications/staff-notification-bell";
 
 
 export default function DashboardLayout({
@@ -96,6 +98,7 @@ export default function DashboardLayout({
     { href: "/admin/dashboard/reports", label: t('admin_nav.reports'), icon: BarChart3 },
     { href: "/admin/dashboard/calendar", label: t('admin_nav.calendar'), icon: Calendar },
     { href: "/admin/dashboard/weather", label: t('admin_nav.weather') || "Clima", icon: CloudSun },
+    { href: "/admin/dashboard/whatsapp", label: "WhatsApp API", icon: Smartphone },
     { href: "/admin/dashboard/analytics", label: "Analítica", icon: Activity },
     { href: "/admin/dashboard/settings", label: t('admin_nav.settings'), icon: Settings },
   ];
@@ -180,6 +183,7 @@ export default function DashboardLayout({
                       <h1 className="text-xl font-semibold">{t('admin_panel')}</h1>
                     </div>
                     <div className="flex items-center gap-2">
+                      <StaffNotificationBell role="admin" />
                       <LanguageToggle />
                       <ThemeToggle />
                     </div>

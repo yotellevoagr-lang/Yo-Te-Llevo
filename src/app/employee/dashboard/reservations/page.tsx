@@ -1,7 +1,8 @@
 
 "use client"
 
-import { useState, useMemo, useEffect } from "react"
+import { useState, useMemo, useEffect, useCallback } from "react"
+import { useNotificationHighlight, type NotificationTargetParams } from "@/hooks/use-notification-highlight"
 import {
   Card,
   CardContent,
@@ -87,10 +88,43 @@ export default function ReservationsPage() {
   const [isNewPassengerFormOpen, setIsNewPassengerFormOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilterMode>('all');
+  const [openTripIds, setOpenTripIds] = useState<string[]>([]);
+  const [openResIds, setOpenResIds] = useState<Record<string, string>>({});
   const { toast } = useToast();
   const { user } = useAuth();
 
   const [isSavingReservation, setIsSavingReservation] = useState(false);
+
+  const handleNotifTarget = useCallback((params: NotificationTargetParams) => {
+    setSearchTerm("");
+    setCategoryFilter('all');
+
+    const tripsToOpen = new Set<string>();
+    if (params.tripId) {
+      tripsToOpen.add(params.tripId);
+    }
+    if (params.highlight === 'res-pending') {
+      reservations.filter(r => r.status === 'Pendiente').forEach(r => tripsToOpen.add(r.tripId));
+    } else if (params.highlight === 'res-unpaid') {
+      reservations.filter(r => r.paymentStatus !== 'Pagado').forEach(r => tripsToOpen.add(r.tripId));
+    } else if (params.highlight === 'res-seats') {
+      reservations
+        .filter(r => r.status === 'Confirmado' && ((r.assignedSeats?.length || 0) + (r.assignedCabins?.length || 0)) < r.paxCount)
+        .forEach(r => tripsToOpen.add(r.tripId));
+    }
+
+    if (tripsToOpen.size > 0) {
+      setOpenTripIds((prev) => Array.from(new Set([...prev, ...tripsToOpen])));
+    }
+    if (params.resId) {
+      setOpenResIds((prev) => ({ ...prev, [params.resId!]: params.resId! }));
+    }
+  }, [reservations]);
+
+  useNotificationHighlight({
+    ready: allTours.length > 0 && reservations.length > 0,
+    onTarget: handleNotifTarget,
+  });
 
   const fetchData = async () => {
     const [
@@ -774,7 +808,7 @@ export default function ReservationsPage() {
                     )}
                 </div>
             ) : (
-                <Accordion type="multiple" className="w-full space-y-3">
+                <Accordion type="multiple" value={openTripIds} onValueChange={setOpenTripIds} className="w-full space-y-3">
                     {Object.values(reservationsByTrip).map(({ tour, reservations: tripReservations, availableSeats, occupiedCount }) => {
                        return (
                        <AccordionItem value={tour.id} key={tour.id} className="border border-border/70 rounded-xl overflow-hidden bg-card">
@@ -838,10 +872,26 @@ export default function ReservationsPage() {
                                     const mainResPassenger = passengers.find(p => p.id === res.passengerIds?.[0]);
                                     const isSelfOrFamily = mainResPassenger?.dni && employeeFamilyDnis.has(mainResPassenger.dni);
                                     const canEdit = !isSelfOrFamily;
+                                    const notifTags = [
+                                        res.status === 'Pendiente' ? 'res-pending' : '',
+                                        res.paymentStatus !== 'Pagado' ? 'res-unpaid' : '',
+                                        res.status === 'Confirmado' && assignedCount < res.paxCount ? 'res-seats' : '',
+                                    ].filter(Boolean).join(' ');
                                     
                                     return (
-                                        <Accordion key={`${res.id}-${index}`} type="single" collapsible>
-                                            <AccordionItem value={res.id} className="border border-border/70 rounded-xl overflow-hidden">
+                                        <Accordion
+                                            key={`${res.id}-${index}`}
+                                            type="single"
+                                            collapsible
+                                            value={openResIds[res.id] || ""}
+                                            onValueChange={(val) => setOpenResIds((prev) => ({ ...prev, [res.id]: val }))}
+                                        >
+                                            <AccordionItem
+                                                value={res.id}
+                                                data-notif-target={`res:${res.id}`}
+                                                data-notif-tags={notifTags || undefined}
+                                                className="border border-border/70 rounded-xl overflow-hidden"
+                                            >
                                                 <AccordionTrigger className="px-4 py-3 hover:no-underline text-sm sm:text-base bg-background hover:bg-muted/30">
                                                     <div className="flex flex-wrap items-center justify-between w-full pr-3 gap-2">
                                                         <div className="flex items-center gap-2.5 min-w-0">

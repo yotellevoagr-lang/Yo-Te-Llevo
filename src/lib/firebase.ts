@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { getFirestore, initializeFirestore, memoryLocalCache } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { getMessaging } from "firebase/messaging";
 import { getAnalytics, isSupported, Analytics } from "firebase/analytics";
@@ -34,10 +34,22 @@ try {
   auth = {} as any;
 }
 
-// Use default in-memory Firestore cache to avoid IndexedDB primary lease contention across tabs, iframes, and reloads
+// Use in-memory cache + forced long-polling so proxied/iframe/HTTP2 environments never drop
+// WebChannel 'Listen' streams and tabs never contend for an IndexedDB primary lease.
 let db: any;
 try {
-  db = app ? getFirestore(app) : ({} as any);
+  if (app) {
+    try {
+      db = initializeFirestore(app, {
+        experimentalForceLongPolling: true,
+        localCache: memoryLocalCache(),
+      });
+    } catch {
+      db = getFirestore(app);
+    }
+  } else {
+    db = {} as any;
+  }
 } catch (e) {
   console.warn("[Firebase] getFirestore fallback error:", e);
   db = {} as any;

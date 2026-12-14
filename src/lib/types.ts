@@ -16,11 +16,26 @@ export interface Pension {
   id: string;
   name: string;
   description: string;
+  code?: string;
+  includedMeals?: {
+    breakfast?: boolean;
+    lunch?: boolean;
+    dinner?: boolean;
+    snacks?: boolean;
+    drinks?: boolean;
+  };
+  surchargePerDay?: number;
+  isDefault?: boolean;
 }
 
 export interface RoomType {
   id: string;
   name: string;
+  capacity?: number;
+  bedsDescription?: string;
+  surchargePercent?: number;
+  category?: 'standard' | 'superior' | 'suite' | 'family' | 'shared';
+  notes?: string;
 }
 
 export interface PricingTier {
@@ -83,19 +98,43 @@ export interface ContactSettings {
     address?: string;
     addressLink?: string;
     phone?: string;
+    emergencyPhone?: string;
     email?: string;
+    supportEmail?: string;
     hours?: string;
     instagram?: string;
     facebook?: string;
+    tiktok?: string;
+    youtube?: string;
+    whatsappChannel?: string;
+    legajoEvyt?: string;
+    website?: string;
 }
 
 export interface DomainSettings {
     domains: string[];
+    primaryDomain?: string;
+    forceHttps?: boolean;
+    corsOrigins?: string[];
+}
+
+export interface WhatsAppApiConfig {
+    enabled?: boolean;
+    autoReplyEnabled?: boolean;
+    useAiFallback?: boolean;
+    includeBookingLinks?: boolean;
+    includePrices?: boolean;
+    welcomeMessage?: string;
+    awayMessage?: string;
+    businessHoursNote?: string;
+    displayPhoneNumber?: string;
+    graphApiVersion?: string;
 }
 
 export interface GeneralSettings {
     mainWhatsappNumber?: string;
     whatsappApiNumber?: string;
+    whatsappApiConfig?: WhatsAppApiConfig;
     contact?: ContactSettings;
     calendarDownloadFolder?: string;
     reportDownloadFolder?: string;
@@ -105,6 +144,33 @@ export interface GeneralSettings {
     pwaIconUrl?: string;
     pwaScreenshots?: string[];
     availableTags?: string[];
+    companySlogan?: string;
+    announcementBanner?: {
+        enabled?: boolean;
+        text?: string;
+        bgColor?: string;
+        textColor?: string;
+        linkUrl?: string;
+    };
+    seo?: {
+        metaTitle?: string;
+        metaDescription?: string;
+    };
+    bookingDefaults?: {
+        customPaymentParamsEnabled?: boolean;
+        defaultCurrency?: 'ARS' | 'USD';
+        defaultDepositPercent?: number;
+        maxInstallments?: number;
+        reservationHoldHours?: number;
+        minAgeWithoutAdult?: number;
+        allowDirectBooking?: boolean;
+        requireDniForBooking?: boolean;
+        whatsappWelcomeTemplate?: string;
+        maintenanceMode?: boolean;
+        maintenanceMessage?: string;
+    };
+    securityPolicies?: SecurityPoliciesConfig;
+    tagMetadata?: Record<string, { color?: string; icon?: string; featured?: boolean }>;
     aboutUsMedia?: {
         url: string;
         type: 'image' | 'video';
@@ -138,23 +204,56 @@ export interface GeneralSettings {
 
 export interface ArcaSettings {
     razonSocial?: string;
+    nombreFantasia?: string;
     cuit?: string;
+    ingresosBrutos?: string;
+    inicioActividades?: string;
     domicilio?: string;
     ciudad?: string;
     provincia?: string;
+    codigoPostal?: string;
     ivaCondition?: string;
     puntoVenta?: number;
     defaultVoucherType?: number;
+    defaultConcept?: number;
+    defaultSaleCondition?: string;
+    defaultCurrency?: 'PES' | 'DOL';
     mode?: 'homo' | 'prod';
     logoUrl?: string;
+    footerNote?: string;
+    autoDownloadPdf?: boolean;
+    includeDuplicateCopy?: boolean;
 }
 
 export interface ArcaInvoiceItem {
+    id?: string;
+    code?: string;
     description: string;
     quantity: number;
+    unit?: string;
     unitPrice: number;
+    discountPercent?: number;
     ivaRate: number;
+    taxMode?: 'gravado' | 'exento' | 'no_gravado';
     subtotal: number;
+    ivaAmount?: number;
+    total?: number;
+}
+
+export interface ArcaAssociatedVoucher {
+    tipo: number;
+    ptoVta: number;
+    nro: number;
+    cuit?: string;
+    cbteFch?: string;
+}
+
+export interface ArcaTributo {
+    id: number;
+    desc: string;
+    baseImp: number;
+    alic: number;
+    importe: number;
 }
 
 export interface ArcaInvoice {
@@ -166,19 +265,41 @@ export interface ArcaInvoice {
     cae: string;
     caeExpiration: string;
     clientName: string;
+    clientAddress?: string;
+    clientEmail?: string;
     clientDocType: number;
     clientDocTypeName: string;
     clientDocNumber: string;
+    clientIvaCondition?: number;
+    clientIvaConditionName?: string;
+    saleCondition?: string;
     concept: number;
+    currency?: 'PES' | 'DOL';
+    currencyRate?: number;
     items: ArcaInvoiceItem[];
     subtotal: number;
+    netoGravado?: number;
+    netoNoGravado?: number;
+    netoExento?: number;
     ivaAmount: number;
+    tributosAmount?: number;
+    tributos?: ArcaTributo[];
+    ivaBreakdown?: Array<{ id: number; rate: number; baseImp: number; importe: number }>;
     total: number;
     date: string;
     serviceFrom?: string;
     serviceTo?: string;
+    paymentDueDate?: string;
+    associatedVoucher?: ArcaAssociatedVoucher;
+    reservationId?: string;
+    tripId?: string;
+    tripDestination?: string;
     mode: 'homo' | 'prod';
+    status?: 'authorized' | 'credited';
+    creditedByInvoiceId?: string;
     observations?: string;
+    arcaObservations?: string[];
+    qrUrl?: string;
     createdAt?: string;
 }
 
@@ -194,11 +315,22 @@ export interface GeoSettings {
     latitude: number;
     longitude: number;
     radiusKm: number;
+    zoneName?: string;
+    restrictedMessage?: string;
+    allowOutsideInquiry?: boolean;
+    notifyOutOfRange?: boolean;
+    coveredProvinces?: string[];
 }
 
 export interface BoardingPoint {
     id: string;
     name: string;
+    address?: string;
+    city?: string;
+    reference?: string;
+    defaultTimeOffsetMinutes?: number;
+    mapsUrl?: string;
+    active?: boolean;
 }
 
 export interface TransportUnit {
@@ -312,6 +444,17 @@ export interface Passenger {
   city?: string;
   street?: string;
   addressNumber?: string;
+  // Security fields
+  twoFactor?: AccountTwoFactorConfig;
+  suspended?: boolean;
+  suspendedReason?: string;
+  lastLoginAt?: string;
+  passwordUpdatedAt?: string;
+  // Traveler assistance & safety preferences
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  seatPreference?: 'sin_preferencia' | 'ventana' | 'pasillo' | 'planta_baja' | 'planta_alta';
+  dietaryOrMedicalNotes?: string;
 }
 
 export type CreatorContext = {
@@ -328,6 +471,16 @@ export const SEAT_LOCATION_LABELS: Record<SeatLocationPreference, string> = {
     cafetera: 'Cafetera',
     semicama: 'Butaca Semicama',
 };
+
+export type BoardingCheckinStatus = 'boarded' | 'absent';
+
+export interface BoardingCheckinRecord {
+    status: BoardingCheckinStatus;
+    checkedInAt: string;
+    checkedInBy?: string;
+    method?: 'qr' | 'manual';
+    boardingPointId?: string;
+}
 
 export type Reservation = {
     id: string;
@@ -351,6 +504,7 @@ export type Reservation = {
         count: number;
         details: Installment[];
     };
+    boardingCheckins?: Record<string, BoardingCheckinRecord>;
     createdBy?: CreatorContext;
 }
 
@@ -379,6 +533,119 @@ export interface Employee {
   fixedSalary?: number;
   email?: string;
   warning?: string;
+  twoFactor?: AccountTwoFactorConfig;
+  suspended?: boolean;
+  suspendedReason?: string;
+  lastLoginAt?: string;
+  passwordUpdatedAt?: string;
+}
+
+export interface AccountTwoFactorConfig {
+  enabled: boolean;
+  secret?: string;
+  backupCodeHashes?: string[];
+  enabledAt?: string;
+  lastVerifiedAt?: string;
+}
+
+export interface AdminSecurityPolicy {
+  twoFactorEnabled?: boolean;
+  actionPinEnabled?: boolean;
+  actionPinHash?: string;
+  sessionTimeoutMinutes?: number;
+  maxFailedLoginAttempts?: number;
+  lockoutMinutes?: number;
+  requireStrongPasswords?: boolean;
+  minPasswordLength?: number;
+  notifyOnNewLogin?: boolean;
+  notifyOnFailedAttempts?: boolean;
+  restrictAccessHours?: boolean;
+  accessHoursStart?: string;
+  accessHoursEnd?: string;
+  blockGoogleLoginForAdmin?: boolean;
+  requireReauthForCriticalChanges?: boolean;
+  auditLogEnabled?: boolean;
+  allowedAdminEmails?: string[];
+  forceLogoutAfter?: string;
+}
+
+export interface EmployeeSecurityPolicy {
+  twoFactorMode?: 'disabled' | 'optional' | 'required';
+  sessionTimeoutMinutes?: number;
+  maxFailedLoginAttempts?: number;
+  lockoutMinutes?: number;
+  requireStrongPasswords?: boolean;
+  minPasswordLength?: number;
+  passwordRotationDays?: number;
+  restrictWorkSchedule?: boolean;
+  workDays?: number[];
+  workHoursStart?: string;
+  workHoursEnd?: string;
+  allowEmployeeExports?: boolean;
+  allowDeleteReservations?: boolean;
+  allowModifyPrices?: boolean;
+  allowAccessBilling?: boolean;
+  allowViewFinancialReports?: boolean;
+  maskClientContactInfo?: boolean;
+  auditEmployeeActions?: boolean;
+  forceLogoutAfter?: string;
+}
+
+export interface ClientSecurityPolicy {
+  twoFactorOptional?: boolean;
+  allowSelfRegistration?: boolean;
+  allowGoogleAuth?: boolean;
+  requireEmailVerification?: boolean;
+  requireDniUnique?: boolean;
+  requireStrongPasswords?: boolean;
+  minPasswordLength?: number;
+  maxFailedLoginAttempts?: number;
+  lockoutMinutes?: number;
+  sessionTimeoutMinutes?: number;
+  allowDniEditInProfile?: boolean;
+  maskPiiOnPublicTickets?: boolean;
+  allowSelfCancelBooking?: boolean;
+  antiSpamDelaySeconds?: number;
+  notifyOnPasswordChange?: boolean;
+  forceLogoutAfter?: string;
+}
+
+export interface SecurityPoliciesConfig {
+  // Legacy top-level fields kept for backward compatibility
+  sessionTimeoutMinutes?: number;
+  requireStrongPasswords?: boolean;
+  allowEmployeeExports?: boolean;
+  auditLogEnabled?: boolean;
+  allowedAdminEmails?: string[];
+  // Granular per-role policies
+  admin?: AdminSecurityPolicy;
+  employees?: EmployeeSecurityPolicy;
+  clients?: ClientSecurityPolicy;
+}
+
+export interface SecurityAuditLog {
+  id?: string;
+  timestamp: string;
+  role: 'admin' | 'employee' | 'client';
+  actorId?: string;
+  actorName?: string;
+  actorEmail?: string;
+  action:
+    | 'login_success'
+    | 'login_failed'
+    | 'login_blocked'
+    | '2fa_enabled'
+    | '2fa_disabled'
+    | '2fa_verified'
+    | '2fa_failed'
+    | 'pin_updated'
+    | 'policy_updated'
+    | 'force_logout'
+    | 'password_changed'
+    | 'account_suspended';
+  detail: string;
+  severity: 'info' | 'warning' | 'critical';
+  userAgent?: string;
 }
 
 export interface Seller {
@@ -409,6 +676,16 @@ export interface Flyer {
   type: 'image' | 'video';
   tourId: string | null;
   isGeneralPromotion: boolean;
+  description?: string;
+  promoLabel?: string;
+  isActive?: boolean;
+  isPinned?: boolean;
+  order?: number;
+  validUntil?: string | null;
+  ctaLabel?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  createdBy?: string;
 }
 
 

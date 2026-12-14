@@ -37,6 +37,7 @@ import { useTranslation } from "react-i18next";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ThemeToggle } from "@/app/theme-toggle";
+import { StaffNotificationBell } from "@/components/notifications/staff-notification-bell";
 
 
 export default function EmployeeDashboardLayout({
@@ -54,6 +55,7 @@ export default function EmployeeDashboardLayout({
     { href: "/employee/dashboard/trips", label: t('admin_nav.trips'), icon: Plane },
     { href: "/employee/dashboard/reservations", label: t('admin_nav.reservations'), icon: Ticket },
     { href: "/employee/dashboard/passengers", label: t('admin_nav.passengers'), icon: Users },
+    { href: "/employee/dashboard/flyers", label: t('admin_nav.flyers', { defaultValue: 'Flyers' }), icon: ImageIcon },
     { href: "/employee/dashboard/community", label: "Comunidad", icon: MessageCircle },
     { href: "/employee/dashboard/tickets", label: t('admin_nav.tickets'), icon: TicketCheck },
     { href: "/employee/dashboard/receipts", label: t('admin_nav.receipts'), icon: Receipt },
@@ -123,6 +125,7 @@ export default function EmployeeDashboardLayout({
                       <h1 className="text-xl font-semibold">{t('employee_panel')}</h1>
                   </div>
                   <div className="flex items-center gap-2">
+                      <StaffNotificationBell role="employee" />
                       <LanguageToggle />
                       <ThemeToggle />
                   </div>
