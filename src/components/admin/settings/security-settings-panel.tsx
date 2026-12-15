@@ -51,6 +51,7 @@ import {
 } from "@/lib/security-utils";
 import { fetchRecentSecurityLogs, recordSecurityEvent } from "@/lib/security-audit";
 import { TwoFactorManager } from "@/components/security/two-factor-manager";
+import { hasActiveTwoFactor } from "@/lib/two-factor-shared";
 
 interface SecuritySettingsPanelProps {
   adminUser: Employee | null;
@@ -79,7 +80,7 @@ export function SecuritySettingsPanel({
     [generalSettings.securityPolicies]
   );
 
-  const adminHas2fa = Boolean(adminUser?.twoFactor?.enabled && adminUser?.twoFactor?.secret);
+  const adminHas2fa = hasActiveTwoFactor(adminUser?.twoFactor);
   const posture = useMemo(
     () => computeSecurityPosture(policies, adminHas2fa),
     [policies, adminHas2fa]

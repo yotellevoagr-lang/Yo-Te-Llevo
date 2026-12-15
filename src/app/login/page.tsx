@@ -28,9 +28,19 @@ import {
   Smartphone,
   AlertTriangle,
   Lock,
+  Fingerprint,
+  Mail,
+  MessageSquare,
+  Key,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
-import type { Passenger, Employee } from "@/lib/types";
+import type { Passenger, Employee, TwoFactorMethod } from "@/lib/types";
+import {
+  getActiveTwoFactorMethods,
+  getDefaultTwoFactorMethod,
+  hasActiveTwoFactor,
+} from "@/lib/two-factor-shared";
+import { authenticateBrowserPasskey } from "@/lib/webauthn-browser";
 import {
   handleLogin,
   registerPassenger,
@@ -267,7 +277,7 @@ function UnifiedLoginForm({
           ? "employees"
           : "passengers";
 
-      if (userTwoFactor?.enabled && userTwoFactor?.secret) {
+      if (hasActiveTwoFactor(userTwoFactor)) {
         onRequireTwoFactor({
           user,
           firebaseUser,
@@ -949,27 +959,212 @@ function AuthPageContent() {
 
   // 2FA challenge state
   const [pending2FA, setPending2FA] = useState<PendingTwoFactorChallenge | null>(null);
+  const [active2FAMethod, setActive2FAMethod] = useState<TwoFactorMethod>("totp");
   const [totpInput, setTotpInput] = useState("");
   const [isVerifying2FA, setIsVerifying2FA] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpSentTarget, setOtpSentTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pending2FA) return;
+    const tf = pending2FA.user.twoFactor;
+    const preferred = getDefaultTwoFactorMethod(tf);
+    setActive2FAMethod(preferred || "backup");
+    setTotpInput("");
+    setOtpSentTarget(null);
+  }, [pending2FA]);
 
   const handleExistingUser = (email: string) => {
     setPrefillIdentifier(email);
+  };
+
+  const completeTwoFactorLogin = async (
+    methodLabel: string,
+    updatedTwoFactor?: Employee["twoFactor"]
+  ) => {
+    if (!pending2FA) return;
+    const tf = updatedTwoFactor || pending2FA.user.twoFactor;
+
+    saveDocument(
+      pending2FA.collectionName,
+      {
+        twoFactor: tf ? { ...tf, lastVerifiedAt: new Date().toISOString() } : undefined,
+        lastLoginAt: new Date().toISOString(),
+      },
+      pending2FA.user.id
+    ).catch(() => {});
+
+    await recordSecurityEvent({
+      role: pending2FA.primaryRole,
+      actorId: pending2FA.user.id,
+      actorName: (pending2FA.user as any).name || (pending2FA.user as any).fullName,
+      actorEmail: (pending2FA.user as any).email,
+      action: "2fa_verified",
+      detail: `Verificación 2FA completada (${methodLabel}).`,
+      severity: "info",
+    });
+
+    authLogin(pending2FA.user, pending2FA.firebaseUser, pending2FA.availableRoles);
+    toast({
+      title: "Identidad verificada",
+      description: `¡Bienvenido/a! Acceso protegido con ${methodLabel}.`,
+    });
+
+    const role = pending2FA.primaryRole;
+    setPending2FA(null);
+    setTotpInput("");
+    setOtpSentTarget(null);
+    if (role === "admin") router.push("/admin/dashboard");
+    else if (role === "employee") router.push("/employee/dashboard");
+    else router.push("/");
+  };
+
+  const recordFailed2FA = async (detail: string) => {
+    if (!pending2FA) return;
+    await recordSecurityEvent({
+      role: pending2FA.primaryRole,
+      actorId: pending2FA.user.id,
+      actorName: (pending2FA.user as any).name || (pending2FA.user as any).fullName,
+      actorEmail: (pending2FA.user as any).email,
+      action: "2fa_failed",
+      detail,
+      severity: "warning",
+    });
+  };
+
+  const handleVerifyPasskey = async () => {
+    if (!pending2FA) return;
+    setIsVerifying2FA(true);
+    try {
+      const idToken = await pending2FA.firebaseUser.getIdToken();
+      const optRes = await fetch("/api/security/webauthn", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          action: "auth_options",
+          collectionName: pending2FA.collectionName,
+        }),
+      });
+      const optData = await optRes.json();
+      if (!optRes.ok || !optData.ok) {
+        throw new Error(optData.error || "No se pudo iniciar la verificación con Passkey.");
+      }
+
+      const assertion = await authenticateBrowserPasskey(optData.options);
+
+      const verRes = await fetch("/api/security/webauthn", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          action: "auth_verify",
+          collectionName: pending2FA.collectionName,
+          ...assertion,
+        }),
+      });
+      const verData = await verRes.json();
+      if (!verRes.ok || !verData.valid) {
+        await recordFailed2FA("Verificación con Passkey rechazada.");
+        throw new Error(verData.error || "La verificación con llave de seguridad falló.");
+      }
+
+      await completeTwoFactorLogin(`Passkey (${verData.label || "biometría"})`);
+    } catch (err: any) {
+      const msg =
+        err?.name === "NotAllowedError"
+          ? "Verificación biométrica cancelada. Podés reintentar o elegir otro método."
+          : err?.message || "No se pudo verificar con tu Passkey.";
+      toast({ title: "No se verificó la Passkey", description: msg, variant: "destructive" });
+    } finally {
+      setIsVerifying2FA(false);
+    }
+  };
+
+  const handleSendLoginOtp = async (channel: "email" | "whatsapp") => {
+    if (!pending2FA) return;
+    const tf = pending2FA.user.twoFactor;
+    setOtpSending(true);
+    try {
+      const idToken = await pending2FA.firebaseUser.getIdToken();
+      const res = await fetch("/api/security/otp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(
+          channel === "email"
+            ? { action: "send_email", purpose: "login" }
+            : { action: "send_whatsapp", phone: tf?.whatsappPhone || "" }
+        ),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "No pudimos enviar el código.");
+      }
+      setOtpSentTarget(data.targetMasked || (channel === "email" ? "tu correo" : "tu WhatsApp"));
+      toast({
+        title: channel === "email" ? "Código enviado al correo" : "Código enviado por WhatsApp",
+        description: `Enviamos un código de 6 dígitos a ${data.targetMasked}.`,
+      });
+    } catch (err: any) {
+      toast({ title: "Error al enviar código", description: err.message, variant: "destructive" });
+    } finally {
+      setOtpSending(false);
+    }
   };
 
   const handleVerifyTwoFactor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pending2FA) return;
     const tf = pending2FA.user.twoFactor;
-    if (!tf?.secret) return;
+    if (!tf) return;
 
     setIsVerifying2FA(true);
     try {
+      if (active2FAMethod === "email" || active2FAMethod === "whatsapp") {
+        const idToken = await pending2FA.firebaseUser.getIdToken();
+        const res = await fetch("/api/security/otp", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            action: "verify",
+            channel: active2FAMethod,
+            code: totpInput.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.valid) {
+          await recordFailed2FA(`Código 2FA (${active2FAMethod}) inválido durante inicio de sesión.`);
+          toast({
+            title: "Código inválido",
+            description: data.error || "Verificá el código recibido e intentá nuevamente.",
+            variant: "destructive",
+          });
+          setIsVerifying2FA(false);
+          return;
+        }
+        await completeTwoFactorLogin(
+          active2FAMethod === "email" ? "código por correo" : "código por WhatsApp"
+        );
+        return;
+      }
+
+      // TOTP or Backup Recovery Code
       const res = await fetch("/api/security/totp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "verify",
-          secret: tf.secret,
+          secret: active2FAMethod === "totp" ? tf.secret || "" : "",
           code: totpInput.trim(),
           backupCodeHashes: tf.backupCodeHashes || [],
         }),
@@ -977,77 +1172,30 @@ function AuthPageContent() {
       const data = await res.json();
 
       if (!data.valid) {
-        await recordSecurityEvent({
-          role: pending2FA.primaryRole,
-          actorId: pending2FA.user.id,
-          actorName: (pending2FA.user as any).name || (pending2FA.user as any).fullName,
-          actorEmail: (pending2FA.user as any).email,
-          action: "2fa_failed",
-          detail: "Código 2FA inválido durante inicio de sesión.",
-          severity: "warning",
-        });
+        await recordFailed2FA("Código 2FA inválido durante inicio de sesión.");
         toast({
           title: "Código inválido",
-          description: "Revisá tu app autenticadora o probá con uno de tus códigos de recuperación.",
+          description:
+            active2FAMethod === "backup"
+              ? "Ese código de recuperación no es válido o ya fue utilizado."
+              : "Revisá tu app autenticadora o probá con otro método.",
           variant: "destructive",
         });
         setIsVerifying2FA(false);
         return;
       }
 
-      // Consume one-time backup code if used
       if (data.method === "backup" && typeof data.usedBackupIndex === "number") {
         const nextHashes = (tf.backupCodeHashes || []).filter(
           (_, idx) => idx !== data.usedBackupIndex
         );
-        await saveDocument(
-          pending2FA.collectionName,
-          {
-            twoFactor: {
-              ...tf,
-              backupCodeHashes: nextHashes,
-              lastVerifiedAt: new Date().toISOString(),
-            },
-            lastLoginAt: new Date().toISOString(),
-          },
-          pending2FA.user.id
-        );
+        await completeTwoFactorLogin("código de recuperación", {
+          ...tf,
+          backupCodeHashes: nextHashes,
+        });
       } else {
-        saveDocument(
-          pending2FA.collectionName,
-          {
-            twoFactor: { ...tf, lastVerifiedAt: new Date().toISOString() },
-            lastLoginAt: new Date().toISOString(),
-          },
-          pending2FA.user.id
-        ).catch(() => {});
+        await completeTwoFactorLogin("app autenticadora");
       }
-
-      await recordSecurityEvent({
-        role: pending2FA.primaryRole,
-        actorId: pending2FA.user.id,
-        actorName: (pending2FA.user as any).name || (pending2FA.user as any).fullName,
-        actorEmail: (pending2FA.user as any).email,
-        action: "2fa_verified",
-        detail:
-          data.method === "backup"
-            ? "Verificación 2FA completada con código de recuperación."
-            : "Verificación 2FA (app autenticadora) completada.",
-        severity: "info",
-      });
-
-      authLogin(pending2FA.user, pending2FA.firebaseUser, pending2FA.availableRoles);
-      toast({
-        title: "Identidad verificada",
-        description: "¡Bienvenido/a! Acceso protegido con 2FA.",
-      });
-
-      const role = pending2FA.primaryRole;
-      setPending2FA(null);
-      setTotpInput("");
-      if (role === "admin") router.push("/admin/dashboard");
-      else if (role === "employee") router.push("/employee/dashboard");
-      else router.push("/");
     } catch {
       toast({
         title: "Error de verificación",
@@ -1062,6 +1210,7 @@ function AuthPageContent() {
   const handleCancelTwoFactor = async () => {
     setPending2FA(null);
     setTotpInput("");
+    setOtpSentTarget(null);
     await signOut(auth).catch(() => {});
   };
 
@@ -1102,7 +1251,7 @@ function AuthPageContent() {
         }
 
         const tf = (firestoreProfile as Employee | Passenger).twoFactor;
-        if (tf?.enabled && tf?.secret) {
+        if (hasActiveTwoFactor(tf)) {
           const collectionName =
             primaryRole === "admin"
               ? "admin"
@@ -1155,57 +1304,192 @@ function AuthPageContent() {
     setPendingGoogleUser(null);
   };
 
-  // 2FA Verification Step Screen
+  // 2FA Verification Step Screen (Multi-method: Passkey, TOTP, Email, WhatsApp, Recovery)
   if (pending2FA) {
+    const tf = pending2FA.user.twoFactor;
+    const primaryMethods = getActiveTwoFactorMethods(tf);
+    const hasBackupCodes = Boolean(tf?.backupCodeHashes && tf.backupCodeHashes.length > 0);
+    const availableOptions: TwoFactorMethod[] = [
+      ...primaryMethods,
+      ...(hasBackupCodes ? (["backup"] as const) : []),
+    ];
+
+    const methodMeta: Record<
+      TwoFactorMethod,
+      { short: string; title: string; desc: string; icon: React.ElementType }
+    > = {
+      passkey: {
+        short: "Passkey",
+        title: "Verificá con tu dispositivo",
+        desc: "Confirmá tu identidad con huella digital, Face ID, Windows Hello o llave USB.",
+        icon: Fingerprint,
+      },
+      totp: {
+        short: "App",
+        title: "Código de tu App Autenticadora",
+        desc: "Ingresá el código de 6 dígitos de Google Authenticator, Authy o Microsoft Authenticator.",
+        icon: Smartphone,
+      },
+      email: {
+        short: "Correo",
+        title: "Código por Correo Electrónico",
+        desc: "Te enviamos un código de 6 dígitos de un solo uso a tu correo registrado.",
+        icon: Mail,
+      },
+      whatsapp: {
+        short: "WhatsApp",
+        title: "Código por WhatsApp Oficial",
+        desc: "Te enviamos un código temporal de 6 dígitos a tu número de WhatsApp verificado.",
+        icon: MessageSquare,
+      },
+      backup: {
+        short: "Respaldo",
+        title: "Código de Recuperación",
+        desc: "Ingresá uno de tus códigos de emergencia de un solo uso (formato ABCD-1234).",
+        icon: Key,
+      },
+    };
+
+    const currentMeta = methodMeta[active2FAMethod] || methodMeta.totp;
+    const ActiveIcon = currentMeta.icon;
+
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-muted/40 p-4">
-        <div className="w-full max-w-sm">
+        <div className="w-full max-w-md">
           <Card className="shadow-2xl">
-            <CardHeader className="text-center space-y-2">
+            <CardHeader className="text-center space-y-2 pb-4">
               <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-                <Smartphone className="w-6 h-6" />
+                <ActiveIcon className="w-6 h-6" />
               </div>
-              <CardTitle className="text-xl">Verificación en Dos Pasos</CardTitle>
-              <CardDescription>
-                Ingresá el código de 6 dígitos de tu app autenticadora o uno de tus códigos de recuperación.
-              </CardDescription>
+              <CardTitle className="text-xl">{currentMeta.title}</CardTitle>
+              <CardDescription>{currentMeta.desc}</CardDescription>
             </CardHeader>
-            <CardContent>
-              <form onSubmit={handleVerifyTwoFactor} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="login-2fa-code">Código de verificación</Label>
-                  <Input
-                    id="login-2fa-code"
-                    autoFocus
-                    placeholder="123456 o ABCD-1234"
-                    value={totpInput}
-                    onChange={(e) => setTotpInput(e.target.value)}
-                    className="h-12 text-center text-lg font-mono tracking-[0.25em]"
-                    required
-                  />
+
+            <CardContent className="space-y-4">
+              {availableOptions.length > 1 && (
+                <div className="flex flex-wrap justify-center gap-1.5 pb-1">
+                  {availableOptions.map((m) => {
+                    const meta = methodMeta[m];
+                    const Icon = meta.icon;
+                    const active = active2FAMethod === m;
+                    return (
+                      <Button
+                        key={m}
+                        type="button"
+                        size="sm"
+                        variant={active ? "default" : "outline"}
+                        className="h-8 text-xs px-2.5"
+                        disabled={isVerifying2FA || otpSending}
+                        onClick={() => {
+                          setActive2FAMethod(m);
+                          setTotpInput("");
+                          setOtpSentTarget(null);
+                        }}
+                      >
+                        <Icon className="w-3.5 h-3.5 mr-1" />
+                        {meta.short}
+                      </Button>
+                    );
+                  })}
                 </div>
-                <Button
-                  type="submit"
-                  className="w-full h-11"
-                  disabled={isVerifying2FA || totpInput.trim().length < 6}
-                >
-                  {isVerifying2FA ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <ShieldCheck className="mr-2 h-4 w-4" />
+              )}
+
+              {active2FAMethod === "passkey" ? (
+                <div className="space-y-3 pt-1">
+                  <Button
+                    type="button"
+                    className="w-full h-12 text-base"
+                    onClick={handleVerifyPasskey}
+                    disabled={isVerifying2FA}
+                  >
+                    {isVerifying2FA ? (
+                      <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                    ) : (
+                      <Fingerprint className="mr-2 h-5 w-5" />
+                    )}
+                    Verificar con Huella / Face ID / Llave
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full"
+                    onClick={handleCancelTwoFactor}
+                    disabled={isVerifying2FA}
+                  >
+                    Cancelar y volver
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={handleVerifyTwoFactor} className="space-y-4">
+                  {(active2FAMethod === "email" || active2FAMethod === "whatsapp") && (
+                    <div className="space-y-2">
+                      <Button
+                        type="button"
+                        variant={otpSentTarget ? "outline" : "secondary"}
+                        className="w-full"
+                        onClick={() => handleSendLoginOtp(active2FAMethod)}
+                        disabled={otpSending || isVerifying2FA}
+                      >
+                        {otpSending ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : active2FAMethod === "email" ? (
+                          <Mail className="mr-2 h-4 w-4" />
+                        ) : (
+                          <MessageSquare className="mr-2 h-4 w-4" />
+                        )}
+                        {otpSentTarget
+                          ? "Reenviar código"
+                          : active2FAMethod === "email"
+                          ? "Enviar código a mi correo"
+                          : "Enviar código por WhatsApp"}
+                      </Button>
+                      {otpSentTarget && (
+                        <p className="text-xs text-center text-emerald-700 dark:text-emerald-400">
+                          Código enviado a <strong className="font-mono">{otpSentTarget}</strong>.
+                        </p>
+                      )}
+                    </div>
                   )}
-                  Verificar e Ingresar
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="w-full"
-                  onClick={handleCancelTwoFactor}
-                  disabled={isVerifying2FA}
-                >
-                  Cancelar y volver
-                </Button>
-              </form>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="login-2fa-code">
+                      {active2FAMethod === "backup"
+                        ? "Código de recuperación"
+                        : "Código de 6 dígitos"}
+                    </Label>
+                    <Input
+                      id="login-2fa-code"
+                      autoFocus
+                      placeholder={active2FAMethod === "backup" ? "ABCD-1234" : "000000"}
+                      value={totpInput}
+                      onChange={(e) => setTotpInput(e.target.value)}
+                      className="h-12 text-center text-lg font-mono tracking-[0.25em]"
+                      required
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    className="w-full h-11"
+                    disabled={isVerifying2FA || totpInput.trim().length < 6}
+                  >
+                    {isVerifying2FA ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="mr-2 h-4 w-4" />
+                    )}
+                    Verificar e Ingresar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full"
+                    onClick={handleCancelTwoFactor}
+                    disabled={isVerifying2FA}
+                  >
+                    Cancelar y volver
+                  </Button>
+                </form>
+              )}
             </CardContent>
           </Card>
         </div>

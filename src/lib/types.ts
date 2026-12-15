@@ -540,9 +540,27 @@ export interface Employee {
   passwordUpdatedAt?: string;
 }
 
+export type TwoFactorMethod = 'passkey' | 'totp' | 'email' | 'whatsapp' | 'backup';
+
+export interface TwoFactorPasskey {
+  id: string; // base64url credential ID
+  publicKeySpki: string; // base64url DER SPKI public key
+  algorithm: number; // COSE alg (-7 ES256, -257 RS256)
+  label: string;
+  createdAt: string;
+  lastUsedAt?: string;
+  transports?: string[];
+}
+
 export interface AccountTwoFactorConfig {
   enabled: boolean;
+  totpEnabled?: boolean;
   secret?: string;
+  passkeys?: TwoFactorPasskey[];
+  emailOtpEnabled?: boolean;
+  whatsappOtpEnabled?: boolean;
+  whatsappPhone?: string;
+  preferredMethod?: Exclude<TwoFactorMethod, 'backup'>;
   backupCodeHashes?: string[];
   enabledAt?: string;
   lastVerifiedAt?: string;
