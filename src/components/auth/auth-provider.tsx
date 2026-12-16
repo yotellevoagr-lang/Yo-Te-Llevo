@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, signOut, User as FirebaseAuthUser } from 'firebase/auth';
 import { auth, messaging } from '@/lib/firebase';
 import { getToken } from "firebase/messaging";
-import { getDocumentById, getCachedDocSync, seedInitialAdmin, saveDocument } from '@/lib/firestore-services';
+import { getDocumentById, getCachedDocSync, seedInitialAdmin, saveDocument, clearCachedUserProfiles } from '@/lib/firestore-services';
 import {
   normalizeSecurityPolicies,
   shouldForceLogout,
@@ -126,6 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setFirebaseUser(null);
     setUserRole(null);
     setAvailableRoles([]);
+    clearCachedUserProfiles();
     localStorage.removeItem('ytl_auth_role');
     localStorage.removeItem('ytl_available_roles');
     localStorage.removeItem('ytl_general_settings');
@@ -133,7 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('ytl_session_started_at');
   }, []);
 
-  // Sync updated security policies when settings change in localStorage
+  // Sync updated security policies and 2FA changes immediately across the app
   useEffect(() => {
     const onStorage = () => {
       try {
@@ -144,8 +145,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       } catch {}
     };
+    const onTwoFactorUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ userId?: string; twoFactor?: Employee['twoFactor'] }>).detail;
+      if (!detail?.userId) return;
+      setUser((prev) =>
+        prev && prev.id === detail.userId ? { ...prev, twoFactor: detail.twoFactor } : prev
+      );
+    };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('ytl-user-twofactor-updated', onTwoFactorUpdated);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('ytl-user-twofactor-updated', onTwoFactorUpdated);
+    };
   }, []);
 
   // Enforce forced logout timestamp per role
@@ -243,11 +255,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
 
           let userData = null;
-          if (role === 'admin') userData = await getDocumentById<Employee>('admin', userId);
+          if (role === 'admin') userData = await getDocumentById<Employee>('admin', userId, { forceRefresh: true });
           else if (role === 'employee')
-            userData = await getDocumentById<Employee>('employees', userId);
+            userData = await getDocumentById<Employee>('employees', userId, { forceRefresh: true });
           else if (role === 'client')
-            userData = await getDocumentById<Passenger>('passengers', userId);
+            userData = await getDocumentById<Passenger>('passengers', userId, { forceRefresh: true });
 
           if (userData && !(userData as any).suspended) {
             const rolesStr = localStorage.getItem('ytl_available_roles');

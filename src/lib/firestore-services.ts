@@ -1,7 +1,8 @@
 import { db, auth, hasValidFirebaseConfig } from './firebase';
-import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where, writeBatch, addDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, writeBatch, addDoc } from 'firebase/firestore';
 import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, User as FirebaseAuthUser } from 'firebase/auth';
-import type { Tour, Passenger, Reservation, Seller, Employee, CommissionSettings, GeneralSettings, ChatbotNode } from "./types";
+import type { Tour, Passenger, Reservation, Seller, Employee, CommissionSettings, GeneralSettings, ChatbotNode, AccountTwoFactorConfig } from "./types";
+import { normalizeTwoFactorConfigForSave } from "./two-factor-shared";
 
 // --- Offline Cache & Sync Queue Engine ---
 
@@ -826,6 +827,125 @@ export async function saveDocument<T extends object>(collectionName: string, dat
     return finalId;
 }
 
+/**
+ * Purges cached user profile documents (admin / employees / passengers) from memory and localStorage
+ * so logout or 2FA updates can never serve stale authentication state on the next sign-in.
+ */
+export function clearCachedUserProfiles(userId?: string): void {
+    const userCollections: Array<'admin' | 'employees' | 'passengers'> = ['admin', 'employees', 'passengers'];
+    for (const col of userCollections) {
+        memoryColCache.delete(col);
+        inFlightColFetches.delete(col);
+        if (userId) {
+            memoryDocCache.delete(`${col}_${userId}`);
+            inFlightDocFetches.delete(`${col}_${userId}`);
+        } else {
+            for (const key of Array.from(memoryDocCache.keys())) {
+                if (key.startsWith(`${col}_`)) memoryDocCache.delete(key);
+            }
+            for (const key of Array.from(inFlightDocFetches.keys())) {
+                if (key.startsWith(`${col}_`)) inFlightDocFetches.delete(key);
+            }
+        }
+    }
+
+    if (!isBrowser()) return;
+    try {
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (!key) continue;
+            for (const col of userCollections) {
+                const exactPrefix = userId
+                    ? `${DOC_CACHE_PREFIX}${col}_${userId}`
+                    : `${DOC_CACHE_PREFIX}${col}_`;
+                if (userId ? key === exactPrefix : key.startsWith(exactPrefix)) {
+                    toRemove.push(key);
+                }
+            }
+        }
+        for (const k of toRemove) {
+            localStorage.removeItem(k);
+        }
+    } catch {
+        // Ignore storage access errors
+    }
+}
+
+/**
+ * Persists a user's 2FA configuration directly to Firestore by atomically replacing the
+ * entire `twoFactor` map (no deep-merge ghost keys and no silent timeout/error swallowing).
+ * Also synchronizes sibling role documents (admin / employees / passengers) for the same UID
+ * so multi-role accounts or Google Sign-In never resurrect an older 2FA configuration.
+ */
+export async function saveAccountTwoFactorConfig(params: {
+    collectionName: 'admin' | 'employees' | 'passengers';
+    userId: string;
+    twoFactor: Partial<AccountTwoFactorConfig>;
+    syncSiblingCollections?: boolean;
+}): Promise<AccountTwoFactorConfig> {
+    if (!hasValidFirebaseConfig || !db) {
+        throw new Error('Firebase no está configurado para guardar los cambios de seguridad.');
+    }
+    if (isOffline()) {
+        throw new Error('Necesitás conexión a internet para activar o desactivar 2FA.');
+    }
+
+    const normalized = normalizeTwoFactorConfigForSave(params.twoFactor);
+    const cleanedTwoFactor = removeUndefined(normalized);
+
+    const writeExactTwoFactor = async (col: 'admin' | 'employees' | 'passengers', id: string) => {
+        const ref = doc(db, col, id);
+        try {
+            await updateDoc(ref, { twoFactor: cleanedTwoFactor });
+        } catch (err: any) {
+            if (err?.code === 'not-found') {
+                await setDoc(ref, { twoFactor: cleanedTwoFactor }, { mergeFields: ['twoFactor'] });
+            } else {
+                throw err;
+            }
+        }
+        removeOfflineQueueItem(col, id);
+        invalidateMemoryCache(col, id);
+        upsertCachedDoc(col, id, { twoFactor: cleanedTwoFactor });
+    };
+
+    // Primary write MUST succeed — propagate real errors to the caller instead of silently succeeding
+    await writeExactTwoFactor(params.collectionName, params.userId);
+
+    // Keep sibling role documents for the same UID in sync (e.g., admin/employee also having a passenger profile)
+    if (params.syncSiblingCollections !== false) {
+        const allCols: Array<'admin' | 'employees' | 'passengers'> = ['admin', 'employees', 'passengers'];
+        const siblings = allCols.filter((c) => c !== params.collectionName);
+        await Promise.all(
+            siblings.map(async (siblingCol) => {
+                try {
+                    const siblingRef = doc(db, siblingCol, params.userId);
+                    const snap = await getDoc(siblingRef);
+                    if (snap.exists()) {
+                        await updateDoc(siblingRef, { twoFactor: cleanedTwoFactor });
+                        removeOfflineQueueItem(siblingCol, params.userId);
+                        invalidateMemoryCache(siblingCol, params.userId);
+                        upsertCachedDoc(siblingCol, params.userId, { twoFactor: cleanedTwoFactor });
+                    }
+                } catch {
+                    // Best-effort sync for sibling collections (ignore if user lacks permission or doc doesn't exist)
+                }
+            })
+        );
+    }
+
+    if (isBrowser()) {
+        window.dispatchEvent(
+            new CustomEvent('ytl-user-twofactor-updated', {
+                detail: { userId: params.userId, twoFactor: normalized },
+            })
+        );
+    }
+
+    return normalized;
+}
+
 export async function deleteDocument(collectionName: string, id: string): Promise<void> {
     if (!id) return;
 
@@ -1040,9 +1160,9 @@ export async function handleLogin(identifier: string, password_provided: string)
     const { user: mainUser, firebaseUser } = authenticatedProfile;
 
     const [adminUser, employeeUser, passengerUser] = await Promise.all([
-        getDocumentById<Employee>('admin', firebaseUser.uid),
-        getDocumentById<Employee>('employees', firebaseUser.uid),
-        getDocumentById<Passenger>('passengers', firebaseUser.uid)
+        getDocumentById<Employee>('admin', firebaseUser.uid, { forceRefresh: true }),
+        getDocumentById<Employee>('employees', firebaseUser.uid, { forceRefresh: true }),
+        getDocumentById<Passenger>('passengers', firebaseUser.uid, { forceRefresh: true })
     ]);
     
     const finalUserRecords: { user: Passenger | Employee, role: UserRole }[] = [];
@@ -1199,7 +1319,7 @@ export async function registerPassenger(formData: { username: string; firstName:
 export async function signInWithGoogle(): Promise<{
     isNewUser: boolean;
     firebaseUser: FirebaseAuthUser;
-    firestoreProfile: Passenger | null;
+    firestoreProfile: Passenger | Employee | null;
     availableRoles: string[];
 }> {
     if (isOffline()) {
@@ -1210,9 +1330,9 @@ export async function signInWithGoogle(): Promise<{
     const firebaseUser = result.user;
 
     const [adminProfile, employeeProfile, passengerProfile] = await Promise.all([
-        getDocumentById<Employee>('admin', firebaseUser.uid),
-        getDocumentById<Employee>('employees', firebaseUser.uid),
-        getDocumentById<Passenger>('passengers', firebaseUser.uid),
+        getDocumentById<Employee>('admin', firebaseUser.uid, { forceRefresh: true }),
+        getDocumentById<Employee>('employees', firebaseUser.uid, { forceRefresh: true }),
+        getDocumentById<Passenger>('passengers', firebaseUser.uid, { forceRefresh: true }),
     ]);
 
     const availableRoles: string[] = [];
@@ -1220,10 +1340,12 @@ export async function signInWithGoogle(): Promise<{
     if (employeeProfile) availableRoles.push('employee');
     if (passengerProfile) availableRoles.push('client');
 
+    const primaryProfile = adminProfile || employeeProfile || passengerProfile || null;
+
     return {
         isNewUser: availableRoles.length === 0,
         firebaseUser,
-        firestoreProfile: passengerProfile,
+        firestoreProfile: primaryProfile,
         availableRoles,
     };
 }

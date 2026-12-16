@@ -27,8 +27,9 @@ import { cn, getDisplayUrl } from "@/lib/utils"
 import { useTranslation } from "react-i18next"
 import { getAllFromCollection_client, getDocumentById, getCachedCollectionSync, getCachedDocSync } from "@/lib/firestore-services"
 import { FeaturedTripPopup } from "@/components/featured-trip-popup"
+import { resolveHeroCarouselSlides, type HeroCarouselSlide } from "@/lib/carousel-utils"
 
-const Slideshow = ({ items }: { items: { id: string; image: string; destination: string }[] }) => {
+const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
     const [currentIndex, setCurrentIndex] = useState(0);
     const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -70,7 +71,7 @@ const Slideshow = ({ items }: { items: { id: string; image: string; destination:
                         <Image
                             key={item.id}
                             src={imageUrl}
-                            alt={item.destination}
+                            alt={item.title}
                             fill
                             sizes="100vw"
                             className={cn(
@@ -87,18 +88,30 @@ const Slideshow = ({ items }: { items: { id: string; image: string; destination:
             {currentItem && (
                 <div className="absolute bottom-5 sm:bottom-7 inset-x-0 z-20 pointer-events-none">
                     <div className="container px-4 md:px-6 flex flex-col sm:flex-row items-center justify-between gap-3">
-                        <Link
-                            href={`/booking/${currentItem.id}`}
-                            prefetch={false}
-                            className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/15 text-white text-xs sm:text-sm font-medium transition-all shadow-lg group"
-                        >
-                            <MapPinIcon className="w-4 h-4 text-primary shrink-0" />
-                            <span className="truncate max-w-[220px] sm:max-w-[340px]">{currentItem.destination}</span>
-                            <span className="text-primary-foreground/90 font-semibold inline-flex items-center gap-1 ml-1 group-hover:translate-x-0.5 transition-transform">
-                                · Ver salida
-                                <ArrowRight className="w-3.5 h-3.5" />
-                            </span>
-                        </Link>
+                        {currentItem.href ? (
+                            <Link
+                                href={currentItem.href}
+                                prefetch={false}
+                                className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/15 text-white text-xs sm:text-sm font-medium transition-all shadow-lg group"
+                            >
+                                <MapPinIcon className="w-4 h-4 text-primary shrink-0" />
+                                <span className="truncate max-w-[220px] sm:max-w-[340px]">{currentItem.title}</span>
+                                <span className="text-primary-foreground/90 font-semibold inline-flex items-center gap-1 ml-1 group-hover:translate-x-0.5 transition-transform">
+                                    · {currentItem.ctaLabel || 'Ver salida'}
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                </span>
+                            </Link>
+                        ) : (
+                            <div className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-black/55 backdrop-blur-md border border-white/15 text-white text-xs sm:text-sm font-medium shadow-lg">
+                                <MapPinIcon className="w-4 h-4 text-primary shrink-0" />
+                                <span className="truncate max-w-[220px] sm:max-w-[340px]">{currentItem.title}</span>
+                                {currentItem.subtitle && (
+                                    <span className="text-white/75 truncate max-w-[220px] hidden sm:inline">
+                                        · {currentItem.subtitle}
+                                    </span>
+                                )}
+                            </div>
+                        )}
 
                         {items.length > 1 && (
                             <div className="pointer-events-auto flex items-center gap-2 bg-black/50 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/15">
@@ -107,7 +120,7 @@ const Slideshow = ({ items }: { items: { id: string; image: string; destination:
                                         key={item.id}
                                         type="button"
                                         onClick={() => setCurrentIndex(idx)}
-                                        aria-label={`Ver ${item.destination}`}
+                                        aria-label={`Ver ${item.title}`}
                                         className={cn(
                                             "h-2 rounded-full transition-all duration-300",
                                             idx === safeIndex ? "w-6 bg-primary" : "w-2 bg-white/50 hover:bg-white/85"
@@ -222,18 +235,8 @@ export default function Home() {
   }
 
   const carouselItems = useMemo(() => {
-    return activeTours
-      .map(tour => {
-        const image = tour.backgroundImage;
-        if (!image) return null;
-        return {
-          id: tour.id,
-          image: image,
-          destination: tour.destination,
-        };
-      })
-      .filter((item): item is { id: string; image: string; destination: string } => item !== null);
-  }, [activeTours]);
+    return resolveHeroCarouselSlides(activeTours, generalSettings?.fallbackCarouselImages);
+  }, [activeTours, generalSettings?.fallbackCarouselImages]);
 
   const quickMonthLinks = useMemo(() => {
     const monthsMap = new Map<string, string>();

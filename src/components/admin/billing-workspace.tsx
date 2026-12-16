@@ -48,6 +48,7 @@ import {
     ShieldCheck,
     ExternalLink,
     Ticket,
+    Palette,
 } from "lucide-react";
 import { getDocumentById, saveDocument, getAllFromCollection_client } from "@/lib/firestore-services";
 import type {
@@ -55,6 +56,7 @@ import type {
     ArcaInvoice,
     ArcaInvoiceItem,
     ArcaTributo,
+    GeneralSettings,
     Reservation,
     Tour,
     Passenger,
@@ -75,11 +77,17 @@ import {
     computeVoucherTotals,
     validateInvoiceBeforeEmit,
     computeBillingMetrics,
-    buildLibroIvaVentasCsv,
     buildArcaQrUrl,
     round2,
 } from "@/lib/arca-utils";
 import { downloadOfficialArcaPdf, generateArcaQrDataUrl } from "@/lib/arca-pdf";
+import {
+    downloadPrettyCsv,
+    downloadPrettyExcel,
+    type ExportSheetConfig,
+} from "@/lib/pretty-export";
+import { ExportMenuButton } from "@/components/admin/export-menu-button";
+import { InvoiceDesignStudio } from "@/components/admin/invoice-design-studio";
 
 const DEFAULT_SETTINGS: ArcaSettings = {
     razonSocial: "",
@@ -134,7 +142,7 @@ export interface BillingWorkspaceDemoData {
 }
 
 export interface BillingWorkspaceProps {
-    initialTab?: "new" | "history" | "consult" | "config";
+    initialTab?: "new" | "history" | "consult" | "design" | "config";
     initialDemoData?: BillingWorkspaceDemoData;
 }
 
@@ -156,13 +164,14 @@ interface ConnectionTestResult {
 
 export function BillingWorkspace({ initialTab = "new", initialDemoData }: BillingWorkspaceProps) {
     const { toast } = useToast();
-    const [tab, setTab] = useState<"new" | "history" | "consult" | "config">(initialTab);
+    const [tab, setTab] = useState<"new" | "history" | "consult" | "design" | "config">(initialTab);
     const [loading, setLoading] = useState(!initialDemoData);
     const [savingSettings, setSavingSettings] = useState(false);
 
     const [settings, setSettings] = useState<ArcaSettings>(
         initialDemoData ? { ...DEFAULT_SETTINGS, ...initialDemoData.settings } : DEFAULT_SETTINGS
     );
+    const [siteLogoUrl, setSiteLogoUrl] = useState<string | null>(null);
     const [invoices, setInvoices] = useState<ArcaInvoice[]>(initialDemoData?.invoices || []);
     const [reservations, setReservations] = useState<Reservation[]>(initialDemoData?.reservations || []);
     const [tours, setTours] = useState<Tour[]>(initialDemoData?.tours || []);
@@ -247,13 +256,15 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
         if (initialDemoData) return;
         setLoading(true);
         try {
-            const [s, invs, resvs, trs, paxs] = await Promise.all([
+            const [s, generalS, invs, resvs, trs, paxs] = await Promise.all([
                 getDocumentById<ArcaSettings>("settings", "arca").catch(() => null),
+                getDocumentById<GeneralSettings>("settings", "general").catch(() => null),
                 getAllFromCollection_client<ArcaInvoice & { id: string }>("invoices").catch(() => []),
                 getAllFromCollection_client<Reservation>("reservations").catch(() => []),
                 getAllFromCollection_client<Tour>("tours").catch(() => []),
                 getAllFromCollection_client<Passenger>("passengers").catch(() => []),
             ]);
+            setSiteLogoUrl(generalS?.logoUrl || null);
             if (s) {
                 const merged = { ...DEFAULT_SETTINGS, ...s };
                 setSettings(merged);
@@ -618,7 +629,7 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
             });
 
             if (settings.autoDownloadPdf !== false) {
-                await downloadOfficialArcaPdf(invoiceRecord, settings);
+                await downloadOfficialArcaPdf(invoiceRecord, settings, { siteLogoUrl });
             }
 
             setClientName("");
@@ -801,22 +812,149 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
         toast({ title: "Comprobante importado", description: "Se agregó correctamente a tu historial local." });
     };
 
+    const buildLibroIvaSheet = (): ExportSheetConfig => {
+        const filteredMetrics = computeBillingMetrics(filteredInvoices);
+        const emitterParts: string[] = [];
+        if (settings.razonSocial) emitterParts.push(`Emisor: ${settings.razonSocial}`);
+        if (settings.cuit) emitterParts.push(`CUIT: ${formatCuit(settings.cuit)}`);
+        if (historySearch.trim()) emitterParts.push(`Filtro: "${historySearch.trim()}"`);
+
+        const rows = filteredInvoices.map((inv) => {
+            const meta = VOUCHER_META[inv.invoiceType];
+            const sign = meta?.kind === "nc" ? -1 : 1;
+            return {
+                date: arcaDateToDisplay(inv.date),
+                voucherType: inv.invoiceTypeName || meta?.name || `Tipo ${inv.invoiceType}`,
+                arcaCode: inv.invoiceType,
+                puntoVenta: String(inv.puntoVenta).padStart(5, "0"),
+                number: String(inv.invoiceNumber).padStart(8, "0"),
+                docType: inv.clientDocTypeName || DOC_TYPES[inv.clientDocType] || String(inv.clientDocType),
+                docNumber: inv.clientDocNumber || "0",
+                clientName: inv.clientName || "Consumidor Final",
+                ivaCondition:
+                    inv.clientIvaConditionName ||
+                    (inv.clientIvaCondition ? IVA_CONDITIONS[inv.clientIvaCondition] : "—"),
+                currency: inv.currency || "PES",
+                rate: Number(inv.currencyRate) || 1,
+                netoGravado: round2((inv.netoGravado ?? inv.subtotal ?? 0) * sign),
+                noGravado: round2((inv.netoNoGravado ?? 0) * sign),
+                exento: round2((inv.netoExento ?? 0) * sign),
+                iva: round2((inv.ivaAmount ?? 0) * sign),
+                tributos: round2((inv.tributosAmount ?? 0) * sign),
+                total: round2((inv.total ?? 0) * sign),
+                cae: inv.cae || "—",
+                caeExp: arcaDateToDisplay(inv.caeExpiration),
+                mode: inv.mode === "prod" ? "Producción" : "Homologación",
+            };
+        });
+
+        const sumField = (key: "netoGravado" | "noGravado" | "exento" | "iva" | "tributos" | "total") =>
+            round2(rows.reduce((acc, r) => acc + r[key], 0));
+
+        return {
+            name: "Libro IVA Ventas",
+            title: "Libro IVA Ventas — Facturación Electrónica ARCA",
+            subtitle: emitterParts.join(" · ") || "Registro fiscal de comprobantes emitidos",
+            kpis: [
+                {
+                    label: "Facturas / ND",
+                    value: filteredMetrics.totalInvoicesCount.toLocaleString("es-AR"),
+                    tone: "info",
+                },
+                {
+                    label: "Notas de Crédito",
+                    value: filteredMetrics.totalCreditNotesCount.toLocaleString("es-AR"),
+                    tone: filteredMetrics.totalCreditNotesCount > 0 ? "warning" : "neutral",
+                },
+                {
+                    label: "Facturado Neto",
+                    value: formatCurrencyAr(filteredMetrics.netInvoiced, "PES"),
+                    tone: "success",
+                },
+                {
+                    label: "IVA Neto",
+                    value: formatCurrencyAr(filteredMetrics.totalIva, "PES"),
+                    tone: "neutral",
+                },
+            ],
+            columns: [
+                { key: "date", header: "Fecha", align: "center", minWidth: 12 },
+                {
+                    key: "voucherType",
+                    header: "Tipo Comprobante",
+                    minWidth: 18,
+                    tone: (v) =>
+                        String(v).toLowerCase().includes("crédito") ? "danger" : "info",
+                },
+                { key: "arcaCode", header: "Cód. ARCA", align: "center", format: "integer", minWidth: 10 },
+                { key: "puntoVenta", header: "Pto. Vta.", align: "center", minWidth: 10 },
+                { key: "number", header: "Número", align: "center", minWidth: 12 },
+                { key: "docType", header: "Tipo Doc.", align: "center", minWidth: 11 },
+                { key: "docNumber", header: "Nro. Documento", align: "center", minWidth: 15 },
+                { key: "clientName", header: "Receptor / Razón Social", minWidth: 24, maxWidth: 36 },
+                { key: "ivaCondition", header: "Condición IVA", minWidth: 20, maxWidth: 28 },
+                { key: "currency", header: "Moneda", align: "center", minWidth: 9 },
+                { key: "rate", header: "Cotiz.", format: "number", minWidth: 9 },
+                { key: "netoGravado", header: "Neto Gravado", format: "currency_ars", minWidth: 16 },
+                { key: "noGravado", header: "No Gravado", format: "currency_ars", minWidth: 14 },
+                { key: "exento", header: "Exento", format: "currency_ars", minWidth: 14 },
+                { key: "iva", header: "IVA", format: "currency_ars", minWidth: 15 },
+                { key: "tributos", header: "Otros Tributos", format: "currency_ars", minWidth: 15 },
+                {
+                    key: "total",
+                    header: "Total",
+                    format: "currency_ars",
+                    minWidth: 17,
+                    tone: (v) => (Number(v) < 0 ? "danger" : "success"),
+                },
+                { key: "cae", header: "CAE", align: "center", minWidth: 17 },
+                { key: "caeExp", header: "Vto. CAE", align: "center", minWidth: 12 },
+                {
+                    key: "mode",
+                    header: "Ambiente",
+                    align: "center",
+                    minWidth: 14,
+                    tone: (v) => (v === "Producción" ? "success" : "warning"),
+                },
+            ],
+            rows,
+            totalsRow:
+                rows.length > 0
+                    ? {
+                          date: "TOTALES",
+                          voucherType: `${rows.length} comp.`,
+                          netoGravado: sumField("netoGravado"),
+                          noGravado: sumField("noGravado"),
+                          exento: sumField("exento"),
+                          iva: sumField("iva"),
+                          tributos: sumField("tributos"),
+                          total: sumField("total"),
+                      }
+                    : undefined,
+        };
+    };
+
+    const handleExportLibroIvaExcel = () => {
+        if (filteredInvoices.length === 0) {
+            toast({ title: "Sin datos", description: "No hay comprobantes para exportar." });
+            return;
+        }
+        downloadPrettyExcel(`Libro_IVA_Ventas_${todayInput()}`, [buildLibroIvaSheet()]);
+        toast({
+            title: "Libro IVA Ventas descargado",
+            description: `Se exportaron ${filteredInvoices.length} comprobante(s) en Excel con diseño y totales.`,
+        });
+    };
+
     const handleExportLibroIvaCsv = () => {
         if (filteredInvoices.length === 0) {
             toast({ title: "Sin datos", description: "No hay comprobantes para exportar." });
             return;
         }
-        const csv = buildLibroIvaVentasCsv(filteredInvoices);
-        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `Libro_IVA_Ventas_${todayInput()}.csv`;
-        a.click();
-        URL.revokeObjectURL(url);
+        downloadPrettyCsv(`Libro_IVA_Ventas_${todayInput()}`, buildLibroIvaSheet());
         toast({
-            title: "Libro IVA Ventas exportado",
-            description: `Se exportaron ${filteredInvoices.length} comprobante(s) en formato CSV.`,
+            title: "Libro IVA Ventas CSV exportado",
+            description: `Se exportaron ${filteredInvoices.length} comprobante(s) en CSV prolijo (UTF-8).`,
         });
     };
 
@@ -938,7 +1076,7 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
             </div>
 
             <Tabs value={tab} onValueChange={(v) => setTab(v as any)}>
-                <TabsList className="grid grid-cols-2 sm:grid-cols-4 w-full max-w-2xl h-auto gap-1 p-1">
+                <TabsList className="grid grid-cols-2 sm:grid-cols-5 w-full max-w-3xl h-auto gap-1 p-1">
                     <TabsTrigger value="new" className="py-2">
                         <Plus className="w-4 h-4 mr-1.5" /> Emitir
                     </TabsTrigger>
@@ -947,6 +1085,9 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
                     </TabsTrigger>
                     <TabsTrigger value="consult" className="py-2">
                         <Search className="w-4 h-4 mr-1.5" /> Consultar ARCA
+                    </TabsTrigger>
+                    <TabsTrigger value="design" className="py-2">
+                        <Palette className="w-4 h-4 mr-1.5" /> Diseño de Facturas
                     </TabsTrigger>
                     <TabsTrigger value="config" className="py-2">
                         <Settings2 className="w-4 h-4 mr-1.5" /> Configuración
@@ -1739,9 +1880,12 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
                                     </CardDescription>
                                 </div>
                                 <div className="flex items-center gap-2 flex-wrap">
-                                    <Button variant="outline" size="sm" onClick={handleExportLibroIvaCsv}>
-                                        <FileSpreadsheet className="w-4 h-4 mr-1.5" /> Libro IVA CSV
-                                    </Button>
+                                    <ExportMenuButton
+                                        label="Libro IVA"
+                                        onExportExcel={handleExportLibroIvaExcel}
+                                        onExportCsv={handleExportLibroIvaCsv}
+                                        disabled={filteredInvoices.length === 0}
+                                    />
                                     <Button
                                         variant="outline"
                                         size="sm"
@@ -2005,7 +2149,29 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
                     </Card>
                 </TabsContent>
 
-                {/* TAB 4: CONFIGURACIÓN FISCAL & DIAGNÓSTICO */}
+                {/* TAB 4: DISEÑO CORPORATIVO DE FACTURAS CON LOGO */}
+                <TabsContent value="design" className="mt-4">
+                    <InvoiceDesignStudio
+                        settings={settings}
+                        siteLogoUrl={siteLogoUrl}
+                        saving={savingSettings}
+                        onChangeDesign={(nextDesign) =>
+                            setSettings((prev) => ({
+                                ...prev,
+                                invoiceDesign: nextDesign,
+                            }))
+                        }
+                        onChangeFooterNote={(footerNote) =>
+                            setSettings((prev) => ({
+                                ...prev,
+                                footerNote,
+                            }))
+                        }
+                        onSaveSettings={handleSaveSettings}
+                    />
+                </TabsContent>
+
+                {/* TAB 5: CONFIGURACIÓN FISCAL & DIAGNÓSTICO */}
                 <TabsContent value="config" className="space-y-5 mt-4">
                     <Card>
                         <CardHeader>
@@ -2449,12 +2615,19 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
                                         onClick={() =>
                                             downloadOfficialArcaPdf(previewInvoice, settings, {
                                                 includeDuplicate: true,
+                                                siteLogoUrl,
                                             })
                                         }
                                     >
                                         <Download className="w-4 h-4 mr-1.5" /> Original + Duplicado
                                     </Button>
-                                    <Button onClick={() => downloadOfficialArcaPdf(previewInvoice, settings)}>
+                                    <Button
+                                        onClick={() =>
+                                            downloadOfficialArcaPdf(previewInvoice, settings, {
+                                                siteLogoUrl,
+                                            })
+                                        }
+                                    >
                                         <Download className="w-4 h-4 mr-1.5" /> Descargar PDF
                                     </Button>
                                 </div>

@@ -52,6 +52,13 @@ import {
 import { fetchRecentSecurityLogs, recordSecurityEvent } from "@/lib/security-audit";
 import { TwoFactorManager } from "@/components/security/two-factor-manager";
 import { hasActiveTwoFactor } from "@/lib/two-factor-shared";
+import {
+  downloadPrettyCsv,
+  downloadPrettyExcel,
+  formatIsoDateForDisplay,
+  type ExportSheetConfig,
+} from "@/lib/pretty-export";
+import { ExportMenuButton } from "@/components/admin/export-menu-button";
 
 interface SecuritySettingsPanelProps {
   adminUser: Employee | null;
@@ -309,27 +316,116 @@ export function SecuritySettingsPanel({
     }
   }, [activeNotifHighlight]);
 
-  const handleExportAuditCsv = () => {
-    if (auditLogs.length === 0) return;
-    const header = "Fecha,Rol,Actor,Email,Accion,Severidad,Detalle";
-    const rows = auditLogs.map((l) =>
-      [
-        l.timestamp,
-        l.role,
-        (l.actorName || "").replace(/,/g, " "),
-        (l.actorEmail || "").replace(/,/g, " "),
-        l.action,
-        l.severity,
-        `"${(l.detail || "").replace(/"/g, '""')}"`,
-      ].join(",")
+  const buildAuditExportSheet = (): ExportSheetConfig => {
+    const logsToExport =
+      auditRoleFilter === "all"
+        ? auditLogs
+        : auditLogs.filter((l) => l.role === auditRoleFilter);
+
+    const roleLabelMap: Record<string, string> = {
+      admin: "Administrador",
+      employee: "Empleado",
+      client: "Cliente",
+    };
+    const severityLabelMap: Record<string, string> = {
+      critical: "Crítico",
+      warning: "Advertencia",
+      info: "Informativo",
+    };
+
+    const criticalCount = logsToExport.filter((l) => l.severity === "critical").length;
+    const warningCount = logsToExport.filter((l) => l.severity === "warning").length;
+    const infoCount = logsToExport.filter((l) => l.severity === "info").length;
+
+    const filterLabel =
+      auditRoleFilter === "all"
+        ? "Todos los roles"
+        : `Rol filtrado: ${roleLabelMap[auditRoleFilter] || auditRoleFilter}`;
+
+    const rows = logsToExport.map((l) => ({
+      timestamp: formatIsoDateForDisplay(l.timestamp),
+      role: roleLabelMap[l.role] || l.role || "—",
+      actorName: l.actorName || "—",
+      actorEmail: l.actorEmail || "—",
+      action: l.action || "—",
+      severity: severityLabelMap[l.severity] || l.severity || "Informativo",
+      detail: l.detail || "—",
+    }));
+
+    return {
+      name: "Auditoría Seguridad",
+      title: "Bitácora de Auditoría y Accesos",
+      subtitle: filterLabel,
+      kpis: [
+        {
+          label: "Total Eventos",
+          value: logsToExport.length.toLocaleString("es-AR"),
+          tone: "info",
+        },
+        {
+          label: "Críticos",
+          value: criticalCount.toLocaleString("es-AR"),
+          tone: criticalCount > 0 ? "danger" : "success",
+        },
+        {
+          label: "Advertencias",
+          value: warningCount.toLocaleString("es-AR"),
+          tone: warningCount > 0 ? "warning" : "neutral",
+        },
+        {
+          label: "Informativos",
+          value: infoCount.toLocaleString("es-AR"),
+          tone: "success",
+        },
+      ],
+      columns: [
+        { key: "timestamp", header: "Fecha y Hora", align: "center", minWidth: 18 },
+        {
+          key: "role",
+          header: "Rol",
+          align: "center",
+          minWidth: 15,
+          tone: (v) => (v === "Administrador" ? "info" : "neutral"),
+        },
+        { key: "actorName", header: "Usuario / Actor", minWidth: 20 },
+        { key: "actorEmail", header: "Email", minWidth: 24, maxWidth: 32 },
+        { key: "action", header: "Acción", minWidth: 22 },
+        {
+          key: "severity",
+          header: "Severidad",
+          align: "center",
+          minWidth: 14,
+          tone: (v) =>
+            v === "Crítico" ? "danger" : v === "Advertencia" ? "warning" : "success",
+        },
+        { key: "detail", header: "Detalle del Evento", wrap: true, minWidth: 28, maxWidth: 50 },
+      ],
+      rows,
+    };
+  };
+
+  const handleExportAuditExcel = () => {
+    if (filteredLogs.length === 0) return;
+    downloadPrettyExcel(
+      `Auditoria_Seguridad_${new Date().toISOString().slice(0, 10)}`,
+      [buildAuditExportSheet()]
     );
-    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `auditoria-seguridad-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    toast({
+      title: "Excel de auditoría descargado",
+      description: `${filteredLogs.length} evento(s) exportados con diseño.`,
+    });
+  };
+
+  const handleExportAuditCsv = () => {
+    if (filteredLogs.length === 0) return;
+    downloadPrettyCsv(
+      `Auditoria_Seguridad_${new Date().toISOString().slice(0, 10)}`,
+      buildAuditExportSheet()
+    );
+    toast({
+      title: "CSV de auditoría exportado",
+      description: `${filteredLogs.length} evento(s) descargados en formato prolijo.`,
+    });
   };
 
   const toggleWorkDay = (dayValue: number) => {
@@ -1266,10 +1362,11 @@ export function SecuritySettingsPanel({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {auditLoaded && auditLogs.length > 0 && (
-              <Button variant="outline" size="sm" onClick={handleExportAuditCsv}>
-                <Download className="w-3.5 h-3.5 mr-1.5" /> Exportar CSV
-              </Button>
+            {auditLoaded && filteredLogs.length > 0 && (
+              <ExportMenuButton
+                onExportExcel={handleExportAuditExcel}
+                onExportCsv={handleExportAuditCsv}
+              />
             )}
             <Button
               variant="outline"

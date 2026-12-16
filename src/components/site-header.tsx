@@ -5,7 +5,7 @@ import React from "react"
 import { Logo } from "./logo"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { MenuIcon, LogInIcon, UserPlus, LogOut, Settings, LayoutDashboard, Shuffle, Plane, UserCog, Compass, MapPin, Globe } from "lucide-react"
+import { MenuIcon, LogInIcon, UserPlus, LogOut, Settings, LayoutDashboard, Shuffle, Plane, UserCog, Compass, MapPin, Globe, Gift, MessageCircle } from "lucide-react"
 import { useAuth } from "./auth/auth-provider"
 import { useRouter, usePathname } from "next/navigation"
 import {
@@ -24,9 +24,11 @@ import { signOut } from "firebase/auth"
 import { auth } from "@/lib/firebase"
 import { cn } from "@/lib/utils"
 import { ClientNotificationBell } from "@/components/notifications/client-notification-bell"
+import { useFeatureVisibility } from "@/hooks/use-feature-visibility"
 
 export function SiteHeader() {
   const { user, userRole, availableRoles } = useAuth();
+  const { visibility } = useFeatureVisibility();
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useTranslation();
@@ -57,6 +59,7 @@ export function SiteHeader() {
     { href: "/", label: t('nav.home') },
     { href: "/tours", label: t('nav.trips') },
     { href: "/flyers", label: t('nav.flyers') },
+    ...(visibility.communityClients ? [{ href: "/community", label: "Comunidad" }] : []),
     { href: "/contact", label: t('nav.contact') },
   ]
 
@@ -174,6 +177,12 @@ export function SiteHeader() {
                         {userRole === 'employee' && <button onClick={() => handleNavigation('/employee/dashboard')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><LayoutDashboard className="w-4 h-4 text-primary" />{t('employee_panel')}</button>}
                         <button onClick={() => handleNavigation('/profile')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><UserCog className="w-4 h-4 text-primary" />{t('my_profile')}</button>
                         <button onClick={() => handleNavigation('/profile/my-trips')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Plane className="w-4 h-4 text-primary" />{t('my_trips')}</button>
+                        {visibility.benefitsClients && (
+                          <button onClick={() => handleNavigation('/profile/benefits')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Gift className="w-4 h-4 text-primary" />Mis Beneficios</button>
+                        )}
+                        {visibility.communityClients && (
+                          <button onClick={() => handleNavigation('/community')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><MessageCircle className="w-4 h-4 text-primary" />Comunidad</button>
+                        )}
                         {availableRoles.length > 1 && (
                              <button onClick={() => handleNavigation('/login/select-role')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Shuffle className="w-4 h-4 text-primary" />{t('nav.switch_panel')}</button>
                         )}
@@ -245,6 +254,16 @@ export function SiteHeader() {
                         <DropdownMenuItem asChild>
                            <Link href="/profile/my-trips"><Plane className="mr-2 h-4 w-4"/>{t('my_trips')}</Link>
                         </DropdownMenuItem>
+                        {visibility.benefitsClients && (
+                          <DropdownMenuItem asChild>
+                            <Link href="/profile/benefits"><Gift className="mr-2 h-4 w-4"/>Mis Beneficios</Link>
+                          </DropdownMenuItem>
+                        )}
+                        {visibility.communityClients && (
+                          <DropdownMenuItem asChild>
+                            <Link href="/community"><MessageCircle className="mr-2 h-4 w-4"/>Comunidad</Link>
+                          </DropdownMenuItem>
+                        )}
                         {availableRoles.length > 1 && (
                             <DropdownMenuItem asChild>
                                 <Link href="/login/select-role"><Shuffle className="mr-2 h-4 w-4"/>{t('nav.switch_panel')}</Link>

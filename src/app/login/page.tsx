@@ -34,11 +34,11 @@ import {
   Key,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
-import type { Passenger, Employee, TwoFactorMethod } from "@/lib/types";
+import type { Passenger, Employee, TwoFactorMethod, GeneralSettings } from "@/lib/types";
 import {
   getActiveTwoFactorMethods,
   getDefaultTwoFactorMethod,
-  hasActiveTwoFactor,
+  shouldRequireTwoFactorAtLogin,
 } from "@/lib/two-factor-shared";
 import { authenticateBrowserPasskey } from "@/lib/webauthn-browser";
 import {
@@ -50,12 +50,15 @@ import {
   signInWithGoogle,
   completeGoogleRegistration,
   saveDocument,
+  getDocumentById,
+  saveAccountTwoFactorConfig,
 } from "@/lib/firestore-services";
 import {
   evaluatePasswordStrength,
   evaluateBruteForceState,
   recordFailedAttempt,
   isWithinAllowedSchedule,
+  normalizeSecurityPolicies,
   type BruteForceRecord,
   type NormalizedSecurityPolicies,
 } from "@/lib/security-utils";
@@ -268,6 +271,14 @@ function UnifiedLoginForm({
         return;
       }
 
+      // Fetch authoritative security policies before enforcing 2FA / role rules
+      const latestGeneralSettings = await getDocumentById<GeneralSettings>("settings", "general", {
+        forceRefresh: true,
+      }).catch(() => null);
+      const effectivePolicies = latestGeneralSettings?.securityPolicies
+        ? normalizeSecurityPolicies(latestGeneralSettings.securityPolicies)
+        : policies;
+
       // Check 2FA requirement for Admin, Employee, or Client
       const userTwoFactor = (user as Employee | Passenger).twoFactor;
       const collectionName: "admin" | "employees" | "passengers" =
@@ -277,7 +288,13 @@ function UnifiedLoginForm({
           ? "employees"
           : "passengers";
 
-      if (hasActiveTwoFactor(userTwoFactor)) {
+      if (
+        shouldRequireTwoFactorAtLogin({
+          role: primaryRole as UserRole,
+          twoFactor: userTwoFactor,
+          policies: effectivePolicies,
+        })
+      ) {
         onRequireTwoFactor({
           user,
           firebaseUser,
@@ -294,7 +311,7 @@ function UnifiedLoginForm({
         () => {}
       );
 
-      if (policies.admin.auditLogEnabled) {
+      if (effectivePolicies.admin.auditLogEnabled) {
         recordSecurityEvent({
           role: primaryRole as UserRole,
           actorId: user.id,
@@ -307,7 +324,7 @@ function UnifiedLoginForm({
       }
 
       // If employee 2FA is mandatory by Admin policy and not yet configured, guide them to setup
-      if (primaryRole === "employee" && policies.employees.twoFactorMode === "required") {
+      if (primaryRole === "employee" && effectivePolicies.employees.twoFactorMode === "required") {
         toast({
           title: "Configuración 2FA requerida",
           description:
@@ -983,14 +1000,19 @@ function AuthPageContent() {
     updatedTwoFactor?: Employee["twoFactor"]
   ) => {
     if (!pending2FA) return;
-    const tf = updatedTwoFactor || pending2FA.user.twoFactor;
+
+    if (updatedTwoFactor) {
+      saveAccountTwoFactorConfig({
+        collectionName: pending2FA.collectionName,
+        userId: pending2FA.user.id,
+        twoFactor: { ...updatedTwoFactor, lastVerifiedAt: new Date().toISOString() },
+        syncSiblingCollections: true,
+      }).catch(() => {});
+    }
 
     saveDocument(
       pending2FA.collectionName,
-      {
-        twoFactor: tf ? { ...tf, lastVerifiedAt: new Date().toISOString() } : undefined,
-        lastLoginAt: new Date().toISOString(),
-      },
+      { lastLoginAt: new Date().toISOString() },
       pending2FA.user.id
     ).catch(() => {});
 
@@ -1238,7 +1260,14 @@ function AuthPageContent() {
           ? "employee"
           : "client";
 
-        if (primaryRole === "admin" && securityPolicies.admin.blockGoogleLoginForAdmin) {
+        const latestGeneralSettings = await getDocumentById<GeneralSettings>("settings", "general", {
+          forceRefresh: true,
+        }).catch(() => null);
+        const effectivePolicies = latestGeneralSettings?.securityPolicies
+          ? normalizeSecurityPolicies(latestGeneralSettings.securityPolicies)
+          : securityPolicies;
+
+        if (primaryRole === "admin" && effectivePolicies.admin.blockGoogleLoginForAdmin) {
           await signOut(auth);
           toast({
             title: "Acceso Google bloqueado para Admin",
@@ -1251,7 +1280,13 @@ function AuthPageContent() {
         }
 
         const tf = (firestoreProfile as Employee | Passenger).twoFactor;
-        if (hasActiveTwoFactor(tf)) {
+        if (
+          shouldRequireTwoFactorAtLogin({
+            role: primaryRole,
+            twoFactor: tf,
+            policies: effectivePolicies,
+          })
+        ) {
           const collectionName =
             primaryRole === "admin"
               ? "admin"

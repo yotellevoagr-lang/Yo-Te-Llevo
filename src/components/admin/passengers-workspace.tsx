@@ -93,7 +93,6 @@ import {
   type PassengerQuickFilter,
   type PassengerSortBy,
   buildDniCounts,
-  buildPassengersCsv,
   calculateAgeSafe,
   computePassengerStats,
   filterPassengersList,
@@ -105,6 +104,12 @@ import {
   paginateArray,
 } from "@/lib/people-utils";
 import { openExternalSafely } from "@/lib/flyers-utils";
+import {
+  downloadPrettyCsv,
+  downloadPrettyExcel,
+  type ExportSheetConfig,
+} from "@/lib/pretty-export";
+import { ExportMenuButton } from "@/components/admin/export-menu-button";
 
 interface PassengersWorkspaceProps {
   role: "admin" | "employee";
@@ -413,24 +418,120 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
     }
   };
 
+  const buildPassengersExportSheet = (): ExportSheetConfig => {
+    const activeFilterLabel =
+      QUICK_FILTER_TABS.find((t) => t.key === quickFilter)?.label || "Todos";
+    const filterParts = [`Filtro: ${activeFilterLabel}`];
+    if (debouncedSearch.trim()) filterParts.push(`Búsqueda: "${debouncedSearch.trim()}"`);
+
+    const withAccountCount = filteredPassengers.filter(hasPassengerAccount).length;
+    const incompleteCount = filteredPassengers.filter(isPassengerIncomplete).length;
+    const familiesCount = new Set(
+      filteredPassengers.map((p) => (p.family || "").trim()).filter(Boolean)
+    ).size;
+
+    const rows = filteredPassengers.map((p) => {
+      const bp = p.boardingPointId ? boardingPointMap.get(p.boardingPointId)?.name || "" : "";
+      const age = calculateAgeSafe(p.dob);
+      const emergency = [p.emergencyContactName, p.emergencyContactPhone]
+        .filter(Boolean)
+        .join(" - ");
+      const status = p.suspended
+        ? "Suspendido"
+        : isPassengerIncomplete(p)
+        ? "Incompleto"
+        : "Activo";
+
+      return {
+        fullName: p.fullName || "Sin nombre",
+        dni: p.dni || "—",
+        dob: formatDobSafe(p.dob) || "—",
+        age: age ?? "",
+        phone: p.phone || "—",
+        email: p.email || "—",
+        family: p.family || "Sin grupo",
+        boardingPoint: bp || "Sin asignar",
+        city: [p.city, p.province].filter(Boolean).join(", ") || "—",
+        status,
+        emergency: emergency || "—",
+        notes: p.dietaryOrMedicalNotes || "",
+      };
+    });
+
+    return {
+      name: "Pasajeros",
+      title: "Padrón de Pasajeros",
+      subtitle: filterParts.join(" · "),
+      kpis: [
+        {
+          label: "Total Pasajeros",
+          value: filteredPassengers.length.toLocaleString("es-AR"),
+          tone: "info",
+        },
+        {
+          label: "Con Cuenta Web",
+          value: withAccountCount.toLocaleString("es-AR"),
+          tone: "success",
+        },
+        {
+          label: "Grupos Familiares",
+          value: familiesCount.toLocaleString("es-AR"),
+          tone: "neutral",
+        },
+        {
+          label: "Fichas Incompletas",
+          value: incompleteCount.toLocaleString("es-AR"),
+          tone: incompleteCount > 0 ? "warning" : "success",
+        },
+      ],
+      columns: [
+        { key: "fullName", header: "Nombre Completo", minWidth: 24, maxWidth: 34 },
+        { key: "dni", header: "DNI", align: "center", minWidth: 13 },
+        { key: "dob", header: "Fecha Nac.", align: "center", minWidth: 13 },
+        { key: "age", header: "Edad", format: "integer", align: "center", minWidth: 8 },
+        { key: "phone", header: "Teléfono / WhatsApp", minWidth: 16 },
+        { key: "email", header: "Email", minWidth: 22, maxWidth: 32 },
+        { key: "family", header: "Grupo Familiar", minWidth: 16 },
+        { key: "boardingPoint", header: "Punto de Embarque", minWidth: 18 },
+        { key: "city", header: "Ciudad / Provincia", minWidth: 18 },
+        {
+          key: "status",
+          header: "Estado",
+          align: "center",
+          minWidth: 13,
+          tone: (v) =>
+            v === "Activo" ? "success" : v === "Suspendido" ? "danger" : "warning",
+        },
+        { key: "emergency", header: "Contacto de Emergencia", minWidth: 22, maxWidth: 30 },
+        { key: "notes", header: "Notas Médicas / Alimentarias", wrap: true, minWidth: 20, maxWidth: 38 },
+      ],
+      rows,
+    };
+  };
+
+  const handleExportExcel = () => {
+    if (filteredPassengers.length === 0) {
+      toast({ title: "No hay pasajeros para exportar" });
+      return;
+    }
+    const sheet = buildPassengersExportSheet();
+    downloadPrettyExcel(`Pasajeros_${new Date().toISOString().slice(0, 10)}`, [sheet]);
+    toast({
+      title: "Excel con diseño descargado",
+      description: `${filteredPassengers.length.toLocaleString("es-AR")} pasajeros exportados con formato.`,
+    });
+  };
+
   const handleExportCsv = () => {
     if (filteredPassengers.length === 0) {
       toast({ title: "No hay pasajeros para exportar" });
       return;
     }
-    const csv = buildPassengersCsv(filteredPassengers, boardingPointMap);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `pasajeros-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const sheet = buildPassengersExportSheet();
+    downloadPrettyCsv(`Pasajeros_${new Date().toISOString().slice(0, 10)}`, sheet);
     toast({
-      title: "CSV exportado",
-      description: `${filteredPassengers.length.toLocaleString("es-AR")} registros descargados.`,
+      title: "CSV prolijo exportado",
+      description: `${filteredPassengers.length.toLocaleString("es-AR")} registros listos para Excel o Google Sheets.`,
     });
   };
 
@@ -843,10 +944,12 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <Button variant="outline" onClick={handleExportCsv}>
-              <Download className="mr-2 h-4 w-4" />
-              Exportar CSV
-            </Button>
+            <ExportMenuButton
+              onExportExcel={handleExportExcel}
+              onExportCsv={handleExportCsv}
+              disabled={filteredPassengers.length === 0}
+              size="default"
+            />
             <Button onClick={handleCreate}>
               <PlusCircle className="mr-2 h-4 w-4" />
               Nuevo Pasajero

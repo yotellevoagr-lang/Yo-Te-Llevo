@@ -6,6 +6,8 @@ import {
   getActiveTwoFactorMethods,
   getDefaultTwoFactorMethod,
   hasActiveTwoFactor,
+  normalizeTwoFactorConfigForSave,
+  shouldRequireTwoFactorAtLogin,
   validateSpkiPublicKey,
   verifyWebAuthnAssertionSignature,
 } from "./two-factor-utils";
@@ -59,6 +61,106 @@ describe("two-factor-utils multi-method detection", () => {
   it("returns false when enabled is false or no method is configured", () => {
     assert.equal(hasActiveTwoFactor({ enabled: false, secret: "ABC" }), false);
     assert.equal(hasActiveTwoFactor({ enabled: true }), false);
+  });
+
+  it("normalizeTwoFactorConfigForSave completely clears all stale fields when last method is disabled", () => {
+    const prev = {
+      enabled: true,
+      totpEnabled: true,
+      secret: "JBSWY3DPEHPK3PXP",
+      backupCodeHashes: ["hash1", "hash2"],
+      preferredMethod: "totp" as const,
+      enabledAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    const disabled = normalizeTwoFactorConfigForSave(
+      { ...prev, totpEnabled: false, secret: "" },
+      "2026-12-15T20:00:00.000Z"
+    );
+
+    assert.equal(disabled.enabled, false);
+    assert.equal(disabled.totpEnabled, false);
+    assert.equal(disabled.secret, "");
+    assert.deepEqual(disabled.passkeys, []);
+    assert.equal(disabled.emailOtpEnabled, false);
+    assert.equal(disabled.whatsappOtpEnabled, false);
+    assert.equal(disabled.whatsappPhone, "");
+    assert.deepEqual(disabled.backupCodeHashes, []);
+    assert.equal(disabled.preferredMethod, undefined);
+    assert.equal(disabled.enabledAt, undefined);
+    assert.equal(hasActiveTwoFactor(disabled), false);
+    assert.equal(
+      shouldRequireTwoFactorAtLogin({ role: "admin", twoFactor: disabled }),
+      false
+    );
+  });
+
+  it("normalizeTwoFactorConfigForSave retains only remaining active methods when one of two is disabled", () => {
+    const prev = {
+      enabled: true,
+      totpEnabled: true,
+      secret: "JBSWY3DPEHPK3PXP",
+      emailOtpEnabled: true,
+      preferredMethod: "totp" as const,
+      backupCodeHashes: ["hash1"],
+      enabledAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    const afterDisableTotp = normalizeTwoFactorConfigForSave(
+      { ...prev, totpEnabled: false, secret: "" },
+      "2026-12-15T20:00:00.000Z"
+    );
+
+    assert.equal(afterDisableTotp.enabled, true);
+    assert.equal(afterDisableTotp.totpEnabled, false);
+    assert.equal(afterDisableTotp.secret, "");
+    assert.equal(afterDisableTotp.emailOtpEnabled, true);
+    assert.equal(afterDisableTotp.preferredMethod, "email");
+    assert.deepEqual(getActiveTwoFactorMethods(afterDisableTotp), ["email"]);
+  });
+
+  it("shouldRequireTwoFactorAtLogin respects role policies when admin disables 2FA for employees or clients", () => {
+    const activeTotp = { enabled: true, totpEnabled: true, secret: "JBSWY3DPEHPK3PXP" };
+    assert.equal(
+      shouldRequireTwoFactorAtLogin({
+        role: "employee",
+        twoFactor: activeTotp,
+        policies: { employees: { twoFactorMode: "disabled" } },
+      }),
+      false
+    );
+    assert.equal(
+      shouldRequireTwoFactorAtLogin({
+        role: "employee",
+        twoFactor: activeTotp,
+        policies: { employees: { twoFactorMode: "optional" } },
+      }),
+      true
+    );
+    assert.equal(
+      shouldRequireTwoFactorAtLogin({
+        role: "client",
+        twoFactor: activeTotp,
+        policies: { clients: { twoFactorOptional: false } },
+      }),
+      false
+    );
+    assert.equal(
+      shouldRequireTwoFactorAtLogin({
+        role: "client",
+        twoFactor: activeTotp,
+        policies: { clients: { twoFactorOptional: true } },
+      }),
+      true
+    );
+    assert.equal(
+      shouldRequireTwoFactorAtLogin({
+        role: "admin",
+        twoFactor: activeTotp,
+        policies: { employees: { twoFactorMode: "disabled" }, clients: { twoFactorOptional: false } },
+      }),
+      true
+    );
   });
 });
 

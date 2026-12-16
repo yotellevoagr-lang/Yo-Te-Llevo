@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -14,7 +13,8 @@ import {
   Plane,
   LayoutDashboard,
   Receipt,
-  MessageCircle
+  MessageCircle,
+  Gift,
 } from "lucide-react";
 
 import {
@@ -38,7 +38,7 @@ import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { StaffNotificationBell } from "@/components/notifications/staff-notification-bell";
-
+import { useFeatureVisibility } from "@/hooks/use-feature-visibility";
 
 export default function EmployeeDashboardLayout({
   children,
@@ -47,44 +47,61 @@ export default function EmployeeDashboardLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, userRole, loading } = useAuth();
+  const { userRole, loading } = useAuth();
+  const { visibility } = useFeatureVisibility();
   const { t } = useTranslation();
 
-  const navItems = [
-    { href: "/employee/dashboard", label: t('admin_nav.dashboard'), icon: LayoutDashboard },
-    { href: "/employee/dashboard/trips", label: t('admin_nav.trips'), icon: Plane },
-    { href: "/employee/dashboard/reservations", label: t('admin_nav.reservations'), icon: Ticket },
-    { href: "/employee/dashboard/passengers", label: t('admin_nav.passengers'), icon: Users },
-    { href: "/employee/dashboard/flyers", label: t('admin_nav.flyers', { defaultValue: 'Flyers' }), icon: ImageIcon },
-    { href: "/employee/dashboard/community", label: "Comunidad", icon: MessageCircle },
-    { href: "/employee/dashboard/tickets", label: t('admin_nav.tickets'), icon: TicketCheck },
-    { href: "/employee/dashboard/receipts", label: t('admin_nav.receipts'), icon: Receipt },
-    { href: "/employee/dashboard/settings", label: t('employee_nav.settings'), icon: Settings },
-  ];
+  const navItems = useMemo(
+    () => [
+      { href: "/employee/dashboard", label: t("admin_nav.dashboard"), icon: LayoutDashboard },
+      { href: "/employee/dashboard/trips", label: t("admin_nav.trips"), icon: Plane },
+      { href: "/employee/dashboard/reservations", label: t("admin_nav.reservations"), icon: Ticket },
+      { href: "/employee/dashboard/passengers", label: t("admin_nav.passengers"), icon: Users },
+      {
+        href: "/employee/dashboard/flyers",
+        label: t("admin_nav.flyers", { defaultValue: "Flyers" }),
+        icon: ImageIcon,
+      },
+      ...(visibility.communityEmployees
+        ? [{ href: "/employee/dashboard/community", label: "Comunidad", icon: MessageCircle }]
+        : []),
+      ...(visibility.benefitsEmployees
+        ? [{ href: "/employee/dashboard/benefits", label: "Beneficios", icon: Gift }]
+        : []),
+      { href: "/employee/dashboard/tickets", label: t("admin_nav.tickets"), icon: TicketCheck },
+      { href: "/employee/dashboard/receipts", label: t("admin_nav.receipts"), icon: Receipt },
+      { href: "/employee/dashboard/settings", label: t("employee_nav.settings"), icon: Settings },
+    ],
+    [t, visibility.communityEmployees, visibility.benefitsEmployees]
+  );
 
   useEffect(() => {
-    if (!loading && userRole !== 'employee' && userRole !== 'admin') {
-      router.replace('/login');
+    if (!loading && userRole !== "employee" && userRole !== "admin") {
+      router.replace("/login");
     }
   }, [loading, userRole, router]);
 
-  if (loading || (userRole !== 'employee' && userRole !== 'admin')) {
+  if (loading || (userRole !== "employee" && userRole !== "admin")) {
     return <div className="flex items-center justify-center min-h-screen">Cargando...</div>;
   }
 
   const handleLogout = async () => {
     await signOut(auth);
-    // Explicitly clear session data from localStorage
-    localStorage.removeItem('ytl_auth_role');
-    localStorage.removeItem('ytl_available_roles');
-    window.dispatchEvent(new Event("storage")); // Notify other tabs
-    router.push('/');
-  }
+    localStorage.removeItem("ytl_auth_role");
+    localStorage.removeItem("ytl_available_roles");
+    window.dispatchEvent(new Event("storage"));
+    router.push("/");
+  };
 
   return (
-    <ThemeProvider storageKey="ytl-theme-employee" attribute="class" defaultTheme="light" enableSystem={false}>
+    <ThemeProvider
+      storageKey="ytl-theme-employee"
+      attribute="class"
+      defaultTheme="light"
+      enableSystem={false}
+    >
       <SidebarProvider>
-        <div className="flex min-h-screen">
+        <div className="flex min-h-screen w-full">
           <Sidebar>
             <SidebarContent className="bg-card flex flex-col">
               <SidebarHeader>
@@ -93,7 +110,7 @@ export default function EmployeeDashboardLayout({
               <div className="flex-1 overflow-y-auto">
                 <SidebarMenu>
                   {navItems.map((item) => (
-                    <SidebarMenuItem key={item.label}>
+                    <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton
                         asChild
                         isActive={pathname === item.href}
@@ -109,27 +126,29 @@ export default function EmployeeDashboardLayout({
                 </SidebarMenu>
               </div>
               <SidebarFooter className="mt-auto">
-                <SidebarMenuItem>
-                    <SidebarMenuButton onClick={handleLogout} tooltip={t('employee_nav.logout')}>
-                        <LogOut />
-                        <span>{t('employee_nav.logout')}</span>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton onClick={handleLogout} tooltip={t("employee_nav.logout")}>
+                      <LogOut />
+                      <span>{t("employee_nav.logout")}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
+                </SidebarMenu>
               </SidebarFooter>
             </SidebarContent>
           </Sidebar>
           <SidebarInset>
-              <header className="flex items-center justify-between h-16 px-6 border-b bg-card">
-                  <div className="flex items-center gap-4">
-                      <SidebarTrigger className="md:hidden" />
-                      <h1 className="text-xl font-semibold">{t('employee_panel')}</h1>
-                  </div>
-                  <div className="flex items-center gap-2">
-                      <StaffNotificationBell role="employee" />
-                      <LanguageToggle />
-                      <ThemeToggle />
-                  </div>
-              </header>
+            <header className="flex items-center justify-between h-16 px-6 border-b bg-card">
+              <div className="flex items-center gap-4">
+                <SidebarTrigger className="md:hidden" />
+                <h1 className="text-xl font-semibold">{t("employee_panel")}</h1>
+              </div>
+              <div className="flex items-center gap-2">
+                <StaffNotificationBell role="employee" />
+                <LanguageToggle />
+                <ThemeToggle />
+              </div>
+            </header>
             <main className="flex-1 p-6 overflow-auto">{children}</main>
           </SidebarInset>
         </div>

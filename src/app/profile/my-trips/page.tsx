@@ -41,6 +41,7 @@ import Image from "next/image";
 import { getDisplayUrl, cn } from "@/lib/utils";
 import Link from "next/link";
 import { useNotificationHighlight } from "@/hooks/use-notification-highlight";
+import { useFeatureVisibility } from "@/hooks/use-feature-visibility";
 import {
   ClientTripDetailDialog,
   type ClientTripModalTab,
@@ -231,6 +232,7 @@ function TripCard({
 
 export default function MyTripsPage() {
   const { user, loading: authLoading } = useAuth();
+  const { visibility } = useFeatureVisibility();
   const router = useRouter();
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [tours, setTours] = useState<Tour[]>([]);
@@ -419,12 +421,14 @@ export default function MyTripsPage() {
                 Volver a Mi Perfil
               </Link>
             </Button>
-            <Button asChild variant="outline" size="sm" className="rounded-xl">
-              <Link href="/profile/benefits">
-                <Gift className="mr-1.5 h-4 w-4 text-primary" />
-                Mis Beneficios
-              </Link>
-            </Button>
+            {visibility.benefitsClients && (
+              <Button asChild variant="outline" size="sm" className="rounded-xl">
+                <Link href="/profile/benefits">
+                  <Gift className="mr-1.5 h-4 w-4 text-primary" />
+                  Mis Beneficios
+                </Link>
+              </Button>
+            )}
           </div>
 
           {/* Header & Summary */}

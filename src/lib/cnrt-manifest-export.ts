@@ -1,6 +1,6 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import * as XLSX from "xlsx";
+import { downloadPrettyExcel, type ExportSheetConfig } from "./pretty-export";
 import type { Tour, GeneralSettings, ArcaSettings } from "./types";
 import {
   type ManifestPassengerRow,
@@ -283,74 +283,193 @@ export function exportCnrtManifestExcel(params: {
 }) {
   const { tour, rows, extraMeta } = params;
   const groups = groupManifestByBoardingPoint(rows);
+  const boardedCount = rows.filter((r) => r.checkinStatus === "boarded").length;
+  const minorsCount = rows.filter((r) => r.isMinor).length;
+  const pendingBalance = rows.reduce((acc, r) => acc + (Number(r.balance) || 0), 0);
 
-  const manifestSheetData = rows.map((r) => ({
-    "Nº": r.order,
-    "Apellido y Nombre": r.fullName,
-    DNI: r.dni,
-    Nacionalidad: r.nationality,
-    "Fecha Nac.": r.dobText,
-    Edad: r.age ?? "",
-    Menor: r.isMinor ? "SÍ (Verificar autorización)" : "No",
-    "Punto de Embarque": r.boardingPointName,
-    Unidad: r.unitLabel,
-    "Butaca / Camarote": r.seatLabel,
-    "Teléfono": r.phone,
-    "Seguro Médico": r.hasInsurance ? "Sí" : "No",
-    Pensión: r.pensionName,
-    Habitación: r.roomTypeName,
-    "Estado Reserva": r.reservationStatus,
-    "Estado Pago": r.paymentStatus,
-    "Saldo Pendiente": r.balance,
-    "Estado Embarque":
+  const subtitle = [
+    tour.destination || "Viaje",
+    `Salida: ${formatDateAr(tour.date)}`,
+    tour.bus ? `Transporte: ${tour.bus}` : "",
+    tour.coordinator ? `Coord.: ${tour.coordinator}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const manifestRows = rows.map((r) => ({
+    order: r.order,
+    fullName: r.fullName,
+    dni: r.dni,
+    nationality: r.nationality,
+    dobText: r.dobText,
+    age: r.age ?? "",
+    isMinor: r.isMinor ? "SÍ (Verificar)" : "No",
+    boardingPointName: r.boardingPointName,
+    unitLabel: r.unitLabel,
+    seatLabel: r.seatLabel,
+    phone: r.phone,
+    hasInsurance: r.hasInsurance ? "Sí" : "No",
+    pensionName: r.pensionName,
+    roomTypeName: r.roomTypeName,
+    reservationStatus: r.reservationStatus,
+    paymentStatus: r.paymentStatus,
+    balance: Number(r.balance) || 0,
+    checkinStatus:
       r.checkinStatus === "boarded"
         ? "Subió"
         : r.checkinStatus === "absent"
         ? "Ausente"
         : "Pendiente",
-    "Hora Check-in": r.checkinRecord?.checkedInAt
+    checkinTime: r.checkinRecord?.checkedInAt
       ? new Date(r.checkinRecord.checkedInAt).toLocaleTimeString("es-AR", {
           hour: "2-digit",
           minute: "2-digit",
         })
-      : "",
-    "Controlado por": r.checkinRecord?.checkedInBy || "",
+      : "—",
+    checkedInBy: r.checkinRecord?.checkedInBy || "—",
   }));
 
-  const summarySheetData = groups.map((g) => ({
-    "Punto de Embarque": g.boardingPointName,
-    "Total Pasajeros": g.total,
-    Subieron: g.boarded,
-    "Faltan Subir": g.pending,
-    Ausentes: g.absent,
-    "Menores (<18)": g.rows.filter((r) => r.isMinor).length,
+  const manifestSheet: ExportSheetConfig = {
+    name: "Manifiesto CNRT",
+    title: `Manifiesto de Pasajeros CNRT — ${tour.destination || "Viaje"}`,
+    subtitle,
+    kpis: [
+      { label: "Total Pasajeros", value: String(rows.length), tone: "info" },
+      { label: "Subieron", value: String(boardedCount), tone: "success" },
+      {
+        label: "Menores (<18)",
+        value: String(minorsCount),
+        tone: minorsCount > 0 ? "warning" : "neutral",
+      },
+      {
+        label: "Saldo Pendiente Total",
+        value: `$ ${pendingBalance.toLocaleString("es-AR")}`,
+        tone: pendingBalance > 0 ? "warning" : "success",
+      },
+    ],
+    columns: [
+      { key: "order", header: "Nº", align: "center", format: "integer", minWidth: 6 },
+      { key: "fullName", header: "Apellido y Nombre", minWidth: 24, maxWidth: 34 },
+      { key: "dni", header: "DNI", align: "center", minWidth: 13 },
+      { key: "nationality", header: "Nacionalidad", align: "center", minWidth: 13 },
+      { key: "dobText", header: "Fecha Nac.", align: "center", minWidth: 12 },
+      { key: "age", header: "Edad", align: "center", format: "integer", minWidth: 8 },
+      {
+        key: "isMinor",
+        header: "Menor",
+        align: "center",
+        minWidth: 14,
+        tone: (v) => (String(v).startsWith("SÍ") ? "warning" : undefined),
+      },
+      { key: "boardingPointName", header: "Punto de Embarque", minWidth: 18 },
+      { key: "unitLabel", header: "Unidad", align: "center", minWidth: 11 },
+      { key: "seatLabel", header: "Butaca / Camarote", align: "center", minWidth: 14 },
+      { key: "phone", header: "Teléfono", minWidth: 15 },
+      {
+        key: "hasInsurance",
+        header: "Seguro Médico",
+        align: "center",
+        minWidth: 13,
+        tone: (v) => (v === "Sí" ? "success" : "neutral"),
+      },
+      { key: "pensionName", header: "Pensión", minWidth: 14 },
+      { key: "roomTypeName", header: "Habitación", minWidth: 14 },
+      { key: "reservationStatus", header: "Estado Reserva", align: "center", minWidth: 14 },
+      {
+        key: "paymentStatus",
+        header: "Estado Pago",
+        align: "center",
+        minWidth: 13,
+        tone: (v) =>
+          v === "Pagado" ? "success" : v === "Parcial" ? "warning" : "danger",
+      },
+      { key: "balance", header: "Saldo Pendiente", format: "currency_ars_int", minWidth: 16 },
+      {
+        key: "checkinStatus",
+        header: "Estado Embarque",
+        align: "center",
+        minWidth: 14,
+        tone: (v) =>
+          v === "Subió" ? "success" : v === "Ausente" ? "danger" : "warning",
+      },
+      { key: "checkinTime", header: "Hora Check-in", align: "center", minWidth: 13 },
+      { key: "checkedInBy", header: "Controlado por", minWidth: 16 },
+    ],
+    rows: manifestRows,
+    totalsRow:
+      rows.length > 0
+        ? {
+            order: "",
+            fullName: `TOTAL (${rows.length} pasajeros)`,
+            balance: pendingBalance,
+          }
+        : undefined,
+  };
+
+  const summaryRows = groups.map((g) => ({
+    boardingPointName: g.boardingPointName,
+    total: g.total,
+    boarded: g.boarded,
+    pending: g.pending,
+    absent: g.absent,
+    minors: g.rows.filter((r) => r.isMinor).length,
   }));
 
-  const metaSheetData = [
-    { Campo: "Destino", Valor: tour.destination || "" },
-    { Campo: "Origen", Valor: tour.origin || "" },
-    { Campo: "Fecha de Salida", Valor: formatDateAr(tour.date) },
-    { Campo: "Presentación", Valor: tour.presentationTime || "" },
-    { Campo: "Salida", Valor: tour.departureTime || "" },
-    { Campo: "Empresa / Transporte", Valor: tour.bus || "" },
-    { Campo: "Dominio / Patente", Valor: extraMeta?.vehiclePlate || "" },
-    { Campo: "Interno", Valor: extraMeta?.internalUnit || "" },
-    { Campo: "Choferes", Valor: extraMeta?.drivers || "" },
-    { Campo: "Coordinador/a", Valor: tour.coordinator || "" },
-    { Campo: "Tel. Coordinador/a", Valor: tour.coordinatorPhone || "" },
-    { Campo: "Notas", Valor: extraMeta?.notes || "" },
-  ];
+  const summarySheet: ExportSheetConfig = {
+    name: "Por Embarque",
+    title: `Resumen por Punto de Embarque — ${tour.destination || "Viaje"}`,
+    subtitle,
+    columns: [
+      { key: "boardingPointName", header: "Punto de Embarque", minWidth: 26 },
+      { key: "total", header: "Total Pasajeros", format: "integer", minWidth: 15 },
+      { key: "boarded", header: "Subieron", format: "integer", minWidth: 12 },
+      { key: "pending", header: "Faltan Subir", format: "integer", minWidth: 13 },
+      { key: "absent", header: "Ausentes", format: "integer", minWidth: 12 },
+      { key: "minors", header: "Menores (<18)", format: "integer", minWidth: 14 },
+    ],
+    rows: summaryRows,
+    totalsRow:
+      summaryRows.length > 0
+        ? {
+            boardingPointName: "TOTALES",
+            total: summaryRows.reduce((s, r) => s + r.total, 0),
+            boarded: summaryRows.reduce((s, r) => s + r.boarded, 0),
+            pending: summaryRows.reduce((s, r) => s + r.pending, 0),
+            absent: summaryRows.reduce((s, r) => s + r.absent, 0),
+            minors: summaryRows.reduce((s, r) => s + r.minors, 0),
+          }
+        : undefined,
+  };
 
-  const wb = XLSX.utils.book_new();
-  const wsManifest = XLSX.utils.json_to_sheet(manifestSheetData);
-  const wsSummary = XLSX.utils.json_to_sheet(summarySheetData);
-  const wsMeta = XLSX.utils.json_to_sheet(metaSheetData);
-
-  XLSX.utils.book_append_sheet(wb, wsManifest, "Manifiesto CNRT");
-  XLSX.utils.book_append_sheet(wb, wsSummary, "Por Embarque");
-  XLSX.utils.book_append_sheet(wb, wsMeta, "Datos del Viaje");
+  const metaSheet: ExportSheetConfig = {
+    name: "Datos del Viaje",
+    title: `Ficha Operativa del Viaje — ${tour.destination || "Viaje"}`,
+    subtitle,
+    columns: [
+      { key: "field", header: "Campo", minWidth: 24 },
+      { key: "value", header: "Detalle", minWidth: 40, wrap: true },
+    ],
+    rows: [
+      { field: "Destino", value: tour.destination || "—" },
+      { field: "Origen", value: tour.origin || "—" },
+      { field: "Fecha de Salida", value: formatDateAr(tour.date) },
+      { field: "Presentación", value: tour.presentationTime || "—" },
+      { field: "Salida", value: tour.departureTime || "—" },
+      { field: "Empresa / Transporte", value: tour.bus || "—" },
+      { field: "Dominio / Patente", value: extraMeta?.vehiclePlate || "—" },
+      { field: "Interno", value: extraMeta?.internalUnit || "—" },
+      { field: "Choferes", value: extraMeta?.drivers || "—" },
+      { field: "Coordinador/a", value: tour.coordinator || "—" },
+      { field: "Tel. Coordinador/a", value: tour.coordinatorPhone || "—" },
+      { field: "Notas", value: extraMeta?.notes || "—" },
+    ],
+  };
 
   const safeDest = (tour.destination || "Viaje").replace(/[^a-zA-Z0-9_-]+/g, "_");
   const safeDate = formatDateAr(tour.date).replace(/\//g, "-");
-  XLSX.writeFile(wb, `Manifiesto_CNRT_${safeDest}_${safeDate}.xlsx`);
+  downloadPrettyExcel(`Manifiesto_CNRT_${safeDest}_${safeDate}`, [
+    manifestSheet,
+    summarySheet,
+    metaSheet,
+  ]);
 }

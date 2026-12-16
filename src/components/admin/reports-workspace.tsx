@@ -94,7 +94,6 @@ import type {
 import { parseFirestoreDate } from "@/lib/reservation-utils";
 import {
   ZERO_CURRENCY_TOTAL,
-  buildReportsCsv,
   computeReportAnalytics,
   formatCompactAxisCurrency,
   formatReportCurrency,
@@ -103,6 +102,13 @@ import {
   type ReportsRawData,
 } from "@/lib/reports-utils";
 import { MonthlyReportArchive } from "./monthly-report-archive";
+import {
+  downloadPrettyCsv,
+  downloadPrettyExcel,
+  type ExportCellFormat,
+  type ExportSheetConfig,
+} from "@/lib/pretty-export";
+import { ExportMenuButton } from "@/components/admin/export-menu-button";
 
 type PeriodPreset = "this-month" | "last-3m" | "last-6m" | "this-year" | "all";
 type ReportSectionKey = "trend" | "composition" | "trips" | "sellers";
@@ -579,17 +585,238 @@ export function ReportsWorkspace({ initialData, initialDateRange }: ReportsWorks
     }
   };
 
+  const buildReportsExportSheets = (): ExportSheetConfig[] => {
+    if (!analytics) return [];
+    const moneyFmt: ExportCellFormat =
+      currency === "USD" ? "currency_usd_int" : "currency_ars_int";
+    const marginGlobal =
+      currency === "USD" ? analytics.profitMarginUSD : analytics.profitMarginARS;
+    const periodSubtitle =
+      dateRange?.from && dateRange?.to
+        ? `Período: ${dateRange.from.toLocaleDateString("es-AR")} al ${dateRange.to.toLocaleDateString("es-AR")} · Moneda: ${currency}`
+        : `Período: Histórico completo · Moneda: ${currency}`;
+
+    const tripRows = analytics.tripReports.map((tr) => {
+      const margin = currency === "USD" ? tr.marginPercentUSD : tr.marginPercentARS;
+      return {
+        destination: tr.tour.destination,
+        status: tr.isFinished ? "Finalizado" : "Activo",
+        date: tr.tourDate ? tr.tourDate.toLocaleDateString("es-AR") : "Sin fecha",
+        reservations: tr.reservationCount,
+        pax: tr.paxCount,
+        income: Math.round(tr.income[currency]),
+        hotel: Math.round(tr.hotelCost[currency]),
+        transport: Math.round(tr.transportCost[currency]),
+        extras: Math.round(tr.extrasCost[currency]),
+        commissions: Math.round(tr.commissionsPaid[currency]),
+        totalExpenses: Math.round(tr.totalExpenses[currency]),
+        netProfit: Math.round(tr.netProfit[currency]),
+        margin: Number(margin.toFixed(1)),
+      };
+    });
+
+    const sumTrip = <K extends keyof (typeof tripRows)[number]>(key: K): number =>
+      tripRows.reduce((acc, r) => acc + (Number(r[key]) || 0), 0);
+
+    const totalTripIncome = sumTrip("income");
+    const totalTripNet = sumTrip("netProfit");
+    const totalTripMargin = totalTripIncome > 0 ? (totalTripNet / totalTripIncome) * 100 : 0;
+
+    const tripsSheet: ExportSheetConfig = {
+      name: "Rentabilidad por Viaje",
+      title: `Reporte Financiero — Rentabilidad por Viaje (${currency})`,
+      subtitle: periodSubtitle,
+      kpis: [
+        {
+          label: `Ingresos (${currency})`,
+          value: formatReportCurrency(analytics.totalIncome[currency], currency),
+          tone: "info",
+        },
+        {
+          label: `Gastos (${currency})`,
+          value: formatReportCurrency(analytics.totalExpenses[currency], currency),
+          tone: "warning",
+        },
+        {
+          label: `Ganancia Neta (${currency})`,
+          value: formatReportCurrency(analytics.netProfit[currency], currency),
+          tone: analytics.netProfit[currency] >= 0 ? "success" : "danger",
+        },
+        {
+          label: "Margen Global",
+          value: `${marginGlobal.toFixed(1)}%`,
+          tone: marginGlobal >= 20 ? "success" : marginGlobal > 0 ? "info" : "danger",
+        },
+        {
+          label: "Pasajeros / Reservas",
+          value: `${analytics.totalPax.toLocaleString("es-AR")} pax (${analytics.totalReservations})`,
+          tone: "neutral",
+        },
+      ],
+      columns: [
+        { key: "destination", header: "Viaje / Destino", minWidth: 24, maxWidth: 36 },
+        {
+          key: "status",
+          header: "Estado",
+          align: "center",
+          minWidth: 12,
+          tone: (v) => (v === "Activo" ? "info" : "neutral"),
+        },
+        { key: "date", header: "Fecha Salida", align: "center", minWidth: 13 },
+        { key: "reservations", header: "Reservas", format: "integer", minWidth: 10 },
+        { key: "pax", header: "Pasajeros", format: "integer", minWidth: 10 },
+        { key: "income", header: `Ingresos (${currency})`, format: moneyFmt, minWidth: 16 },
+        { key: "hotel", header: `Hotel (${currency})`, format: moneyFmt, minWidth: 14 },
+        { key: "transport", header: `Transporte (${currency})`, format: moneyFmt, minWidth: 15 },
+        { key: "extras", header: `Extras (${currency})`, format: moneyFmt, minWidth: 14 },
+        { key: "commissions", header: `Comisiones (${currency})`, format: moneyFmt, minWidth: 15 },
+        { key: "totalExpenses", header: `Gastos Totales (${currency})`, format: moneyFmt, minWidth: 16 },
+        {
+          key: "netProfit",
+          header: `Ganancia Neta (${currency})`,
+          format: moneyFmt,
+          minWidth: 16,
+          tone: (v) => (Number(v) > 0 ? "success" : Number(v) < 0 ? "danger" : "neutral"),
+        },
+        {
+          key: "margin",
+          header: "Margen %",
+          format: "percent",
+          minWidth: 11,
+          tone: (v) => (Number(v) >= 20 ? "success" : Number(v) < 0 ? "danger" : undefined),
+        },
+      ],
+      rows: tripRows,
+      totalsRow:
+        tripRows.length > 0
+          ? {
+              destination: "TOTALES VIAJES",
+              status: `${tripRows.length} viajes`,
+              date: "",
+              reservations: sumTrip("reservations"),
+              pax: sumTrip("pax"),
+              income: totalTripIncome,
+              hotel: sumTrip("hotel"),
+              transport: sumTrip("transport"),
+              extras: sumTrip("extras"),
+              commissions: sumTrip("commissions"),
+              totalExpenses: sumTrip("totalExpenses"),
+              netProfit: totalTripNet,
+              margin: Number(totalTripMargin.toFixed(1)),
+            }
+          : undefined,
+    };
+
+    const monthlyRows = analytics.monthlySeries.map((pt) => {
+      const inc = currency === "USD" ? pt.incomeUSD : pt.incomeARS;
+      const exp = currency === "USD" ? pt.expensesUSD : pt.expensesARS;
+      const prof = currency === "USD" ? pt.profitUSD : pt.profitARS;
+      const m = inc > 0 ? (prof / inc) * 100 : 0;
+      return {
+        month: pt.label,
+        income: Math.round(inc),
+        expenses: Math.round(exp),
+        profit: Math.round(prof),
+        margin: Number(m.toFixed(1)),
+      };
+    });
+
+    const monthlyIncomeSum = monthlyRows.reduce((s, r) => s + r.income, 0);
+    const monthlyExpSum = monthlyRows.reduce((s, r) => s + r.expenses, 0);
+    const monthlyProfSum = monthlyRows.reduce((s, r) => s + r.profit, 0);
+
+    const monthlySheet: ExportSheetConfig = {
+      name: "Evolución Mensual",
+      title: `Evolución Financiera Mensual (${currency})`,
+      subtitle: periodSubtitle,
+      columns: [
+        { key: "month", header: "Mes", align: "center", minWidth: 14 },
+        { key: "income", header: `Ingresos (${currency})`, format: moneyFmt, minWidth: 18 },
+        { key: "expenses", header: `Gastos (${currency})`, format: moneyFmt, minWidth: 18 },
+        {
+          key: "profit",
+          header: `Ganancia Neta (${currency})`,
+          format: moneyFmt,
+          minWidth: 18,
+          tone: (v) => (Number(v) > 0 ? "success" : Number(v) < 0 ? "danger" : "neutral"),
+        },
+        { key: "margin", header: "Margen %", format: "percent", minWidth: 12 },
+      ],
+      rows: monthlyRows,
+      totalsRow:
+        monthlyRows.length > 0
+          ? {
+              month: "TOTALES",
+              income: monthlyIncomeSum,
+              expenses: monthlyExpSum,
+              profit: monthlyProfSum,
+              margin:
+                monthlyIncomeSum > 0
+                  ? Number(((monthlyProfSum / monthlyIncomeSum) * 100).toFixed(1))
+                  : 0,
+            }
+          : undefined,
+    };
+
+    const sellerRows = analytics.sellerPerformance.map((s) => ({
+      sellerName: s.sellerName,
+      reservations: s.reservationsCount,
+      pax: s.paxCount,
+      sales: Math.round(s.salesTotal[currency]),
+      commissions: Math.round(s.commissionTotal[currency]),
+    }));
+
+    const sellersSheet: ExportSheetConfig = {
+      name: "Vendedores",
+      title: `Rendimiento por Vendedor (${currency})`,
+      subtitle: periodSubtitle,
+      columns: [
+        { key: "sellerName", header: "Vendedor / Canal", minWidth: 26 },
+        { key: "reservations", header: "Reservas", format: "integer", minWidth: 12 },
+        { key: "pax", header: "Pasajeros", format: "integer", minWidth: 12 },
+        { key: "sales", header: `Ventas (${currency})`, format: moneyFmt, minWidth: 18 },
+        { key: "commissions", header: `Comisiones (${currency})`, format: moneyFmt, minWidth: 18 },
+      ],
+      rows: sellerRows,
+      totalsRow:
+        sellerRows.length > 0
+          ? {
+              sellerName: "TOTALES",
+              reservations: sellerRows.reduce((s, r) => s + r.reservations, 0),
+              pax: sellerRows.reduce((s, r) => s + r.pax, 0),
+              sales: sellerRows.reduce((s, r) => s + r.sales, 0),
+              commissions: sellerRows.reduce((s, r) => s + r.commissions, 0),
+            }
+          : undefined,
+    };
+
+    return [tripsSheet, monthlySheet, sellersSheet];
+  };
+
+  const handleExportExcel = () => {
+    const sheets = buildReportsExportSheets();
+    if (sheets.length === 0) return;
+    downloadPrettyExcel(
+      `Reporte_Financiero_${currency}_${new Date().toISOString().slice(0, 10)}`,
+      sheets
+    );
+    toast({
+      title: "Excel financiero descargado",
+      description: "Incluye 3 hojas con diseño: Rentabilidad, Evolución Mensual y Vendedores.",
+    });
+  };
+
   const handleExportCsv = () => {
-    if (!analytics) return;
-    const csv = buildReportsCsv(analytics, currency);
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Reporte_Financiero_${currency}_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast({ title: "CSV exportado", description: "Podés abrirlo en Excel o Google Sheets." });
+    const sheets = buildReportsExportSheets();
+    if (sheets.length === 0) return;
+    downloadPrettyCsv(
+      `Reporte_Financiero_${currency}_${new Date().toISOString().slice(0, 10)}`,
+      sheets[0]
+    );
+    toast({
+      title: "CSV prolijo exportado",
+      description: "Columnas separadas y totales listos para Excel o Google Sheets.",
+    });
   };
 
   if (isLoading || !analytics) {
@@ -964,15 +1191,11 @@ export function ReportsWorkspace({ initialData, initialDateRange }: ReportsWorks
                 </>
               )}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-9 gap-1.5 rounded-xl text-xs"
-              onClick={handleExportCsv}
-            >
-              <Download className="w-3.5 h-3.5" /> Exportar CSV
-            </Button>
+            <ExportMenuButton
+              onExportExcel={handleExportExcel}
+              onExportCsv={handleExportCsv}
+              className="h-9 rounded-xl text-xs"
+            />
             <Button
               type="button"
               variant="outline"

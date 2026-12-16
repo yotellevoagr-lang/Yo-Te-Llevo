@@ -52,10 +52,12 @@ import {
   HeartPulse,
   CheckCircle2,
   QrCode,
+  MessageCircle,
 } from "lucide-react";
 import { linkWithCredential, EmailAuthProvider } from "firebase/auth";
 import { TwoFactorManager } from "@/components/security/two-factor-manager";
 import { useNotificationHighlight } from "@/hooks/use-notification-highlight";
+import { useFeatureVisibility } from "@/hooks/use-feature-visibility";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -72,6 +74,7 @@ import { PassengerForm } from "@/components/admin/passenger-form";
 
 export default function ProfilePage() {
   const { user, loading, userRole, firebaseUser, securityPolicies } = useAuth();
+  const { visibility } = useFeatureVisibility();
   const router = useRouter();
   const { toast } = useToast();
   const [passenger, setPassenger] = useState<Passenger | null>(null);
@@ -453,12 +456,22 @@ export default function ProfilePage() {
                       Mis Viajes y Pases QR
                     </Link>
                   </Button>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href="/profile/benefits">
-                      <Gift className="w-4 h-4 mr-1.5" />
-                      Mis Beneficios
-                    </Link>
-                  </Button>
+                  {visibility.benefitsClients && (
+                    <Button asChild size="sm" variant="outline">
+                      <Link href="/profile/benefits">
+                        <Gift className="w-4 h-4 mr-1.5" />
+                        Mis Beneficios
+                      </Link>
+                    </Button>
+                  )}
+                  {visibility.communityClients && (
+                    <Button asChild size="sm" variant="outline">
+                      <Link href="/community">
+                        <MessageCircle className="w-4 h-4 mr-1.5" />
+                        Comunidad
+                      </Link>
+                    </Button>
+                  )}
                   <Button asChild size="sm" variant="outline">
                     <Link href="/tours">
                       <Compass className="w-4 h-4 mr-1.5" />

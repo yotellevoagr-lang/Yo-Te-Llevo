@@ -52,3 +52,99 @@ export function getDefaultTwoFactorMethod(
   }
   return active[0];
 }
+
+/**
+ * Produces a complete, Firestore-safe AccountTwoFactorConfig where every disabled method
+ * is explicitly cleared so replacing the `twoFactor` map never leaves stale keys behind.
+ */
+export function normalizeTwoFactorConfigForSave(
+  draft?: Partial<AccountTwoFactorConfig> | null,
+  nowIso: string = new Date().toISOString()
+): AccountTwoFactorConfig {
+  const safeDraft: AccountTwoFactorConfig = {
+    enabled: true,
+    totpEnabled: draft?.totpEnabled,
+    secret: draft?.secret,
+    passkeys: Array.isArray(draft?.passkeys) ? draft.passkeys : [],
+    emailOtpEnabled: Boolean(draft?.emailOtpEnabled),
+    whatsappOtpEnabled: Boolean(draft?.whatsappOtpEnabled),
+    whatsappPhone: draft?.whatsappPhone,
+    preferredMethod: draft?.preferredMethod,
+    backupCodeHashes: Array.isArray(draft?.backupCodeHashes) ? draft.backupCodeHashes : [],
+    enabledAt: draft?.enabledAt,
+    lastVerifiedAt: draft?.lastVerifiedAt,
+  };
+
+  // If the caller explicitly disabled 2FA wholesale (enabled === false and no explicit re-enable),
+  // compute active methods against the remaining configured fields unless all are cleared.
+  const stillActive =
+    draft?.enabled === false &&
+    draft?.totpEnabled === false &&
+    !draft?.emailOtpEnabled &&
+    !draft?.whatsappOtpEnabled &&
+    (!draft?.passkeys || draft.passkeys.length === 0)
+      ? []
+      : getActiveTwoFactorMethods(safeDraft);
+
+  if (stillActive.length === 0) {
+    return {
+      enabled: false,
+      totpEnabled: false,
+      secret: "",
+      passkeys: [],
+      emailOtpEnabled: false,
+      whatsappOtpEnabled: false,
+      whatsappPhone: "",
+      backupCodeHashes: [],
+      lastVerifiedAt: nowIso,
+    };
+  }
+
+  const hasTotp = stillActive.includes("totp");
+  const hasPasskey = stillActive.includes("passkey");
+  const hasEmail = stillActive.includes("email");
+  const hasWhatsapp = stillActive.includes("whatsapp");
+  const preferredMethod =
+    draft?.preferredMethod && stillActive.includes(draft.preferredMethod)
+      ? draft.preferredMethod
+      : stillActive[0];
+
+  return {
+    enabled: true,
+    totpEnabled: hasTotp,
+    secret: hasTotp ? (draft?.secret || "").trim() : "",
+    passkeys: hasPasskey && Array.isArray(draft?.passkeys) ? draft.passkeys : [],
+    emailOtpEnabled: hasEmail,
+    whatsappOtpEnabled: hasWhatsapp,
+    whatsappPhone: hasWhatsapp ? (draft?.whatsappPhone || "").trim() : "",
+    preferredMethod,
+    backupCodeHashes: Array.isArray(draft?.backupCodeHashes) ? draft.backupCodeHashes : [],
+    enabledAt: draft?.enabledAt || nowIso,
+    lastVerifiedAt: nowIso,
+  };
+}
+
+export interface TwoFactorLoginPolicyContext {
+  employees?: { twoFactorMode?: "disabled" | "optional" | "required" | string };
+  clients?: { twoFactorOptional?: boolean };
+}
+
+/**
+ * Determines whether login must challenge the user with 2FA, honoring both the user's
+ * authoritative 2FA config and the active role security policies.
+ */
+export function shouldRequireTwoFactorAtLogin(params: {
+  role: "admin" | "employee" | "client";
+  twoFactor?: AccountTwoFactorConfig | null;
+  policies?: TwoFactorLoginPolicyContext | null;
+}): boolean {
+  if (!hasActiveTwoFactor(params.twoFactor)) return false;
+  if (params.role === "employee" && params.policies?.employees?.twoFactorMode === "disabled") {
+    return false;
+  }
+  if (params.role === "client" && params.policies?.clients?.twoFactorOptional === false) {
+    return false;
+  }
+  return true;
+}
+

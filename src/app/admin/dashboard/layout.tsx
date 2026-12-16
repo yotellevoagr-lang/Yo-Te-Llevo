@@ -1,9 +1,8 @@
-
 "use client";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Settings,
   Ticket,
@@ -19,8 +18,6 @@ import {
   Briefcase,
   Calendar,
   Receipt,
-  Archive,
-  Bot,
   ThumbsUp,
   MessageCircle,
   Gift,
@@ -28,9 +25,23 @@ import {
   Activity,
   CloudSun,
   Smartphone,
+  Search,
+  Star,
+  ChevronDown,
+  ChevronRight,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 import type { GeneralSettings } from "@/lib/types";
 import { getDocumentById } from "@/lib/firestore-services";
+import {
+  ADMIN_NAV_GROUPS,
+  filterAdminNavItems,
+  resolvePinnedItems,
+  toggleCollapsedGroup,
+  togglePinnedHref,
+  type AdminNavGroupId,
+} from "@/lib/admin-nav-utils";
 
 import {
   SidebarProvider,
@@ -45,7 +56,7 @@ import {
   SidebarInset,
 } from "@/components/ui/sidebar";
 import { Logo } from "@/components/logo";
-import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useAuth } from "@/components/auth/auth-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { LanguageToggle } from "@/app/language-toggle";
@@ -54,7 +65,20 @@ import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { StaffNotificationBell } from "@/components/notifications/staff-notification-bell";
+import { cn } from "@/lib/utils";
 
+const PINNED_STORAGE_KEY = "ytl_admin_pinned_nav";
+const COLLAPSED_STORAGE_KEY = "ytl_admin_collapsed_nav";
+const DEFAULT_PINS = ["/admin/dashboard/reservations", "/admin/dashboard/trips"];
+
+interface AdminNavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  group: AdminNavGroupId;
+  keywords: string[];
+  devKey?: "showCommunity" | "showBenefits" | "showBilling";
+}
 
 export default function DashboardLayout({
   children,
@@ -63,131 +87,500 @@ export default function DashboardLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, userRole, loading } = useAuth();
+  const { userRole, loading } = useAuth();
   const { t } = useTranslation();
-  const [devFeatures, setDevFeatures] = useState<GeneralSettings['devFeatures']>({});
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const [devFeatures, setDevFeatures] = useState<GeneralSettings["devFeatures"]>({});
+  const [navSearch, setNavSearch] = useState("");
+  const [pinnedHrefs, setPinnedHrefs] = useState<string[]>(DEFAULT_PINS);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    const load = async () => {
-        try {
-            const cached = localStorage.getItem('ytl_general_settings');
-            const settings: GeneralSettings | null = cached ? JSON.parse(cached) : await getDocumentById<GeneralSettings>('settings', 'general');
-            if (settings?.devFeatures) setDevFeatures(settings.devFeatures);
-        } catch {}
+    const loadFromCache = () => {
+      try {
+        const cached = localStorage.getItem("ytl_general_settings");
+        if (cached) {
+          const settings = JSON.parse(cached) as GeneralSettings;
+          if (settings?.devFeatures) setDevFeatures(settings.devFeatures);
+        }
+      } catch {
+        // Ignore parse errors
+      }
     };
-    load();
-    const handler = () => load();
-    window.addEventListener('storage', handler);
-    return () => window.removeEventListener('storage', handler);
+
+    const loadFromFirestore = async () => {
+      loadFromCache();
+      try {
+        const settings = await getDocumentById<GeneralSettings>("settings", "general");
+        if (settings) {
+          if (settings.devFeatures) setDevFeatures(settings.devFeatures);
+          localStorage.setItem("ytl_general_settings", JSON.stringify(settings));
+        }
+      } catch {
+        // Ignore network errors
+      }
+    };
+
+    loadFromFirestore();
+    window.addEventListener("storage", loadFromCache);
+    return () => window.removeEventListener("storage", loadFromCache);
   }, []);
 
-  const baseNavItems = [
-    { href: "/admin/dashboard", label: t('admin_nav.dashboard'), icon: LayoutDashboard },
-    { href: "/admin/dashboard/trips", label: t('admin_nav.trips'), icon: Plane },
-    { href: "/admin/dashboard/flyers", label: t('admin_nav.flyers'), icon: ImageIcon },
-    { href: "/admin/dashboard/reservations", label: t('admin_nav.reservations'), icon: Ticket },
-    { href: "/admin/dashboard/passengers", label: t('admin_nav.passengers'), icon: Users },
-    { href: "/admin/dashboard/employees", label: t('admin_nav.employees'), icon: Briefcase },
-    { href: "/admin/dashboard/sellers", label: t('admin_nav.sellers'), icon: PercentSquare },
-    { href: "/admin/dashboard/community", label: "Comunidad", icon: MessageCircle, devKey: 'showCommunity' as const },
-    { href: "/admin/dashboard/benefits", label: "Beneficios", icon: Gift, devKey: 'showBenefits' as const },
-    { href: "/admin/dashboard/billing", label: "Facturación ARCA", icon: ReceiptText, devKey: 'showBilling' as const },
-    { href: "/admin/dashboard/votes", label: "Votos por Zona", icon: ThumbsUp },
-    { href: "/admin/dashboard/tickets", label: t('admin_nav.tickets'), icon: TicketCheck },
-    { href: "/admin/dashboard/receipts", label: t('admin_nav.receipts'), icon: Receipt },
-    { href: "/admin/dashboard/reports", label: t('admin_nav.reports'), icon: BarChart3 },
-    { href: "/admin/dashboard/calendar", label: t('admin_nav.calendar'), icon: Calendar },
-    { href: "/admin/dashboard/weather", label: t('admin_nav.weather') || "Clima", icon: CloudSun },
-    { href: "/admin/dashboard/whatsapp", label: "WhatsApp API", icon: Smartphone },
-    { href: "/admin/dashboard/analytics", label: "Analítica", icon: Activity },
-    { href: "/admin/dashboard/settings", label: t('admin_nav.settings'), icon: Settings },
-  ];
+  // Load persisted sidebar preferences (pinned + collapsed groups)
+  useEffect(() => {
+    try {
+      const savedPins = localStorage.getItem(PINNED_STORAGE_KEY);
+      if (savedPins) {
+        const parsed = JSON.parse(savedPins);
+        if (Array.isArray(parsed)) setPinnedHrefs(parsed);
+      }
+      const savedCollapsed = localStorage.getItem(COLLAPSED_STORAGE_KEY);
+      if (savedCollapsed) {
+        const parsed = JSON.parse(savedCollapsed);
+        if (parsed && typeof parsed === "object") setCollapsedGroups(parsed);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
-  const navItems = baseNavItems.filter(item => {
-    if (!item.devKey) return true;
-    return devFeatures?.[item.devKey] === true;
-  });
+  // Global Ctrl+K / Cmd+K shortcut to focus sidebar quick search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const baseNavItems: AdminNavItem[] = useMemo(
+    () => [
+      // Operación diaria
+      {
+        href: "/admin/dashboard",
+        label: t("admin_nav.dashboard"),
+        icon: LayoutDashboard,
+        group: "operacion",
+        keywords: ["inicio", "resumen", "panel", "home", "metricas"],
+      },
+      {
+        href: "/admin/dashboard/trips",
+        label: t("admin_nav.trips"),
+        icon: Plane,
+        group: "operacion",
+        keywords: ["tours", "salidas", "paquetes", "destinos", "micros"],
+      },
+      {
+        href: "/admin/dashboard/reservations",
+        label: t("admin_nav.reservations"),
+        icon: Ticket,
+        group: "operacion",
+        keywords: ["reservas", "ventas", "asientos", "butacas", "pagos"],
+      },
+      {
+        href: "/admin/dashboard/passengers",
+        label: t("admin_nav.passengers"),
+        icon: Users,
+        group: "operacion",
+        keywords: ["clientes", "dni", "familias", "viajeros"],
+      },
+      {
+        href: "/admin/dashboard/calendar",
+        label: t("admin_nav.calendar"),
+        icon: Calendar,
+        group: "operacion",
+        keywords: ["fechas", "agenda", "salidas", "mes"],
+      },
+      {
+        href: "/admin/dashboard/weather",
+        label: t("admin_nav.weather") || "Clima",
+        icon: CloudSun,
+        group: "operacion",
+        keywords: ["pronostico", "tiempo", "lluvia", "temperatura"],
+      },
+
+      // Finanzas y Ventas
+      {
+        href: "/admin/dashboard/billing",
+        label: "Facturación ARCA",
+        icon: ReceiptText,
+        group: "finanzas",
+        keywords: ["afip", "facturas", "comprobantes", "cae", "iva", "impuestos"],
+        devKey: "showBilling",
+      },
+      {
+        href: "/admin/dashboard/receipts",
+        label: t("admin_nav.receipts"),
+        icon: Receipt,
+        group: "finanzas",
+        keywords: ["recibos", "comprobantes", "cobros", "pagos"],
+      },
+      {
+        href: "/admin/dashboard/tickets",
+        label: t("admin_nav.tickets"),
+        icon: TicketCheck,
+        group: "finanzas",
+        keywords: ["pases", "qr", "boarding", "embarque", "vouchers"],
+      },
+      {
+        href: "/admin/dashboard/reports",
+        label: t("admin_nav.reports"),
+        icon: BarChart3,
+        group: "finanzas",
+        keywords: ["reportes", "exportar", "csv", "excel", "balances", "ganancias"],
+      },
+      {
+        href: "/admin/dashboard/sellers",
+        label: t("admin_nav.sellers"),
+        icon: PercentSquare,
+        group: "finanzas",
+        keywords: ["vendedores", "comisiones", "agentes"],
+      },
+
+      // Clientes y Marketing
+      {
+        href: "/admin/dashboard/community",
+        label: "Comunidad",
+        icon: MessageCircle,
+        group: "clientes",
+        keywords: ["publicaciones", "posts", "novedades", "comentarios", "reacciones"],
+      },
+      {
+        href: "/admin/dashboard/benefits",
+        label: "Beneficios",
+        icon: Gift,
+        group: "clientes",
+        keywords: ["cupones", "descuentos", "promociones", "codigos", "canjes"],
+      },
+      {
+        href: "/admin/dashboard/flyers",
+        label: t("admin_nav.flyers"),
+        icon: ImageIcon,
+        group: "clientes",
+        keywords: ["folletos", "imagenes", "promos", "redes", "banners"],
+      },
+      {
+        href: "/admin/dashboard/votes",
+        label: "Votos por Zona",
+        icon: ThumbsUp,
+        group: "clientes",
+        keywords: ["encuestas", "zonas", "embarque", "sugerencias"],
+      },
+      {
+        href: "/admin/dashboard/whatsapp",
+        label: "WhatsApp API",
+        icon: Smartphone,
+        group: "clientes",
+        keywords: ["mensajes", "bot", "notificaciones", "chat"],
+      },
+
+      // Equipo y Sistema
+      {
+        href: "/admin/dashboard/employees",
+        label: t("admin_nav.employees"),
+        icon: Briefcase,
+        group: "sistema",
+        keywords: ["equipo", "staff", "usuarios", "coordinadores"],
+      },
+      {
+        href: "/admin/dashboard/analytics",
+        label: "Analítica",
+        icon: Activity,
+        group: "sistema",
+        keywords: ["visitas", "trafico", "estadisticas", "conversiones"],
+      },
+      {
+        href: "/admin/dashboard/settings",
+        label: t("admin_nav.settings"),
+        icon: Settings,
+        group: "sistema",
+        keywords: ["configuracion", "ajustes", "seguridad", "2fa", "marca", "colores"],
+      },
+    ],
+    [t]
+  );
+
+  const visibleNavItems = useMemo(
+    () =>
+      baseNavItems.filter((item) => {
+        if (!item.devKey) return true;
+        return devFeatures?.[item.devKey] === true;
+      }),
+    [baseNavItems, devFeatures]
+  );
+
+  const filteredItems = useMemo(
+    () => filterAdminNavItems(visibleNavItems, navSearch),
+    [visibleNavItems, navSearch]
+  );
+
+  const pinnedItems = useMemo(
+    () => resolvePinnedItems(visibleNavItems, pinnedHrefs),
+    [visibleNavItems, pinnedHrefs]
+  );
+
+  const isSearching = navSearch.trim().length > 0;
+
+  const handleTogglePin = (e: React.MouseEvent, href: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const next = togglePinnedHref(pinnedHrefs, href, 6);
+    setPinnedHrefs(next);
+    try {
+      localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleToggleGroup = (groupId: AdminNavGroupId) => {
+    const next = toggleCollapsedGroup(collapsedGroups, groupId);
+    setCollapsedGroups(next);
+    try {
+      localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   useEffect(() => {
-    if (!loading && userRole !== 'admin') {
-      router.replace('/login');
+    if (!loading && userRole !== "admin") {
+      router.replace("/login");
     }
   }, [loading, userRole, router]);
 
-  if (loading || userRole !== 'admin') {
-    return <div className="flex items-center justify-center min-h-screen">{t('loading')}...</div>;
+  if (loading || userRole !== "admin") {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        {t("loading")}...
+      </div>
+    );
   }
 
   const handleLogout = async () => {
     await signOut(auth);
-    // Explicitly clear session data from localStorage
-    localStorage.removeItem('ytl_auth_role');
-    localStorage.removeItem('ytl_available_roles');
-    window.dispatchEvent(new Event("storage")); // Notify other tabs
-    router.replace('/');
-  }
+    localStorage.removeItem("ytl_auth_role");
+    localStorage.removeItem("ytl_available_roles");
+    window.dispatchEvent(new Event("storage"));
+    router.replace("/");
+  };
+
+  const renderNavRow = (item: AdminNavItem, keyPrefix: string) => {
+    const isActive = pathname === item.href;
+    const isPinned = pinnedHrefs.includes(item.href);
+
+    return (
+      <SidebarMenuItem key={`${keyPrefix}-${item.href}`} className="group/navrow relative">
+        <SidebarMenuButton
+          asChild
+          isActive={isActive}
+          tooltip={item.label}
+          className="h-8 pr-8 text-[13px]"
+        >
+          <Link href={item.href}>
+            <item.icon className="h-4 w-4 shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </Link>
+        </SidebarMenuButton>
+        <button
+          type="button"
+          onClick={(e) => handleTogglePin(e, item.href)}
+          title={isPinned ? "Quitar de fijados" : "Fijar arriba"}
+          aria-label={isPinned ? `Quitar ${item.label} de fijados` : `Fijar ${item.label}`}
+          className={cn(
+            "absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md transition-opacity",
+            isPinned
+              ? "opacity-90 hover:opacity-100 text-amber-500"
+              : "opacity-0 group-hover/navrow:opacity-70 hover:!opacity-100 text-muted-foreground hover:text-foreground"
+          )}
+        >
+          <Star className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
+        </button>
+      </SidebarMenuItem>
+    );
+  };
 
   return (
-    <ThemeProvider storageKey="ytl-theme-admin" attribute="class" defaultTheme="light" enableSystem={false}>
+    <ThemeProvider
+      storageKey="ytl-theme-admin"
+      attribute="class"
+      defaultTheme="light"
+      enableSystem={false}
+    >
       <SidebarProvider>
-        <div className="flex min-h-screen">
+        <div className="flex min-h-screen w-full">
           <Sidebar>
             <SidebarContent className="bg-card flex flex-col">
-              <SidebarHeader>
+              <SidebarHeader className="pb-2 space-y-2.5">
                 <Logo />
+                {/* Quick Search Input with Ctrl+K */}
+                <div className="relative px-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input
+                    ref={searchInputRef}
+                    value={navSearch}
+                    onChange={(e) => setNavSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && filteredItems.length > 0) {
+                        e.preventDefault();
+                        router.push(filteredItems[0].href);
+                        setNavSearch("");
+                      } else if (e.key === "Escape") {
+                        setNavSearch("");
+                        searchInputRef.current?.blur();
+                      }
+                    }}
+                    placeholder="Buscar sección..."
+                    className="h-8 pl-8 pr-12 text-xs bg-muted/40 border-border/70 focus-visible:ring-1"
+                  />
+                  {navSearch ? (
+                    <button
+                      type="button"
+                      onClick={() => setNavSearch("")}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      aria-label="Limpiar búsqueda"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground bg-background border border-border/70 rounded">
+                      Ctrl K
+                    </kbd>
+                  )}
+                </div>
               </SidebarHeader>
-              <div className="flex-1 overflow-y-auto">
-                <SidebarMenu>
+
+              <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-3">
+                {/* Quick View Site link */}
+                {!isSearching && (
+                  <SidebarMenu>
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         asChild
-                        tooltip={t('admin_nav.view_site')}
+                        tooltip={t("admin_nav.view_site")}
+                        className="h-8 text-[13px] text-muted-foreground hover:text-foreground"
                       >
                         <Link href="/" target="_blank">
-                          <Globe />
-                          <span>{t('admin_nav.view_site')}</span>
+                          <Globe className="h-4 w-4 shrink-0" />
+                          <span>{t("admin_nav.view_site")}</span>
                         </Link>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
-                  {navItems.map((item) => (
-                    <SidebarMenuItem key={item.label}>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={pathname === item.href}
-                        tooltip={item.label}
-                      >
-                        <Link href={item.href}>
-                          <item.icon />
-                          <span>{item.label}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
+                  </SidebarMenu>
+                )}
+
+                {/* Search Results Mode */}
+                {isSearching ? (
+                  <div className="space-y-1">
+                    <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Resultados ({filteredItems.length})
+                    </p>
+                    {filteredItems.length === 0 ? (
+                      <p className="px-2 py-4 text-xs text-muted-foreground text-center">
+                        No se encontró ninguna sección para &ldquo;{navSearch}&rdquo;
+                      </p>
+                    ) : (
+                      <SidebarMenu>
+                        {filteredItems.map((item) => renderNavRow(item, "search"))}
+                      </SidebarMenu>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {/* Pinned Favorites Section */}
+                    {pinnedItems.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between px-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                            <Star className="h-3 w-3 text-amber-500 fill-amber-500" />
+                            Fijados
+                          </span>
+                        </div>
+                        <SidebarMenu>
+                          {pinnedItems.map((item) => renderNavRow(item, "pin"))}
+                        </SidebarMenu>
+                      </div>
+                    )}
+
+                    {/* Collapsible Category Groups */}
+                    {ADMIN_NAV_GROUPS.map((group) => {
+                      const groupItems = visibleNavItems.filter(
+                        (item) => item.group === group.id
+                      );
+                      if (groupItems.length === 0) return null;
+
+                      const hasActiveChild = groupItems.some(
+                        (item) => pathname === item.href
+                      );
+                      const isCollapsed = Boolean(collapsedGroups[group.id]);
+
+                      return (
+                        <div key={group.id} className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleGroup(group.id)}
+                            aria-expanded={!isCollapsed}
+                            className={cn(
+                              "w-full flex items-center justify-between px-2 py-1 text-[11px] font-semibold uppercase tracking-wider transition-colors rounded-md",
+                              isCollapsed && hasActiveChild
+                                ? "text-primary bg-primary/10 hover:bg-primary/15"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            <span className="truncate">{group.label}</span>
+                            {isCollapsed ? (
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                            )}
+                          </button>
+                          {!isCollapsed && (
+                            <SidebarMenu>
+                              {groupItems.map((item) => renderNavRow(item, group.id))}
+                            </SidebarMenu>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
               </div>
-              <SidebarFooter className="mt-auto">
-                <SidebarMenuItem>
-                    <SidebarMenuButton onClick={handleLogout} tooltip={t('admin_nav.logout')}>
-                        <LogOut />
-                        <span>{t('admin_nav.logout')}</span>
+
+              <SidebarFooter className="mt-auto border-t border-border/60 pt-2">
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      onClick={handleLogout}
+                      tooltip={t("admin_nav.logout")}
+                      className="h-8 text-[13px]"
+                    >
+                      <LogOut className="h-4 w-4 shrink-0" />
+                      <span>{t("admin_nav.logout")}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
+                </SidebarMenu>
               </SidebarFooter>
             </SidebarContent>
           </Sidebar>
-          <div className="flex-1">
+
+          <div className="flex-1 min-w-0">
             <SidebarInset>
-                <header className="flex items-center justify-between h-16 px-6 border-b bg-card">
-                    <div className="flex items-center gap-4">
-                      <SidebarTrigger className="md:hidden" />
-                      <h1 className="text-xl font-semibold">{t('admin_panel')}</h1>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StaffNotificationBell role="admin" />
-                      <LanguageToggle />
-                      <ThemeToggle />
-                    </div>
-                </header>
+              <header className="flex items-center justify-between h-16 px-6 border-b bg-card">
+                <div className="flex items-center gap-4">
+                  <SidebarTrigger className="md:hidden" />
+                  <h1 className="text-xl font-semibold">{t("admin_panel")}</h1>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StaffNotificationBell role="admin" />
+                  <LanguageToggle />
+                  <ThemeToggle />
+                </div>
+              </header>
               <main className="flex-1 p-6 overflow-auto">{children}</main>
             </SidebarInset>
           </div>

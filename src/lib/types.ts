@@ -196,10 +196,40 @@ export interface GeneralSettings {
         showBenefits?: boolean;
         showBilling?: boolean;
     };
+    featureVisibility?: {
+        communityClients?: boolean;
+        communityEmployees?: boolean;
+        benefitsClients?: boolean;
+        benefitsEmployees?: boolean;
+    };
     themeColors?: {
         primaryHex?: string;
         darkPrimaryHex?: string;
     };
+    fallbackCarouselImages?: FallbackCarouselImage[];
+}
+
+export interface FallbackCarouselImage {
+    id: string;
+    url: string;
+    title?: string;
+    subtitle?: string;
+    linkUrl?: string;
+}
+
+export type ArcaInvoiceTemplate = 'ejecutivo' | 'moderno' | 'clasico' | 'turismo';
+
+export interface ArcaInvoiceDesign {
+    template: ArcaInvoiceTemplate;
+    primaryColor?: string;
+    secondaryColor?: string;
+    logoUrl?: string;
+    useSiteLogo?: boolean;
+    showLogo?: boolean;
+    tagline?: string;
+    showVoucherColorIdentity?: boolean;
+    showCornerAccent?: boolean;
+    showSummaryBanner?: boolean;
 }
 
 export interface ArcaSettings {
@@ -223,6 +253,7 @@ export interface ArcaSettings {
     footerNote?: string;
     autoDownloadPdf?: boolean;
     includeDuplicateCopy?: boolean;
+    invoiceDesign?: ArcaInvoiceDesign;
 }
 
 export interface ArcaInvoiceItem {
@@ -850,7 +881,28 @@ export interface LocationVote {
     createdAt: Date;
 }
 
-export type ReactionType = 'like' | 'love';
+export type ReactionType = 'like' | 'love' | 'fire' | 'party';
+
+export type CommunityPostCategory =
+    | 'novedad'
+    | 'promo'
+    | 'viaje'
+    | 'encuesta'
+    | 'galeria'
+    | 'aviso';
+
+export interface CommunityPollOption {
+    id: string;
+    label: string;
+    votes: number;
+}
+
+export interface CommunityPoll {
+    question: string;
+    options: CommunityPollOption[];
+    totalVotes: number;
+    closesAt?: Date | string | null;
+}
 
 export interface CommunityReaction {
     id: string;
@@ -866,6 +918,7 @@ export interface CommunityComment {
     userId: string;
     userName: string;
     userAvatar?: string;
+    userRole?: 'admin' | 'employee' | 'client';
     createdAt: Date;
     parentId?: string;
 }
@@ -874,11 +927,16 @@ export interface CommunityPost {
     id: string;
     title?: string;
     content: string;
+    category?: CommunityPostCategory;
+    pinned?: boolean;
+    commentsEnabled?: boolean;
     media?: {
         url: string;
         type: 'image' | 'video';
     }[];
     benefitId?: string;
+    tripId?: string;
+    poll?: CommunityPoll | null;
     visibility: 'public' | 'registered';
     status: 'active' | 'archived';
     createdBy: {
@@ -891,21 +949,40 @@ export interface CommunityPost {
     reactionSummary: {
         likes: number;
         loves: number;
+        fires?: number;
+        parties?: number;
     };
     commentCount: number;
 }
 
 export type DiscountType = 'percentage' | 'fixed';
-export type BenefitStatus = 'active' | 'expired' | 'exhausted' | 'draft';
-export type VisibilityScope = 'public' | 'registered';
+export type BenefitStatus = 'active' | 'inactive' | 'expired' | 'exhausted' | 'draft';
+export type VisibilityScope = 'public' | 'registered' | 'private';
 export type EligibleAudience = 'all' | 'selected' | 'recurrent';
+export type BenefitCategory =
+    | 'temporada'
+    | 'bienvenida'
+    | 'fidelidad'
+    | 'cumpleanos'
+    | 'grupos'
+    | 'relampago'
+    | 'general';
+
+export type CouponLayoutPreset = 'minimal' | 'bold' | 'elegant' | 'ticket' | 'promo';
+export type CouponPatternStyle = 'none' | 'dots' | 'stripes' | 'waves' | 'grid';
 
 export interface BenefitDesign {
     backgroundColor?: string;
+    secondaryColor?: string;
     textColor?: string;
     accentColor?: string;
     backgroundImageUrl?: string;
-    layoutPreset?: 'minimal' | 'bold' | 'elegant';
+    layoutPreset?: CouponLayoutPreset;
+    pattern?: CouponPatternStyle;
+    badgeText?: string;
+    footerText?: string;
+    showLogo?: boolean;
+    showDashedCut?: boolean;
 }
 
 export interface Benefit {
@@ -913,8 +990,15 @@ export interface Benefit {
     code: string;
     title: string;
     description: string;
+    category?: BenefitCategory;
     discountType: DiscountType;
     discountValue: number;
+    minPurchaseAmount?: number;
+    minPassengers?: number;
+    applicableCategories?: string[];
+    stackable?: boolean;
+    featured?: boolean;
+    terms?: string;
     maxUsesTotal: number;
     currentUsesTotal: number;
     maxUsesPerPassenger: number;
@@ -923,15 +1007,15 @@ export interface Benefit {
     eligibleAudience: EligibleAudience;
     selectedPassengerIds: string[];
     visibilityScope: VisibilityScope;
-    publishToCommunity: boolean;
+    publishToCommunity?: boolean;
     communityPostId?: string;
     status: BenefitStatus;
     validFrom: Date;
     validUntil: Date;
-    autoApply: boolean;
+    autoApply?: boolean;
     design?: BenefitDesign;
     createdAt: Date;
-    createdBy: string;
+    createdBy: string | { uid: string; name: string };
 }
 
 export interface BenefitRedemption {
@@ -944,7 +1028,10 @@ export interface BenefitRedemption {
     tripId?: string;
     discountApplied: number;
     discountType: DiscountType;
+    orderAmount?: number;
+    savingsAmount?: number;
     usedAt: Date;
+    appliedAt?: Date;
     appliedBy: string;
     source: 'manual' | 'auto' | 'booking';
 }
@@ -955,8 +1042,15 @@ export interface PassengerBenefit {
     benefitCode: string;
     title: string;
     description: string;
+    category?: BenefitCategory;
     discountType: DiscountType;
     discountValue: number;
+    minPurchaseAmount?: number;
+    minPassengers?: number;
+    terms?: string;
+    featured?: boolean;
+    giftedBy?: string;
+    design?: BenefitDesign;
     status: 'available' | 'used' | 'expired';
     applicableTripIds: string[];
     remainingUses: number;

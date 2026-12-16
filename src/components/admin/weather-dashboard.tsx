@@ -88,10 +88,16 @@ import {
   loadWeatherRegistry,
   saveWeatherRegistry,
   buildWeatherLogEntry,
-  exportWeatherRegistryCsv,
 } from "@/lib/weather-service";
 import { WeatherIcon } from "./weather-icon";
 import { cn } from "@/lib/utils";
+import {
+  downloadPrettyCsv,
+  downloadPrettyExcel,
+  formatIsoDateForDisplay,
+  type ExportSheetConfig,
+} from "@/lib/pretty-export";
+import { ExportMenuButton } from "@/components/admin/export-menu-button";
 
 function formatShortDate(dateIso: string, lang: "es" | "en"): { dayName: string; dateNum: string; full: string } {
   if (!dateIso) return { dayName: "", dateNum: "", full: "" };
@@ -456,16 +462,178 @@ export function WeatherDashboard() {
     }
   };
 
+  const buildWeatherExportSheets = (): ExportSheetConfig[] => {
+    const list = filteredRegistry.length > 0 ? filteredRegistry : registry;
+    const linkedCount = list.filter((e) => Boolean(e.linkedTourName)).length;
+    const minTempAll =
+      list.length > 0 ? Math.min(...list.map((e) => e.summary16d.minTemp16d)) : 0;
+    const maxTempAll =
+      list.length > 0 ? Math.max(...list.map((e) => e.summary16d.maxTemp16d)) : 0;
+
+    const summaryRows = list.map((e) => {
+      const cond = interpretWmoCode(e.currentSnapshot.weatherCode, lang).label;
+      return {
+        savedAt: formatIsoDateForDisplay(e.savedAt),
+        location: e.location.name,
+        region: e.location.admin1 || "—",
+        country: e.location.country,
+        linkedTour: e.linkedTourName || "—",
+        currentTemp: Number(e.currentSnapshot.temperature.toFixed(1)),
+        condition: cond,
+        min16d: Number(e.summary16d.minTemp16d.toFixed(1)),
+        max16d: Number(e.summary16d.maxTemp16d.toFixed(1)),
+        rain16d: Number(e.summary16d.totalPrecipitationMm.toFixed(1)),
+        rainyDays: e.summary16d.rainyDaysCount,
+        maxWind: Math.round(e.summary16d.maxWindKmh),
+        maxUv: Number(e.summary16d.maxUvIndex.toFixed(1)),
+        note: e.note || "",
+      };
+    });
+
+    const summarySheet: ExportSheetConfig = {
+      name: isEn ? "Weather Registry" : "Registros de Clima",
+      title: isEn
+        ? "Weather Registry — 16-Day Forecast Summary"
+        : "Registro Meteorológico — Resumen de 16 Días",
+      subtitle: registrySearch.trim()
+        ? `${isEn ? "Filter" : "Filtro"}: "${registrySearch.trim()}"`
+        : isEn
+        ? "All saved destination forecasts"
+        : "Todos los pronósticos guardados de destinos",
+      kpis: [
+        {
+          label: isEn ? "Saved Destinations" : "Destinos Guardados",
+          value: String(list.length),
+          tone: "info",
+        },
+        {
+          label: isEn ? "Linked to Trips" : "Con Viaje Asociado",
+          value: String(linkedCount),
+          tone: "success",
+        },
+        {
+          label: isEn ? "16d Lowest Temp" : "Mínima 16d",
+          value: `${minTempAll.toFixed(1)} °C`,
+          tone: "info",
+        },
+        {
+          label: isEn ? "16d Highest Temp" : "Máxima 16d",
+          value: `${maxTempAll.toFixed(1)} °C`,
+          tone: maxTempAll >= 34 ? "warning" : "neutral",
+        },
+      ],
+      columns: [
+        { key: "savedAt", header: isEn ? "Saved At" : "Fecha Registro", align: "center", minWidth: 17 },
+        { key: "location", header: isEn ? "Location" : "Ubicación", minWidth: 20 },
+        { key: "region", header: isEn ? "Region" : "Provincia / Región", minWidth: 18 },
+        { key: "country", header: isEn ? "Country" : "País", minWidth: 13 },
+        { key: "linkedTour", header: isEn ? "Linked Trip" : "Viaje Asociado", minWidth: 22 },
+        { key: "currentTemp", header: isEn ? "Current (°C)" : "Temp. Actual (°C)", format: "number", minWidth: 15 },
+        { key: "condition", header: isEn ? "Condition" : "Condición", minWidth: 18 },
+        { key: "min16d", header: isEn ? "16d Min (°C)" : "Mín. 16d (°C)", format: "number", minWidth: 13 },
+        { key: "max16d", header: isEn ? "16d Max (°C)" : "Máx. 16d (°C)", format: "number", minWidth: 13 },
+        { key: "rain16d", header: isEn ? "16d Rain (mm)" : "Lluvia 16d (mm)", format: "number", minWidth: 15 },
+        {
+          key: "rainyDays",
+          header: isEn ? "Rainy Days" : "Días c/ Lluvia",
+          format: "integer",
+          align: "center",
+          minWidth: 13,
+          tone: (v) => (Number(v) >= 8 ? "danger" : Number(v) >= 4 ? "warning" : "success"),
+        },
+        {
+          key: "maxWind",
+          header: isEn ? "Max Wind (km/h)" : "Viento Máx. (km/h)",
+          format: "integer",
+          minWidth: 16,
+          tone: (v) => (Number(v) >= 55 ? "danger" : Number(v) >= 35 ? "warning" : undefined),
+        },
+        {
+          key: "maxUv",
+          header: isEn ? "Max UV" : "UV Máx.",
+          format: "number",
+          minWidth: 10,
+          tone: (v) => (Number(v) >= 8 ? "danger" : Number(v) >= 6 ? "warning" : undefined),
+        },
+        { key: "note", header: isEn ? "Note" : "Observación", wrap: true, minWidth: 20, maxWidth: 40 },
+      ],
+      rows: summaryRows,
+    };
+
+    const dailyRows = list.flatMap((entry) =>
+      (entry.dailyPreview || []).map((day) => ({
+        location: entry.location.name,
+        linkedTour: entry.linkedTourName || "—",
+        date: formatIsoDateForDisplay(day.date),
+        condition: interpretWmoCode(day.weatherCode, lang).label,
+        tempMin: Number(day.tempMin.toFixed(1)),
+        tempMax: Number(day.tempMax.toFixed(1)),
+        precipProb: Math.round(day.precipProbMax),
+        precipSum: Number(day.precipSum.toFixed(1)),
+        windMax: Math.round(day.windMax),
+        uvMax: Number(day.uvMax.toFixed(1)),
+      }))
+    );
+
+    const dailySheet: ExportSheetConfig = {
+      name: isEn ? "16-Day Daily Detail" : "Detalle 16 Días",
+      title: isEn
+        ? "16-Day Detailed Weather Forecast"
+        : "Detalle Diario del Pronóstico (16 Días)",
+      subtitle: isEn
+        ? "Day-by-day breakdown for each saved location"
+        : "Desglose día por día de cada destino guardado",
+      columns: [
+        { key: "location", header: isEn ? "Location" : "Destino", minWidth: 20 },
+        { key: "linkedTour", header: isEn ? "Linked Trip" : "Viaje Asociado", minWidth: 22 },
+        { key: "date", header: isEn ? "Date" : "Fecha", align: "center", minWidth: 13 },
+        { key: "condition", header: isEn ? "Condition" : "Condición", minWidth: 20 },
+        { key: "tempMin", header: isEn ? "Min (°C)" : "Mín. (°C)", format: "number", minWidth: 11 },
+        { key: "tempMax", header: isEn ? "Max (°C)" : "Máx. (°C)", format: "number", minWidth: 11 },
+        {
+          key: "precipProb",
+          header: isEn ? "Rain Prob %" : "Prob. Lluvia %",
+          format: "percent",
+          minWidth: 14,
+          tone: (v) => (Number(v) >= 70 ? "danger" : Number(v) >= 40 ? "warning" : undefined),
+        },
+        { key: "precipSum", header: isEn ? "Rain (mm)" : "Lluvia (mm)", format: "number", minWidth: 12 },
+        { key: "windMax", header: isEn ? "Wind (km/h)" : "Viento (km/h)", format: "integer", minWidth: 14 },
+        { key: "uvMax", header: isEn ? "Max UV" : "UV Máx.", format: "number", minWidth: 10 },
+      ],
+      rows: dailyRows,
+    };
+
+    return dailyRows.length > 0 ? [summarySheet, dailySheet] : [summarySheet];
+  };
+
+  const handleExportExcel = () => {
+    if (registry.length === 0) return;
+    downloadPrettyExcel(
+      `Registro_Clima_16_Dias_${new Date().toISOString().slice(0, 10)}`,
+      buildWeatherExportSheets()
+    );
+    toast({
+      title: isEn ? "Styled Excel downloaded" : "Excel de clima descargado",
+      description: isEn
+        ? "Includes summary and 16-day daily breakdown."
+        : "Incluye resumen y detalle diario de los 16 días con diseño.",
+    });
+  };
+
   const handleExportCsv = () => {
     if (registry.length === 0) return;
-    const csv = exportWeatherRegistryCsv(registry, lang);
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `registro-clima-16-dias-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const sheets = buildWeatherExportSheets();
+    downloadPrettyCsv(
+      `Registro_Clima_16_Dias_${new Date().toISOString().slice(0, 10)}`,
+      sheets[0]
+    );
+    toast({
+      title: isEn ? "Clean CSV exported" : "CSV prolijo exportado",
+      description: isEn
+        ? "UTF-8 file with properly separated columns."
+        : "Archivo UTF-8 con columnas separadas correctamente.",
+    });
   };
 
   const currentWmo = useMemo(
@@ -1598,16 +1766,12 @@ export function WeatherDashboard() {
                 />
               </div>
               <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleExportCsv}
+                <ExportMenuButton
+                  onExportExcel={handleExportExcel}
+                  onExportCsv={handleExportCsv}
                   disabled={registry.length === 0}
-                  className="gap-1.5"
-                >
-                  <Download className="h-4 w-4" />
-                  {isEn ? "Export CSV" : "Exportar CSV"}
-                </Button>
+                  lang={lang}
+                />
                 <Button
                   size="sm"
                   onClick={() => setActiveTab("forecast")}

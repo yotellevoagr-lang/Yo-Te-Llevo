@@ -51,7 +51,11 @@ export default function DevPanelPage() {
         setSaving(true);
         try {
             const current = await getDocumentById<GeneralSettings>('settings', 'general') || {};
-            await saveDocument('settings', { ...current, devFeatures: features }, 'general');
+            const updated = { ...current, devFeatures: features };
+            await saveDocument('settings', updated, 'general');
+            try {
+                localStorage.setItem('ytl_general_settings', JSON.stringify(updated));
+            } catch {}
             window.dispatchEvent(new Event('storage'));
             toast({ title: "Guardado", description: "Configuración del panel guardada correctamente." });
         } catch {

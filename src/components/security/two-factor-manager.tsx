@@ -41,7 +41,7 @@ import {
 } from "lucide-react";
 import type { AccountTwoFactorConfig, TwoFactorMethod, TwoFactorPasskey } from "@/lib/types";
 import { auth } from "@/lib/firebase";
-import { saveDocument } from "@/lib/firestore-services";
+import { saveAccountTwoFactorConfig } from "@/lib/firestore-services";
 import { recordSecurityEvent } from "@/lib/security-audit";
 import {
   getActiveTwoFactorMethods,
@@ -141,6 +141,7 @@ export function TwoFactorManager({
 
   // One-time recovery codes modal
   const [backupModalCodes, setBackupModalCodes] = useState<string[] | null>(null);
+  const [disableAllOpen, setDisableAllOpen] = useState(false);
 
   useEffect(() => {
     setWebAuthnSupported(isWebAuthnBrowserSupported());
@@ -194,24 +195,17 @@ export function TwoFactorManager({
   };
 
   const persistTwoFactorConfig = async (
-    draft: AccountTwoFactorConfig,
+    draft: Partial<AccountTwoFactorConfig>,
     auditAction: "2fa_enabled" | "2fa_disabled",
     auditDetail: string
-  ) => {
-    const stillActive = getActiveTwoFactorMethods({ ...draft, enabled: true });
-    const nextConfig: AccountTwoFactorConfig = {
-      ...draft,
-      enabled: stillActive.length > 0,
-      preferredMethod:
-        draft.preferredMethod && stillActive.includes(draft.preferredMethod)
-          ? draft.preferredMethod
-          : stillActive[0],
-      enabledAt:
-        stillActive.length > 0 ? draft.enabledAt || new Date().toISOString() : undefined,
-      lastVerifiedAt: new Date().toISOString(),
-    };
+  ): Promise<AccountTwoFactorConfig> => {
+    const savedConfig = await saveAccountTwoFactorConfig({
+      collectionName,
+      userId,
+      twoFactor: draft,
+      syncSiblingCollections: true,
+    });
 
-    await saveDocument(collectionName, { twoFactor: nextConfig }, userId);
     await recordSecurityEvent({
       role: userRole,
       actorId: userId,
@@ -221,8 +215,66 @@ export function TwoFactorManager({
       detail: auditDetail,
       severity: auditAction === "2fa_disabled" ? "warning" : "info",
     });
-    onUpdated(nextConfig);
-    return nextConfig;
+
+    onUpdated(savedConfig);
+    return savedConfig;
+  };
+
+  const describeDisableOutcome = (saved: AccountTwoFactorConfig, methodLabel: string) => {
+    const remaining = getActiveTwoFactorMethods(saved);
+    if (remaining.length === 0) {
+      return {
+        title: `${methodLabel} desactivado`,
+        description: "La verificación en dos pasos quedó desactivada por completo. Ya no se pedirá al iniciar sesión.",
+      };
+    }
+    const remainingNames = remaining.map((m) => METHOD_LABELS[m]).join(", ");
+    return {
+      title: `${methodLabel} desactivado`,
+      description: `Todavía seguís teniendo activo: ${remainingNames}. Al iniciar sesión se te pedirá ese método.`,
+    };
+  };
+
+  const handleDisableAllTwoFactor = async () => {
+    if (requiredByPolicy) {
+      toast({
+        title: "2FA requerido por política",
+        description: "Tu cuenta requiere mantener al menos un método 2FA activo.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsWorking(true);
+    try {
+      await persistTwoFactorConfig(
+        {
+          enabled: false,
+          totpEnabled: false,
+          secret: "",
+          passkeys: [],
+          emailOtpEnabled: false,
+          whatsappOtpEnabled: false,
+          whatsappPhone: "",
+          backupCodeHashes: [],
+        },
+        "2fa_disabled",
+        "Todos los métodos de verificación en dos pasos (2FA) fueron desactivados por el usuario."
+      );
+      setDisableAllOpen(false);
+      toast({
+        title: "Seguridad 2FA desactivada por completo",
+        description: "Todos los métodos fueron quitados. En tu próximo inicio de sesión ya no se pedirá 2FA.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "No se pudo desactivar 2FA",
+        description: err?.message || "Verificá tu conexión e intentá nuevamente.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsWorking(false);
+    }
   };
 
   // --- 1. TOTP (Authenticator App) ---
@@ -341,7 +393,7 @@ export function TwoFactorManager({
         return;
       }
 
-      await persistTwoFactorConfig(
+      const saved = await persistTwoFactorConfig(
         {
           ...currentConfig,
           totpEnabled: false,
@@ -352,7 +404,7 @@ export function TwoFactorManager({
       );
       setDisableTotpOpen(false);
       setDisableCode("");
-      toast({ title: "App Autenticadora desactivada" });
+      toast(describeDisableOutcome(saved, "App Autenticadora"));
     } catch (err: any) {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     } finally {
@@ -441,7 +493,7 @@ export function TwoFactorManager({
 
     setIsWorking(true);
     try {
-      await persistTwoFactorConfig(
+      const saved = await persistTwoFactorConfig(
         {
           ...(currentConfig || { enabled: false }),
           passkeys: remainingPasskeys,
@@ -449,7 +501,7 @@ export function TwoFactorManager({
         "2fa_disabled",
         `Passkey "${label}" eliminada por el usuario.`
       );
-      toast({ title: "Passkey eliminada", description: `Se quitó "${label}" de tu cuenta.` });
+      toast(describeDisableOutcome(saved, `Passkey "${label}"`));
     } catch (err: any) {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     } finally {
@@ -532,12 +584,12 @@ export function TwoFactorManager({
     }
     setIsWorking(true);
     try {
-      await persistTwoFactorConfig(
+      const saved = await persistTwoFactorConfig(
         { ...(currentConfig || { enabled: false }), emailOtpEnabled: false },
         "2fa_disabled",
         "Verificación 2FA por correo electrónico desactivada."
       );
-      toast({ title: "Código por Correo desactivado" });
+      toast(describeDisableOutcome(saved, "Código por Correo"));
     } catch (err: any) {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     } finally {
@@ -627,7 +679,7 @@ export function TwoFactorManager({
     }
     setIsWorking(true);
     try {
-      await persistTwoFactorConfig(
+      const saved = await persistTwoFactorConfig(
         {
           ...(currentConfig || { enabled: false }),
           whatsappOtpEnabled: false,
@@ -636,7 +688,7 @@ export function TwoFactorManager({
         "2fa_disabled",
         "Verificación 2FA por WhatsApp desactivada."
       );
-      toast({ title: "Código por WhatsApp desactivado" });
+      toast(describeDisableOutcome(saved, "Código por WhatsApp"));
     } catch (err: any) {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     } finally {
@@ -658,12 +710,16 @@ export function TwoFactorManager({
       if (!res.ok || !Array.isArray(data.backupCodes)) {
         throw new Error("No se pudieron regenerar los códigos.");
       }
-      const nextConfig: AccountTwoFactorConfig = {
-        ...(currentConfig || { enabled: true }),
-        backupCodeHashes: data.backupCodeHashes,
-      };
-      await saveDocument(collectionName, { twoFactor: nextConfig }, userId);
-      onUpdated(nextConfig);
+      const savedConfig = await saveAccountTwoFactorConfig({
+        collectionName,
+        userId,
+        twoFactor: {
+          ...(currentConfig || { enabled: true }),
+          backupCodeHashes: data.backupCodeHashes,
+        },
+        syncSiblingCollections: true,
+      });
+      onUpdated(savedConfig);
       setBackupModalCodes(data.backupCodes);
       toast({
         title: "Códigos regenerados",
@@ -680,12 +736,16 @@ export function TwoFactorManager({
     if (!currentConfig) return;
     setIsWorking(true);
     try {
-      const nextConfig: AccountTwoFactorConfig = {
-        ...currentConfig,
-        preferredMethod: method,
-      };
-      await saveDocument(collectionName, { twoFactor: nextConfig }, userId);
-      onUpdated(nextConfig);
+      const savedConfig = await saveAccountTwoFactorConfig({
+        collectionName,
+        userId,
+        twoFactor: {
+          ...currentConfig,
+          preferredMethod: method,
+        },
+        syncSiblingCollections: true,
+      });
+      onUpdated(savedConfig);
       toast({
         title: "Método predeterminado actualizado",
         description: `Se mostrará primero "${METHOD_LABELS[method]}" al iniciar sesión.`,
@@ -753,29 +813,43 @@ export function TwoFactorManager({
           </div>
         </div>
 
-        {activeMethods.length > 1 && (
-          <div className="flex items-center gap-2 shrink-0">
-            <Label className="text-xs text-muted-foreground whitespace-nowrap">Predeterminado:</Label>
-            <Select
-              value={currentConfig?.preferredMethod || activeMethods[0]}
-              onValueChange={(v) =>
-                handlePreferredChange(v as Exclude<TwoFactorMethod, "backup">)
-              }
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {activeMethods.length > 1 && (
+            <div className="flex items-center gap-2">
+              <Label className="text-xs text-muted-foreground whitespace-nowrap">Predeterminado:</Label>
+              <Select
+                value={currentConfig?.preferredMethod || activeMethods[0]}
+                onValueChange={(v) =>
+                  handlePreferredChange(v as Exclude<TwoFactorMethod, "backup">)
+                }
+                disabled={isWorking}
+              >
+                <SelectTrigger className="h-8 text-xs w-44">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {activeMethods.map((m) => (
+                    <SelectItem key={m} value={m} className="text-xs">
+                      {METHOD_LABELS[m]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {isAnyEnabled && !requiredByPolicy && activeMethods.length > 1 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs text-destructive hover:text-destructive"
               disabled={isWorking}
+              onClick={() => setDisableAllOpen(true)}
             >
-              <SelectTrigger className="h-8 text-xs w-44">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {activeMethods.map((m) => (
-                  <SelectItem key={m} value={m} className="text-xs">
-                    {METHOD_LABELS[m]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+              Desactivar todo 2FA
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Methods List */}
@@ -1364,6 +1438,29 @@ export function TwoFactorManager({
           )}
           <DialogFooter>
             <Button onClick={() => setBackupModalCodes(null)}>Ya los guardé</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Disable All 2FA Confirmation Dialog */}
+      <Dialog open={disableAllOpen} onOpenChange={setDisableAllOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <ShieldAlert className="w-5 h-5" /> Desactivar toda la seguridad 2FA
+            </DialogTitle>
+            <DialogDescription>
+              Se desactivarán todos los métodos activos ({activeMethods.map((m) => METHOD_LABELS[m]).join(", ")}) y tus códigos de recuperación. Al volver a iniciar sesión solo se pedirá tu contraseña.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDisableAllOpen(false)} disabled={isWorking}>
+              Cancelar
+            </Button>
+            <Button variant="destructive" onClick={handleDisableAllTwoFactor} disabled={isWorking}>
+              {isWorking && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Desactivar todo
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

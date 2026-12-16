@@ -57,6 +57,7 @@ import {
     countLayoutCapacity,
 } from "@/components/admin/settings/settings-extras"
 import { SecuritySettingsPanel } from "@/components/admin/settings/security-settings-panel"
+import { FallbackCarouselManager } from "@/components/admin/settings/fallback-carousel-manager"
 import { recordSecurityEvent } from "@/lib/security-audit"
 
 const fileToDataUrl = (file: File): Promise<string> => {
@@ -237,6 +238,7 @@ export default function SettingsPage() {
 
     const ALL_SECTION_VALUES = [
         "branding",
+        "trips-carousel",
         "main-settings",
         "contact",
         "security",
@@ -277,7 +279,7 @@ export default function SettingsPage() {
         setIsLoading(true);
         try {
             if (user?.id) {
-                const adminData = await getDocumentById<Employee>('admin', user.id);
+                const adminData = await getDocumentById<Employee>('admin', user.id, { forceRefresh: true });
                 setAdminUser(adminData);
             }
 
@@ -1776,6 +1778,36 @@ export default function SettingsPage() {
                                 Guardar Identidad y SEO
                             </Button>
                         </div>
+                    </AccordionContent>
+                </Card>
+            </AccordionItem>
+            )}
+
+            {matchesSection("ruleta imagenes carrusel viajes portada respaldo fotos sin viajes slideshow") && (
+            <AccordionItem value="trips-carousel" className="border-b-0">
+                <Card>
+                    <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
+                        <div className="flex items-center justify-between w-full pr-4 gap-2">
+                            <span className="text-lg sm:text-xl font-semibold flex items-center gap-2.5">
+                                <ImageIcon className="w-5 h-5 text-primary shrink-0" /> Ruleta de Imágenes de Viajes (Respaldo)
+                            </span>
+                            <span className="hidden sm:inline text-xs font-normal text-muted-foreground tabular-nums">
+                                {(generalSettings.fallbackCarouselImages?.length || 0) > 0
+                                    ? `${generalSettings.fallbackCarouselImages?.length} imagen${generalSettings.fallbackCarouselImages?.length === 1 ? "" : "es"} configurada${generalSettings.fallbackCarouselImages?.length === 1 ? "" : "s"}`
+                                    : "Sin imágenes de respaldo"}
+                            </span>
+                        </div>
+                    </AccordionTrigger>
+                    <AccordionContent className="p-6 pt-2">
+                        <FallbackCarouselManager
+                            initialImages={generalSettings.fallbackCarouselImages}
+                            onSaved={(updatedSlides) =>
+                                setGeneralSettings((prev) => ({
+                                    ...prev,
+                                    fallbackCarouselImages: updatedSlides,
+                                }))
+                            }
+                        />
                     </AccordionContent>
                 </Card>
             </AccordionItem>

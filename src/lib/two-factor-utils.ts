@@ -4,6 +4,8 @@ export {
   getActiveTwoFactorMethods,
   hasActiveTwoFactor,
   getDefaultTwoFactorMethod,
+  normalizeTwoFactorConfigForSave,
+  shouldRequireTwoFactorAtLogin,
 } from "./two-factor-shared";
 
 export function base64UrlEncode(input: Buffer | Uint8Array): string {
