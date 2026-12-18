@@ -74,11 +74,12 @@ const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
                             alt={item.title}
                             fill
                             sizes="100vw"
+                            loading="eager"
+                            fetchPriority={index === 0 ? "high" : "auto"}
                             className={cn(
                                 "brightness-[0.58] transition-all duration-1000 ease-out object-cover",
                                 index === safeIndex ? "opacity-100 scale-100" : "opacity-0 scale-105"
                             )}
-                            priority={index === 0}
                         />
                     );
                 })}
@@ -629,6 +630,7 @@ export default function Home() {
                                 alt="Sobre Nosotros"
                                 className="object-cover rounded-2xl shadow-xl border border-border/50"
                                 fill
+                                loading="eager"
                                 sizes="(max-width: 768px) 100vw, 45vw"
                                 data-ai-hint="happy travelers"
                               />
@@ -639,6 +641,7 @@ export default function Home() {
                             alt="Grupo de amigos viajando"
                             className="object-cover rounded-2xl shadow-xl border border-border/50"
                             fill
+                            loading="eager"
                             sizes="(max-width: 768px) 100vw, 45vw"
                             data-ai-hint="friends traveling"
                           />

@@ -46,19 +46,36 @@ interface GeoVerificationCardProps {
     onResetLocation?: () => void;
     manualLocation: { province: string; city: string } | null;
     mainWhatsappNumber?: string;
+    tourId?: string;
+    tourDestination?: string;
 }
 
-function GeoVerificationCard({ status, onAllow, onManualSubmit, onResetLocation, manualLocation, mainWhatsappNumber }: GeoVerificationCardProps) {
+function GeoVerificationCard({ status, onAllow, onManualSubmit, onResetLocation, manualLocation, mainWhatsappNumber, tourId, tourDestination }: GeoVerificationCardProps) {
     const [province, setProvince] = useState(manualLocation?.province || "");
     const [city, setCity] = useState(manualLocation?.city || "");
     const [localities, setLocalities] = useState<string[]>([]);
     const [voteState, setVoteState] = useState<'idle' | 'voted' | 'voting'>('idle');
+    const [voterName, setVoterName] = useState("");
+    const [voterWhatsapp, setVoterWhatsapp] = useState("");
+    const [neighborhood, setNeighborhood] = useState("");
+    const [estimatedPassengers, setEstimatedPassengers] = useState<number>(1);
+    const [showExtraDetails, setShowExtraDetails] = useState(false);
+
+    useEffect(() => {
+        if (manualLocation?.province) {
+            setProvince(manualLocation.province);
+        }
+        if (manualLocation?.city) {
+            setCity(manualLocation.city);
+        }
+    }, [manualLocation]);
 
     useEffect(() => {
         if (province) {
             const provinceData = argentinaGeoData.localidades as Record<string, string[]>;
-            setLocalities(provinceData[province] || []);
-            if (!provinceData[province]?.includes(city)) {
+            const nextLocalities = provinceData[province] || [];
+            setLocalities(nextLocalities);
+            if (city && !nextLocalities.includes(city)) {
                  setCity("");
             }
         } else {
@@ -74,16 +91,24 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, onResetLocation,
     };
     
     const handleVote = async () => {
+        if (!province || !city) {
+            return;
+        }
         setVoteState('voting');
         try {
-            if (!province || !city) {
-                throw new Error("Province and city must be selected to vote.");
-            }
             const vote: Omit<LocationVote, 'id'> = {
                 province,
                 city,
+                source: 'booking_geo',
+                estimatedPassengers: Math.max(1, Math.min(20, estimatedPassengers || 1)),
                 createdAt: new Date()
             };
+            if (tourId) vote.tourId = tourId;
+            if (tourDestination) vote.desiredDestination = tourDestination;
+            if (voterName.trim()) vote.voterName = voterName.trim();
+            if (voterWhatsapp.trim()) vote.voterWhatsapp = voterWhatsapp.trim();
+            if (neighborhood.trim()) vote.neighborhood = neighborhood.trim();
+
             await saveDocument('location_votes', vote);
             setVoteState('voted');
         } catch (error) {
@@ -93,7 +118,7 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, onResetLocation,
     }
     
     const whatsappLink = mainWhatsappNumber 
-    ? `https://wa.me/${mainWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Hola! Me gustaría saber si hay alternativas para viajar desde ${city}, ${province}.`)}`
+    ? `https://wa.me/${mainWhatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(`Hola! Me gustaría saber si hay alternativas para viajar${tourDestination ? ` a ${tourDestination}` : ''} desde ${city || 'mi zona'}${province ? `, ${province}` : ''}.`)}`
     : null;
 
     const isLoading = status === 'checking' || voteState === 'voting';
@@ -110,19 +135,133 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, onResetLocation,
                         Lo sentimos, actualmente las reservas online sólo están disponibles para nuestra área de cobertura principal.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-4 text-center">
+                <CardContent className="space-y-4">
                     {voteState === 'idle' ? (
-                        <>
-                            <p className="font-semibold text-sm">¿Te gustaría que lleguemos a tu zona?</p>
-                            <Button variant="secondary" className="w-full rounded-xl" onClick={handleVote} disabled={isLoading}>
+                        <div className="space-y-4">
+                            <div className="text-center space-y-1">
+                                <p className="font-semibold text-sm text-foreground">
+                                    ¿Te gustaría que lleguemos a {city ? `${city}, ${province}` : 'tu zona'}?
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                    Tu voto nos ayuda a priorizar nuevos puntos de embarque.
+                                </p>
+                            </div>
+
+                            {(!province || !city) && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+                                    <div className="space-y-1">
+                                        <Label htmlFor="denied-province" className="text-xs">Provincia</Label>
+                                        <Select value={province} onValueChange={setProvince} disabled={isLoading}>
+                                            <SelectTrigger id="denied-province" className="rounded-xl bg-background">
+                                                <SelectValue placeholder="Elegí tu provincia" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <ScrollArea className="h-64">
+                                                    {argentinaGeoData.provincias.map(p => (
+                                                        <SelectItem key={p.nombre} value={p.nombre}>{p.nombre}</SelectItem>
+                                                    ))}
+                                                </ScrollArea>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label htmlFor="denied-city" className="text-xs">Localidad</Label>
+                                        <Select value={city} onValueChange={setCity} disabled={!province || isLoading}>
+                                            <SelectTrigger id="denied-city" className="rounded-xl bg-background">
+                                                <SelectValue placeholder="Elegí tu localidad" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <ScrollArea className="h-64">
+                                                    {localities.map(l => (
+                                                        <SelectItem key={l} value={l}>{l}</SelectItem>
+                                                    ))}
+                                                </ScrollArea>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="text-center">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowExtraDetails((prev) => !prev)}
+                                    className="text-xs font-medium text-primary hover:underline"
+                                >
+                                    {showExtraDetails
+                                        ? "Ocultar datos opcionales"
+                                        : "+ Dejar mi WhatsApp o esquina sugerida para que me avisen (opcional)"}
+                                </button>
+                            </div>
+
+                            {showExtraDetails && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left rounded-xl border border-border/70 bg-background/80 p-3.5">
+                                    <div className="space-y-1">
+                                        <Label htmlFor="geo-voter-name" className="text-xs">Tu nombre</Label>
+                                        <Input
+                                            id="geo-voter-name"
+                                            value={voterName}
+                                            onChange={(e) => setVoterName(e.target.value)}
+                                            placeholder="Nombre y apellido"
+                                            className="rounded-lg h-9 text-sm"
+                                            disabled={isLoading}
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label htmlFor="geo-voter-wa" className="text-xs">WhatsApp (para avisarte)</Label>
+                                        <Input
+                                            id="geo-voter-wa"
+                                            type="tel"
+                                            value={voterWhatsapp}
+                                            onChange={(e) => setVoterWhatsapp(e.target.value)}
+                                            placeholder="Ej: 341 555 1234"
+                                            className="rounded-lg h-9 text-sm"
+                                            disabled={isLoading}
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label htmlFor="geo-voter-neighborhood" className="text-xs">Barrio o esquina sugerida</Label>
+                                        <Input
+                                            id="geo-voter-neighborhood"
+                                            value={neighborhood}
+                                            onChange={(e) => setNeighborhood(e.target.value)}
+                                            placeholder="Ej: Terminal / Plaza"
+                                            className="rounded-lg h-9 text-sm"
+                                            disabled={isLoading}
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label htmlFor="geo-voter-pax" className="text-xs">¿Cuántos viajarían?</Label>
+                                        <Input
+                                            id="geo-voter-pax"
+                                            type="number"
+                                            min={1}
+                                            max={20}
+                                            value={estimatedPassengers}
+                                            onChange={(e) => {
+                                                const v = parseInt(e.target.value, 10);
+                                                setEstimatedPassengers(Number.isFinite(v) ? Math.max(1, Math.min(20, v)) : 1);
+                                            }}
+                                            className="rounded-lg h-9 text-sm tabular-nums"
+                                            disabled={isLoading}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
+                            <Button variant="secondary" className="w-full rounded-xl font-semibold" onClick={handleVote} disabled={isLoading || !province || !city}>
                                 {isLoading ? <Loader2 className="animate-spin w-4 h-4 mr-2"/> : <ThumbsUp className="w-4 h-4 mr-2"/>}
                                 ¡Sí, quiero que lleguen a mi zona!
                             </Button>
-                        </>
+                        </div>
                     ) : (
-                        <div className="space-y-3 animate-fade-in-up">
-                            <p className="font-semibold text-primary">¡Gracias por tu voto!</p>
-                            <p className="text-sm text-muted-foreground">Si querés, podés comunicarte con nosotros para ver si podemos coordinar una alternativa para tu viaje.</p>
+                        <div className="space-y-3 text-center animate-fade-in-up">
+                            <p className="font-semibold text-primary">¡Gracias por tu voto para {city}!</p>
+                            <p className="text-sm text-muted-foreground">
+                                {voterWhatsapp.trim()
+                                    ? "Guardamos tu WhatsApp para avisarte ni bien habilitemos salidas desde tu ciudad."
+                                    : "Si querés, podés comunicarte con nosotros para ver si podemos coordinar una alternativa para tu viaje."}
+                            </p>
                             {whatsappLink && (
                                 <Button asChild className="w-full rounded-xl">
                                     <a href={whatsappLink} target="_blank" rel="noopener noreferrer">
@@ -131,6 +270,11 @@ function GeoVerificationCard({ status, onAllow, onManualSubmit, onResetLocation,
                                     </a>
                                 </Button>
                             )}
+                            <p className="text-xs text-muted-foreground pt-1">
+                                <Link href="/vote-zone" className="text-primary font-medium hover:underline">
+                                    Compartir votación de zona con amigos →
+                                </Link>
+                            </p>
                         </div>
                     )}
                     {onResetLocation && (
@@ -851,8 +995,9 @@ export default function BookingPage() {
                                 src={getDisplayUrl(displayedMedia.url)}
                                 alt={tour.destination}
                                 fill
+                                sizes="(max-width: 1024px) 100vw, 66vw"
+                                loading="eager"
                                 className="object-cover"
-                                priority
                               />
                             ) : (
                               <video
@@ -1006,6 +1151,8 @@ export default function BookingPage() {
                           onResetLocation={resetLocation}
                           manualLocation={manualLocation}
                           mainWhatsappNumber={mainWhatsappNumber}
+                          tourId={tour?.id}
+                          tourDestination={tour?.destination}
                       />
                   ) : (
                       <fieldset disabled={isSubmitting}>

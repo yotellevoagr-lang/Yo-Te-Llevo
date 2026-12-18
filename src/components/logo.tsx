@@ -33,6 +33,7 @@ export function Logo() {
         alt="YO TE LLEVO Logo"
         width={36}
         height={36}
+        loading="eager"
         className="rounded-full object-cover shrink-0"
         key={logoUrl || 'default-logo'} // Adding key forces re-render when src changes
       />

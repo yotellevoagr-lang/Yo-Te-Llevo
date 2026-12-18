@@ -1,11 +1,6 @@
-import type {NextConfig} from 'next';
-const withPWA = require('next-pwa')({
-  dest: 'public',
-  register: true,
-  skipWaiting: true,
-  disable: process.env.NODE_ENV === 'development',
-});
+import type { NextConfig } from 'next';
 
+const isDev = process.env.NODE_ENV === 'development';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
@@ -49,4 +44,20 @@ const nextConfig: NextConfig = {
   ],
 };
 
-export default withPWA(nextConfig);
+let exportedConfig: NextConfig = nextConfig;
+
+if (!isDev) {
+  try {
+    const withPWA = require('next-pwa')({
+      dest: 'public',
+      register: true,
+      skipWaiting: true,
+      disable: false,
+    });
+    exportedConfig = withPWA(nextConfig);
+  } catch (err) {
+    console.warn('[next.config] next-pwa skipped:', err);
+  }
+}
+
+export default exportedConfig;

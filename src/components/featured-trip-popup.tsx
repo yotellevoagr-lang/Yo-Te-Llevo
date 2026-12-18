@@ -56,6 +56,8 @@ export function FeaturedTripPopup({ tours }: FeaturedTripPopupProps) {
             src={getDisplayUrl(selectedTour.backgroundImage || "https://placehold.co/600x400.png")}
             alt={selectedTour.destination}
             fill
+            sizes="(max-width: 640px) 100vw, 448px"
+            loading="eager"
             className="object-cover"
             data-ai-hint="travel landscape"
           />

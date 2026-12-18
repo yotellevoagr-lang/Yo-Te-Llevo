@@ -876,11 +876,40 @@ export interface ChatbotState {
     selectedTags: string[];
 }
 
+export type LocationVoteSource = 'booking_geo' | 'public_page' | 'admin_manual';
+
 export interface LocationVote {
     id?: string;
     province: string;
     city: string;
-    createdAt: Date;
+    neighborhood?: string;
+    voterName?: string;
+    voterWhatsapp?: string;
+    voterEmail?: string;
+    desiredDestination?: string;
+    tourId?: string;
+    estimatedPassengers?: number;
+    preferredFrequency?: 'escapada' | 'vacaciones' | 'frecuente';
+    comment?: string;
+    source?: LocationVoteSource;
+    latitude?: number;
+    longitude?: number;
+    createdAt: Date | string;
+}
+
+export type ZoneExpansionStatus = 'new' | 'evaluating' | 'planned' | 'enabled' | 'dismissed';
+
+export interface ZoneExpansionMeta {
+    status: ZoneExpansionStatus;
+    targetVotes?: number;
+    notes?: string;
+    boardingPointId?: string;
+    updatedAt?: string;
+}
+
+export interface ZoneExpansionSettings {
+    defaultTargetVotes: number;
+    zones: Record<string, ZoneExpansionMeta>;
 }
 
 export type ReactionType = 'like' | 'love' | 'fire' | 'party';
