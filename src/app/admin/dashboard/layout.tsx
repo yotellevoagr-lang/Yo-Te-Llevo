@@ -67,6 +67,10 @@ import { auth } from "@/lib/firebase";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { StaffNotificationBell } from "@/components/notifications/staff-notification-bell";
 import { OfflineStatusBar } from "@/components/admin/offline-status-bar";
+import {
+  OfflineDashboardViewport,
+  useOfflineDashboardNavigation,
+} from "@/components/admin/offline-section-shell";
 import { cn } from "@/lib/utils";
 
 const PINNED_STORAGE_KEY = "ytl_admin_pinned_nav";
@@ -92,6 +96,12 @@ export default function DashboardLayout({
   const { userRole, loading } = useAuth();
   const { t } = useTranslation();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const {
+    effectivePathname,
+    offlinePath,
+    handleDashboardClickCapture,
+    navigateOfflineSection,
+  } = useOfflineDashboardNavigation("admin", pathname);
 
   const [devFeatures, setDevFeatures] = useState<GeneralSettings["devFeatures"]>({});
   const [navSearch, setNavSearch] = useState("");
@@ -380,7 +390,7 @@ export default function DashboardLayout({
   };
 
   const renderNavRow = (item: AdminNavItem, keyPrefix: string) => {
-    const isActive = pathname === item.href;
+    const isActive = effectivePathname === item.href;
     const isPinned = pinnedHrefs.includes(item.href);
 
     return (
@@ -422,7 +432,10 @@ export default function DashboardLayout({
       enableSystem={false}
     >
       <SidebarProvider>
-        <div className="flex min-h-screen w-full">
+        <div
+          className="flex min-h-screen w-full"
+          onClickCapture={handleDashboardClickCapture}
+        >
           <Sidebar>
             <SidebarContent className="bg-card flex flex-col">
               <SidebarHeader className="pb-2 space-y-2.5">
@@ -437,7 +450,7 @@ export default function DashboardLayout({
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && filteredItems.length > 0) {
                         e.preventDefault();
-                        router.push(filteredItems[0].href);
+                        navigateOfflineSection(filteredItems[0].href);
                         setNavSearch("");
                       } else if (e.key === "Escape") {
                         setNavSearch("");
@@ -524,7 +537,7 @@ export default function DashboardLayout({
                       if (groupItems.length === 0) return null;
 
                       const hasActiveChild = groupItems.some(
-                        (item) => pathname === item.href
+                        (item) => effectivePathname === item.href
                       );
                       const isCollapsed = Boolean(collapsedGroups[group.id]);
 
@@ -591,7 +604,16 @@ export default function DashboardLayout({
                   <ThemeToggle />
                 </div>
               </header>
-              <main className="flex-1 p-6 overflow-auto">{children}</main>
+              <main className="flex-1 p-6 overflow-auto">
+                <OfflineDashboardViewport
+                  scope="admin"
+                  offlinePath={offlinePath}
+                  nextPathname={pathname}
+                  onReturnHome={() => navigateOfflineSection("/admin/dashboard")}
+                >
+                  {children}
+                </OfflineDashboardViewport>
+              </main>
             </SidebarInset>
           </div>
         </div>

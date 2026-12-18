@@ -53,6 +53,7 @@ export function OfflineStatusBar({ role }: { role: "admin" | "employee" }) {
     isSyncing,
     isDownloading,
     downloadProgress,
+    bundleProgress,
     syncNow,
     downloadNow,
     discardPendingItem,
@@ -186,11 +187,21 @@ export function OfflineStatusBar({ role }: { role: "admin" | "employee" }) {
             </div>
           </div>
 
-          <div className="text-xs text-muted-foreground flex items-center justify-between px-0.5">
-            <span>Última actualización local:</span>
-            <span className="font-medium text-foreground">
-              {formatShortTime(vaultStats.lastDownloadAt)}
-            </span>
+          <div className="text-xs text-muted-foreground space-y-1 px-0.5">
+            <div className="flex items-center justify-between">
+              <span>Última actualización local:</span>
+              <span className="font-medium text-foreground">
+                {formatShortTime(vaultStats.lastDownloadAt)}
+              </span>
+            </div>
+            {access.vaultActive && bundleProgress.total > 0 && (
+              <div className="flex items-center justify-between">
+                <span>Pantallas listas sin señal:</span>
+                <span className="font-medium text-foreground tabular-nums">
+                  {bundleProgress.loaded}/{bundleProgress.total}
+                </span>
+              </div>
+            )}
           </div>
 
           {isDownloading && downloadProgress && (

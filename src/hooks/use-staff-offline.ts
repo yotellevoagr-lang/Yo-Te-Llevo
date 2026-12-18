@@ -32,6 +32,10 @@ import {
   detectFriendlyDeviceInfo,
   type OfflineAccessDecision,
 } from "@/lib/offline-vault-utils";
+import {
+  preloadStaffSectionBundles,
+  getLoadedSectionCount,
+} from "@/components/admin/offline-section-shell";
 import type { AuthorizedOfflineDevice, GeneralSettings, OfflineDevicePolicyConfig } from "@/lib/types";
 
 export interface DownloadProgress {
@@ -39,6 +43,9 @@ export interface DownloadProgress {
   total: number;
   label: string;
 }
+
+const AUTO_VAULT_REFRESH_MS = 6 * 60 * 60 * 1000; // Refresh local IndexedDB snapshot automatically at most once every 6 hours
+let autoVaultRefreshInFlight = false;
 
 const EMPTY_STATS: VaultStats = {
   collectionCount: 0,
@@ -70,6 +77,10 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
   const [isUpdatingPolicy, setIsUpdatingPolicy] = useState<boolean>(false);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
+  const [bundleProgress, setBundleProgress] = useState<{ loaded: number; total: number }>({
+    loaded: 0,
+    total: 0,
+  });
 
   const revocationHandledRef = useRef(false);
 
@@ -232,11 +243,40 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
       void refreshLocalState();
     };
 
+    const handleBundlesProgress = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ scope?: string; loaded?: number; total?: number }>).detail;
+      if (typeof detail?.loaded === "number" && typeof detail?.total === "number") {
+        setBundleProgress({ loaded: detail.loaded, total: detail.total });
+      }
+    };
+
+    if (userRole === "admin" || userRole === "employee") {
+      setBundleProgress(getLoadedSectionCount(userRole === "admin" ? "admin" : "employee"));
+    }
+
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
     window.addEventListener("ytl-sync-status", handleSyncStatus);
     window.addEventListener("ytl-vault-updated", handleVaultUpdated);
     window.addEventListener("ytl-offline-policy-changed", handlePolicyChanged);
+    window.addEventListener("ytl-bundles-progress", handleBundlesProgress);
+
+    // Periodic 15s automatic sync safety check ONLY when there are pending offline items and we are online (0 reads when empty!)
+    const pendingSyncTimer = enableAutoSync
+      ? setInterval(() => {
+          if (navigator.onLine && getOfflineQueue().length > 0) {
+            void syncOfflineQueue().then(async (res) => {
+              await refreshLocalState();
+              if (res.synced > 0) {
+                toast({
+                  title: "Cambios sincronizados automáticamente",
+                  description: `Se subieron ${res.synced} cambio${res.synced === 1 ? "" : "s"} a todos los dispositivos.`,
+                });
+              }
+            });
+          }
+        }, 15_000)
+      : null;
 
     // On initial mount while online, auto-flush any leftover pending mutations
     if (enableAutoSync && navigator.onLine) {
@@ -256,13 +296,46 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
     }
 
     return () => {
+      if (pendingSyncTimer) clearInterval(pendingSyncTimer);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("ytl-sync-status", handleSyncStatus);
       window.removeEventListener("ytl-vault-updated", handleVaultUpdated);
       window.removeEventListener("ytl-offline-policy-changed", handlePolicyChanged);
+      window.removeEventListener("ytl-bundles-progress", handleBundlesProgress);
     };
-  }, [enableAutoSync, refreshLocalState, refreshRemotePolicy, toast]);
+  }, [enableAutoSync, refreshLocalState, refreshRemotePolicy, toast, userRole]);
+
+  // Automatic background IndexedDB hydration (no button press needed!) when offline mode is active
+  // and the local vault is empty or older than 6 hours — guarded so it never wastes Firestore reads.
+  useEffect(() => {
+    if (!enableAutoSync || !isOnline || !access.vaultActive) return;
+    if (userRole !== "admin" && userRole !== "employee") return;
+    if (autoVaultRefreshInFlight) return;
+
+    const timer = setTimeout(async () => {
+      if (!navigator.onLine || autoVaultRefreshInFlight) return;
+      const stats = await vaultGetStats();
+      const isEmpty = stats.totalRecords === 0 || !stats.lastDownloadAt;
+      const isStale = Boolean(
+        stats.lastDownloadAt && Date.now() - stats.lastDownloadAt > AUTO_VAULT_REFRESH_MS
+      );
+      if (!isEmpty && !isStale) return;
+
+      autoVaultRefreshInFlight = true;
+      try {
+        await downloadStaffOfflineSnapshot({
+          role: userRole,
+          isAuthorizedCompanyPc: access.isAuthorizedCompanyPc,
+        });
+        await refreshLocalState();
+      } finally {
+        autoVaultRefreshInFlight = false;
+      }
+    }, 5000);
+
+    return () => clearTimeout(timer);
+  }, [enableAutoSync, isOnline, access.vaultActive, access.isAuthorizedCompanyPc, userRole, refreshLocalState]);
 
   const syncNow = useCallback(async () => {
     if (!navigator.onLine) {
@@ -325,6 +398,18 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
       isAuthorizedCompanyPc: access.isAuthorizedCompanyPc,
       onProgress: (info) => setDownloadProgress(info),
     });
+
+    // Also preload every JS page chunk for this staff panel so switching sections offline is instant (0 network)
+    if (res.ok && (userRole === "admin" || userRole === "employee")) {
+      const scope = userRole === "admin" ? "admin" : "employee";
+      await preloadStaffSectionBundles(scope, (loaded, total) => {
+        setDownloadProgress({
+          current: loaded,
+          total,
+          label: `Módulos de pantalla (${loaded}/${total})`,
+        });
+      });
+    }
 
     setIsDownloading(false);
     setDownloadProgress(null);
@@ -602,6 +687,7 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
     isDownloading,
     isUpdatingPolicy,
     downloadProgress,
+    bundleProgress,
     syncNow,
     downloadNow,
     toggleAdminPersonalOffline,

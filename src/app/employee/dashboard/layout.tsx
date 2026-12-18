@@ -40,6 +40,10 @@ import { auth } from "@/lib/firebase";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { StaffNotificationBell } from "@/components/notifications/staff-notification-bell";
 import { OfflineStatusBar } from "@/components/admin/offline-status-bar";
+import {
+  OfflineDashboardViewport,
+  useOfflineDashboardNavigation,
+} from "@/components/admin/offline-section-shell";
 import { useFeatureVisibility } from "@/hooks/use-feature-visibility";
 
 export default function EmployeeDashboardLayout({
@@ -52,6 +56,12 @@ export default function EmployeeDashboardLayout({
   const { userRole, loading } = useAuth();
   const { visibility } = useFeatureVisibility();
   const { t } = useTranslation();
+  const {
+    effectivePathname,
+    offlinePath,
+    handleDashboardClickCapture,
+    navigateOfflineSection,
+  } = useOfflineDashboardNavigation("employee", pathname);
 
   const navItems = useMemo(
     () => [
@@ -106,7 +116,10 @@ export default function EmployeeDashboardLayout({
       enableSystem={false}
     >
       <SidebarProvider>
-        <div className="flex min-h-screen w-full">
+        <div
+          className="flex min-h-screen w-full"
+          onClickCapture={handleDashboardClickCapture}
+        >
           <Sidebar>
             <SidebarContent className="bg-card flex flex-col">
               <SidebarHeader>
@@ -118,7 +131,7 @@ export default function EmployeeDashboardLayout({
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton
                         asChild
-                        isActive={pathname === item.href}
+                        isActive={effectivePathname === item.href}
                         tooltip={item.label}
                       >
                         <Link href={item.href}>
@@ -155,7 +168,16 @@ export default function EmployeeDashboardLayout({
                 <ThemeToggle />
               </div>
             </header>
-            <main className="flex-1 p-6 overflow-auto">{children}</main>
+            <main className="flex-1 p-6 overflow-auto">
+              <OfflineDashboardViewport
+                scope="employee"
+                offlinePath={offlinePath}
+                nextPathname={pathname}
+                onReturnHome={() => navigateOfflineSection("/employee/dashboard")}
+              >
+                {children}
+              </OfflineDashboardViewport>
+            </main>
           </SidebarInset>
         </div>
       </SidebarProvider>

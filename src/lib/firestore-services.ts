@@ -34,6 +34,7 @@ import {
     type OfflineSyncMutation,
     type OfflineUserRole,
 } from "./offline-vault-utils";
+import { getStaffRoutesForScope } from "./offline-nav-utils";
 
 // --- Offline Cache & Sync Queue Engine ---
 
@@ -719,30 +720,26 @@ export async function downloadStaffOfflineSnapshot(params: {
         }
     }
 
-    // Best-effort Service Worker shell warm-up for key staff pages so offline reloads work cleanly
+    // Best-effort Service Worker shell warm-up for ALL staff routes so offline reloads & navigations work cleanly
     current++;
     params.onProgress?.({
         current,
         total: totalSteps,
         label: 'Pantallas del panel',
     });
-    const shellPrefix = params.role === 'admin' ? '/admin/dashboard' : '/employee/dashboard';
-    const routesToWarm = [
-        shellPrefix,
-        `${shellPrefix}/trips`,
-        `${shellPrefix}/reservations`,
-        `${shellPrefix}/passengers`,
-        `${shellPrefix}/tickets`,
-        `${shellPrefix}/receipts`,
-        `${shellPrefix}/settings`,
-    ];
-    await Promise.allSettled(
-        routesToWarm.map((route) => fetch(route, { credentials: 'same-origin' }).catch(() => null))
-    );
+    const scope = params.role === 'admin' ? 'admin' : 'employee';
+    const routesToWarm = getStaffRoutesForScope(scope);
+    const batchSize = 5;
+    for (let i = 0; i < routesToWarm.length; i += batchSize) {
+        const chunk = routesToWarm.slice(i, i + batchSize);
+        await Promise.allSettled(
+            chunk.map((route) => fetch(route, { credentials: 'same-origin' }).catch(() => null))
+        );
+    }
 
-    const scope = params.role === 'admin' ? 'admin' : 'company_pc';
+    const vaultScope = params.role === 'admin' ? 'admin' : 'company_pc';
     await vaultSetMeta('last_download_at', Date.now());
-    await vaultSetMeta('last_download_scope', scope);
+    await vaultSetMeta('last_download_scope', vaultScope);
 
     window.dispatchEvent(new CustomEvent('ytl-vault-updated', { detail: { totalRecords, downloadedCollections } }));
 

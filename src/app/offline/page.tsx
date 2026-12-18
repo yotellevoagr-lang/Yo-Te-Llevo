@@ -1,12 +1,26 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { WifiOff, Home, Compass, RefreshCw } from "lucide-react";
+import { WifiOff, Home, Compass, RefreshCw, LayoutDashboard } from "lucide-react";
 
 export default function OfflinePage() {
+  const [staffRole, setStaffRole] = useState<"admin" | "employee" | null>(null);
+
+  useEffect(() => {
+    try {
+      const role = localStorage.getItem("ytl_auth_role");
+      if (role === "admin" || role === "employee") {
+        setStaffRole(role);
+      }
+    } catch {}
+  }, []);
+
+  const staffHref = staffRole === "admin" ? "/admin/dashboard" : "/employee/dashboard";
+
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-background text-foreground p-6">
       <Card className="max-w-md w-full border-border/80 shadow-xl">
@@ -22,23 +36,36 @@ export default function OfflinePage() {
               Estás sin conexión a internet
             </h1>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Esta ruta no fue visitada previamente mientras tenías conexión. Podés volver a las páginas ya cargadas para ver los viajes disponibles o realizar reservas sin conexión.
+              {staffRole
+                ? "Esta ruta no estaba guardada para recarga directa. Volvé al panel para seguir trabajando sin señal con tu copia local."
+                : "Esta ruta no fue visitada previamente mientras tenías conexión. Podés volver a las páginas ya cargadas para ver los viajes disponibles."}
             </p>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 w-full pt-2">
-            <Button asChild className="flex-1 gap-2">
-              <Link href="/">
-                <Home className="w-4 h-4" />
-                Ir al Inicio
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="flex-1 gap-2">
-              <Link href="/tours">
-                <Compass className="w-4 h-4" />
-                Ver Viajes Cargados
-              </Link>
-            </Button>
+            {staffRole ? (
+              <Button asChild className="flex-1 gap-2">
+                <Link href={staffHref}>
+                  <LayoutDashboard className="w-4 h-4" />
+                  Volver al Panel
+                </Link>
+              </Button>
+            ) : (
+              <>
+                <Button asChild className="flex-1 gap-2">
+                  <Link href="/">
+                    <Home className="w-4 h-4" />
+                    Ir al Inicio
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="flex-1 gap-2">
+                  <Link href="/tours">
+                    <Compass className="w-4 h-4" />
+                    Ver Viajes Cargados
+                  </Link>
+                </Button>
+              </>
+            )}
           </div>
 
           <Button
