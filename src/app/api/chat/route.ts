@@ -341,6 +341,54 @@ async function getContactInfo(): Promise<ContactData | null> {
   return getContactInfoREST();
 }
 
+const CHAT_CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
+let chatCatalogCache: {
+  tours: TourData[];
+  contactInfo: ContactData | null;
+  boardingPointNames: string[];
+  ts: number;
+} | null = null;
+let chatCatalogInflight: Promise<{
+  tours: TourData[];
+  contactInfo: ContactData | null;
+  boardingPointNames: string[];
+}> | null = null;
+
+async function getCachedChatCatalog(): Promise<{
+  tours: TourData[];
+  contactInfo: ContactData | null;
+  boardingPointNames: string[];
+}> {
+  if (chatCatalogCache && Date.now() - chatCatalogCache.ts < CHAT_CATALOG_CACHE_TTL_MS) {
+    return {
+      tours: chatCatalogCache.tours,
+      contactInfo: chatCatalogCache.contactInfo,
+      boardingPointNames: chatCatalogCache.boardingPointNames,
+    };
+  }
+  if (chatCatalogInflight) return chatCatalogInflight;
+
+  chatCatalogInflight = Promise.all([
+    getAllPublicUpcomingTours(),
+    getContactInfo(),
+    getBoardingPointsREST(),
+  ])
+    .then(([tours, contactInfo, boardingPointNames]) => {
+      chatCatalogCache = {
+        tours,
+        contactInfo,
+        boardingPointNames,
+        ts: Date.now(),
+      };
+      return { tours, contactInfo, boardingPointNames };
+    })
+    .finally(() => {
+      chatCatalogInflight = null;
+    });
+
+  return chatCatalogInflight;
+}
+
 /**
  * Reliable weather lookup via Open-Meteo (fast, free, no API key required)
  */
@@ -525,11 +573,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [allTours, contactInfo, boardingPointNames] = await Promise.all([
-      getAllPublicUpcomingTours(),
-      getContactInfo(),
-      getBoardingPointsREST(),
-    ]);
+    const {
+      tours: allTours,
+      contactInfo,
+      boardingPointNames,
+    } = await getCachedChatCatalog();
 
     const todayStr = new Date().toLocaleDateString('es-AR', {
       weekday: 'long',

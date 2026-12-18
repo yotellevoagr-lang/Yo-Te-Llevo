@@ -41,7 +41,7 @@ import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { useAuth } from "@/components/auth/auth-provider";
-import { getAllFromCollection_client } from "@/lib/firestore-services";
+import { getAllFromCollection_client, getDocumentById, getReservationsForPassenger } from "@/lib/firestore-services";
 import type { Reservation, Tour, BoardingPoint } from "@/lib/types";
 
 const WhatsAppIcon = ({ className }: { className?: string }) => (
@@ -218,14 +218,11 @@ export default function AIChatbot() {
     } catch {
       // ignore
     }
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
-    const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "yo-te-llevo-1021c";
-    if (!projectId) return;
-    fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/settings/general`)
-      .then((r) => r.json())
+    getDocumentById<{ mainWhatsappNumber?: string }>("settings", "general")
       .then((d) => {
-        const num = d?.fields?.mainWhatsappNumber?.stringValue;
-        if (num) setWhatsappNumber(num.replace(/\D/g, ""));
+        if (d?.mainWhatsappNumber) {
+          setWhatsappNumber(String(d.mainWhatsappNumber).replace(/\D/g, ""));
+        }
       })
       .catch(() => {});
   }, []);
@@ -234,8 +231,8 @@ export default function AIChatbot() {
     if (authLoading || !user) return undefined;
     const displayName = (user as any).fullName || (user as any).name || (user as any).firstName || undefined;
     try {
-      const [allRes, allTours, allBps] = await Promise.all([
-        getAllFromCollection_client<Reservation>("reservations"),
+      const [myRes, allTours, allBps] = await Promise.all([
+        getReservationsForPassenger(user.id),
         getAllFromCollection_client<Tour>("tours"),
         getAllFromCollection_client<BoardingPoint>("boarding_points"),
       ]);
@@ -244,10 +241,6 @@ export default function AIChatbot() {
       for (const t of allTours) tourMap.set(t.id, t);
       const bpMap = new Map<string, BoardingPoint>();
       for (const bp of allBps) bpMap.set(bp.id, bp);
-
-      const myRes = allRes.filter(
-        (r) => Array.isArray(r.passengerIds) && r.passengerIds.includes(user.id)
-      );
 
       const pastDest: string[] = [];
       const upcomingDest: string[] = [];

@@ -32,6 +32,8 @@ import {
   savePassenger,
   deleteDocument,
   getAllFromCollection_client,
+  getPassengersForUser,
+  getReservationsForPassenger,
 } from "@/lib/firestore-services";
 import {
   Loader2,
@@ -119,8 +121,8 @@ export default function ProfilePage() {
   const fetchAllData = async (currentUserId: string) => {
     setIsFetching(true);
     const [allPassengers, allReservations, allTours] = await Promise.all([
-      getAllFromCollection_client<Passenger>("passengers").catch(() => [] as Passenger[]),
-      getAllFromCollection_client<Reservation>("reservations").catch(() => [] as Reservation[]),
+      getPassengersForUser(currentUserId).catch(() => [] as Passenger[]),
+      getReservationsForPassenger(currentUserId).catch(() => [] as Reservation[]),
       getAllFromCollection_client<Tour>("tours").catch(() => [] as Tour[]),
     ]);
 

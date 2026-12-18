@@ -396,14 +396,41 @@ async function fetchSettingsREST(): Promise<{
   }
 }
 
-export async function loadWhatsAppCatalogAndSettings(): Promise<{
+const WA_CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
+let waCatalogCache: {
+  data: {
+    tours: PublicTourSummary[];
+    boardingPoints: string[];
+    contact: AgencyContactSummary | null;
+    config: WhatsAppApiConfig;
+  };
+  ts: number;
+} | null = null;
+let waCatalogInflight: Promise<{
+  tours: PublicTourSummary[];
+  boardingPoints: string[];
+  contact: AgencyContactSummary | null;
+  config: WhatsAppApiConfig;
+}> | null = null;
+
+export async function loadWhatsAppCatalogAndSettings(options?: {
+  forceRefresh?: boolean;
+}): Promise<{
   tours: PublicTourSummary[];
   boardingPoints: string[];
   contact: AgencyContactSummary | null;
   config: WhatsAppApiConfig;
 }> {
+  const force = Boolean(options?.forceRefresh);
+  if (!force && waCatalogCache && Date.now() - waCatalogCache.ts < WA_CATALOG_CACHE_TTL_MS) {
+    return waCatalogCache.data;
+  }
+  if (!force && waCatalogInflight) {
+    return waCatalogInflight;
+  }
+
   const adminOk = initializeFirebaseAdmin();
-  const [tours, boardingPoints, settings] = await Promise.all([
+  waCatalogInflight = Promise.all([
     adminOk
       ? fetchPublicUpcomingToursAdmin().then((list) =>
           list.length > 0 ? list : fetchPublicUpcomingToursREST()
@@ -411,14 +438,22 @@ export async function loadWhatsAppCatalogAndSettings(): Promise<{
       : fetchPublicUpcomingToursREST(),
     fetchBoardingPointsREST(),
     fetchSettingsREST(),
-  ]);
+  ])
+    .then(([tours, boardingPoints, settings]) => {
+      const data = {
+        tours,
+        boardingPoints,
+        contact: settings.contact,
+        config: settings.config,
+      };
+      waCatalogCache = { data, ts: Date.now() };
+      return data;
+    })
+    .finally(() => {
+      waCatalogInflight = null;
+    });
 
-  return {
-    tours,
-    boardingPoints,
-    contact: settings.contact,
-    config: settings.config,
-  };
+  return waCatalogInflight;
 }
 
 /**

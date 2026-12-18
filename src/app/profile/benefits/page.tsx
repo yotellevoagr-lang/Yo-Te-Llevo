@@ -56,7 +56,7 @@ import {
   claimBenefit,
   getBenefitByCode,
 } from "@/lib/benefits-services";
-import { getAllFromCollection_client, getDocumentById } from "@/lib/firestore-services";
+import { getDocumentById, getReservationsForPassenger } from "@/lib/firestore-services";
 import type {
   Benefit,
   BenefitRedemption,
@@ -111,7 +111,7 @@ export default function MyBenefitsPage() {
         getPassengerBenefits(user.id),
         getAvailableBenefitsForUser(user.id).catch(() => [] as Benefit[]),
         getPassengerRedemptions(user.id).catch(() => [] as BenefitRedemption[]),
-        getAllFromCollection_client<Reservation>("reservations").catch(() => [] as Reservation[]),
+        getReservationsForPassenger(user.id).catch(() => [] as Reservation[]),
         getDocumentById<GeneralSettings>("settings", "general").catch(() => null),
       ]);
       setBenefits(owned);

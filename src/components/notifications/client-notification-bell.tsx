@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAuth } from "@/components/auth/auth-provider";
 import { dispatchNotificationHighlightEvent } from "@/hooks/use-notification-highlight";
-import { getAllFromCollection_client, getDocumentById } from "@/lib/firestore-services";
+import { getAllFromCollection_client, getDocumentById, getReservationsForPassenger } from "@/lib/firestore-services";
 import type { Tour, Reservation, GeneralSettings } from "@/lib/types";
 import {
   buildClientNotifications,
@@ -94,31 +94,37 @@ export function ClientNotificationBell() {
     setLocalState(loadNotificationState(scope));
   }, [scope]);
 
+  const userRef = React.useRef(user);
+  const policiesRef = React.useRef(securityPolicies);
+  userRef.current = user;
+  policiesRef.current = securityPolicies;
+  const userId = user?.id ?? "";
+
   const loadNotifications = useCallback(async () => {
     setLoading(true);
     try {
       const [tours, reservations, generalSettings, manual] = await Promise.all([
         getAllFromCollection_client<Tour>("tours").catch(() => [] as Tour[]),
-        user
-          ? getAllFromCollection_client<Reservation>("reservations").catch(() => [] as Reservation[])
+        userId
+          ? getReservationsForPassenger(userId).catch(() => [] as Reservation[])
           : Promise.resolve([] as Reservation[]),
         getDocumentById<GeneralSettings>("settings", "general").catch(() => null),
         fetchManualNotifications(20),
       ]);
 
       const built = buildClientNotifications({
-        user,
+        user: userRef.current,
         tours,
         reservations,
         generalSettings,
-        securityPolicies,
+        securityPolicies: policiesRef.current,
         manualNotifications: manual,
       });
       setNotifications(built);
     } finally {
       setLoading(false);
     }
-  }, [user, securityPolicies]);
+  }, [userId]);
 
   useEffect(() => {
     loadNotifications();

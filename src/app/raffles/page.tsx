@@ -40,7 +40,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useFeatureVisibility } from "@/hooks/use-feature-visibility";
 import { useToast } from "@/hooks/use-toast";
-import { getAllFromCollection_client } from "@/lib/firestore-services";
+import { getReservationsForPassenger } from "@/lib/firestore-services";
 import {
   enterRaffleWithTickets,
   getAllRaffles,
@@ -121,7 +121,7 @@ export default function ClientRafflesPage() {
       if (userId) {
         const [entriesList, resList, txList] = await Promise.all([
           getEntriesForPassenger(userId).catch(() => []),
-          getAllFromCollection_client<Reservation>("reservations").catch(() => []),
+          getReservationsForPassenger(userId).catch(() => []),
           getPassengerPointLedger(userId).catch(() => []),
         ]);
         setMyEntries(entriesList);

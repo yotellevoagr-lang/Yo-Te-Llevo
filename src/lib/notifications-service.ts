@@ -41,8 +41,22 @@ export function saveNotificationState(scope: string, state: NotificationLocalSta
   } catch {}
 }
 
-export async function fetchManualNotifications(maxItems = 25): Promise<ManualNotificationDoc[]> {
+const MANUAL_NOTIF_CACHE_TTL_MS = 5 * 60_000;
+let manualNotifCache: { data: ManualNotificationDoc[]; ts: number; maxItems: number } | null = null;
+
+export async function fetchManualNotifications(
+  maxItems = 25,
+  forceRefresh = false
+): Promise<ManualNotificationDoc[]> {
   if (!db) return [];
+  if (
+    !forceRefresh &&
+    manualNotifCache &&
+    manualNotifCache.maxItems >= maxItems &&
+    Date.now() - manualNotifCache.ts < MANUAL_NOTIF_CACHE_TTL_MS
+  ) {
+    return manualNotifCache.data.slice(0, maxItems);
+  }
   try {
     const q = query(
       collection(db, NOTIFICATIONS_COLLECTION),
@@ -50,12 +64,14 @@ export async function fetchManualNotifications(maxItems = 25): Promise<ManualNot
       limit(maxItems)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => ({
+    const rows = snap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<ManualNotificationDoc, 'id'>),
     }));
+    manualNotifCache = { data: rows, ts: Date.now(), maxItems };
+    return rows;
   } catch {
-    return [];
+    return manualNotifCache?.data.slice(0, maxItems) ?? [];
   }
 }
 
@@ -80,6 +96,7 @@ export async function publishManualNotification(
     Object.entries(cleanPayload).filter(([, v]) => v !== undefined)
   );
   const ref = await addDoc(collection(db, NOTIFICATIONS_COLLECTION), firestoreData);
+  manualNotifCache = null;
   return { id: ref.id, ...cleanPayload };
 }
 
@@ -87,5 +104,6 @@ export async function deleteManualNotification(id: string): Promise<void> {
   if (!db) return;
   try {
     await deleteDoc(doc(db, NOTIFICATIONS_COLLECTION, id));
+    manualNotifCache = null;
   } catch {}
 }

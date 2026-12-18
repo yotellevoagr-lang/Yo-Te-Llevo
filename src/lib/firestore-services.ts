@@ -1047,6 +1047,76 @@ export async function getPassengersForUser(
     }
 }
 
+const targetedPassengerReservationsCache = new Map<string, { data: Reservation[]; ts: number }>();
+
+/**
+ * Targeted query for reservations belonging to a specific passengerId (avoids scanning the entire reservations collection).
+ */
+export async function getReservationsForPassenger(
+    passengerId: string,
+    options?: { forceRefresh?: boolean }
+): Promise<Reservation[]> {
+    if (!passengerId || !hasValidFirebaseConfig || !db) return [];
+    const force = Boolean(options?.forceRefresh);
+
+    const fullMem = memoryColCache.get('reservations');
+    if (!force && fullMem && Date.now() - fullMem.timestamp < MEMORY_CACHE_TTL_MS) {
+        return (fullMem.data as Reservation[]).filter(
+            r => Array.isArray(r.passengerIds) && r.passengerIds.includes(passengerId)
+        );
+    }
+
+    const cached = targetedPassengerReservationsCache.get(passengerId);
+    if (!force && cached && Date.now() - cached.ts < FRESH_LOCALSTORAGE_TTL_MS) {
+        return cached.data;
+    }
+
+    try {
+        const q = query(
+            collection(db, 'reservations'),
+            where('passengerIds', 'array-contains', passengerId)
+        );
+        const snap = await getDocs(q);
+        const rows = snap.docs.map(d => ({ id: d.id, ...d.data() } as Reservation));
+        targetedPassengerReservationsCache.set(passengerId, { data: rows, ts: Date.now() });
+        return rows;
+    } catch {
+        return cached?.data ?? [];
+    }
+}
+
+/**
+ * Targeted lookup for passengers matching a small list of DNIs (chunks of 10).
+ * Avoids scanning the entire `passengers` collection during public checkout.
+ */
+export async function getPassengersByDnis(dnis: string[]): Promise<Passenger[]> {
+    const cleanDnis = Array.from(
+        new Set(dnis.map(d => String(d || '').trim()).filter(Boolean))
+    );
+    if (cleanDnis.length === 0 || !hasValidFirebaseConfig || !db) return [];
+
+    const fullMem = memoryColCache.get('passengers');
+    if (fullMem && Date.now() - fullMem.timestamp < MEMORY_CACHE_TTL_MS) {
+        const dniSet = new Set(cleanDnis);
+        return (fullMem.data as Passenger[]).filter(p => p.dni && dniSet.has(String(p.dni).trim()));
+    }
+
+    const byId = new Map<string, Passenger>();
+    for (let i = 0; i < cleanDnis.length; i += 10) {
+        const chunk = cleanDnis.slice(i, i + 10);
+        try {
+            const q = query(collection(db, 'passengers'), where('dni', 'in', chunk));
+            const snap = await getDocs(q);
+            snap.docs.forEach(d => {
+                byId.set(d.id, { id: d.id, ...d.data() } as Passenger);
+            });
+        } catch {
+            // Skip failed chunk without scanning full collection
+        }
+    }
+    return Array.from(byId.values());
+}
+
 export async function getDocumentById<T>(
     collectionName: string,
     id: string,

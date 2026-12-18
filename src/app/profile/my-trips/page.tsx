@@ -26,7 +26,7 @@ import {
   CreditCard,
   Gift,
 } from "lucide-react";
-import { getAllFromCollection_client, getDocumentById } from "@/lib/firestore-services";
+import { getAllFromCollection_client, getDocumentById, getPassengersForUser, getReservationsForPassenger } from "@/lib/firestore-services";
 import type {
   Tour,
   TourCategory,
@@ -266,7 +266,7 @@ export default function MyTripsPage() {
       const fetchData = async () => {
         setIsLoading(true);
         const [
-          allReservations,
+          userReservations,
           allTours,
           passengersList,
           bpList,
@@ -274,9 +274,9 @@ export default function MyTripsPage() {
           roomTypesList,
           settingsDoc,
         ] = await Promise.all([
-          getAllFromCollection_client<Reservation>("reservations").catch(() => [] as Reservation[]),
+          getReservationsForPassenger(user.id).catch(() => [] as Reservation[]),
           getAllFromCollection_client<Tour>("tours").catch(() => [] as Tour[]),
-          getAllFromCollection_client<Passenger>("passengers").catch(() => [] as Passenger[]),
+          getPassengersForUser(user.id).catch(() => [] as Passenger[]),
           getAllFromCollection_client<BoardingPoint>("boarding_points").catch(
             () => [] as BoardingPoint[]
           ),
@@ -284,10 +284,6 @@ export default function MyTripsPage() {
           getAllFromCollection_client<RoomType>("room_types").catch(() => [] as RoomType[]),
           getDocumentById<GeneralSettings>("settings", "general").catch(() => null),
         ]);
-
-        const userReservations = allReservations.filter(
-          (r) => Array.isArray(r.passengerIds) && r.passengerIds.includes(user.id)
-        );
         const processedTours = allTours.map((t) => ({
           ...t,
           date: t.date

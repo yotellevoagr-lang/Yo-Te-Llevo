@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { useToast } from "@/hooks/use-toast"
-import { getTourById, savePassenger, saveReservation, getAllFromCollection_client, getDocumentById, getCachedDocSync, saveDocument, getReservationsByTripId, getPassengersForUser } from "@/lib/firestore-services"
+import { getTourById, savePassenger, saveReservation, getAllFromCollection_client, getDocumentById, getCachedDocSync, saveDocument, getReservationsByTripId, getPassengersForUser, getPassengersByDnis } from "@/lib/firestore-services"
 import type { Tour, TourCategory, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote } from "@/lib/types"
 import { DatePicker } from "@/components/ui/date-picker"
 import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2 } from "lucide-react"
@@ -724,8 +724,7 @@ export default function BookingPage() {
         return;
     }
     
-    const currentReservations = await getAllFromCollection_client<Reservation>('reservations');
-    const reservationsForThisTour = currentReservations.filter(r => r.tripId === tour.id);
+    const reservationsForThisTour = await getReservationsByTripId(tour.id, { forceRefresh: true });
 
     const occupiedSeats = reservationsForThisTour.reduce((sum, r) => sum + r.paxCount, 0);
     const stillAvailable = totalCapacity - occupiedSeats;
@@ -740,13 +739,21 @@ export default function BookingPage() {
         return;
     }
 
-    const allPassengersForTour = await getAllFromCollection_client<Passenger>('passengers');
     const passengerIdsInTour = new Set(reservationsForThisTour.flatMap(r => r.passengerIds));
-    const passengersInTour = allPassengersForTour.filter(p => passengerIdsInTour.has(p.id));
-    const dnisInTour = new Set(passengersInTour.map(p => p.dni));
+    const bookingDnis = bookingPassengers.map(bp => bp.dni).filter((d): d is string => Boolean(d));
+    const matchedPassengersByDni = await getPassengersByDnis(bookingDnis);
+    const matchedByDniMap = new Map<string, Passenger>();
+    for (const p of [...allPassengers, ...matchedPassengersByDni]) {
+        if (p.dni) matchedByDniMap.set(String(p.dni).trim(), p);
+    }
 
     for (const bp of bookingPassengers) {
-        if (bp.dni && dnisInTour.has(bp.dni)) {
+        const cleanDni = bp.dni ? String(bp.dni).trim() : '';
+        const existingMatch = cleanDni ? matchedByDniMap.get(cleanDni) : undefined;
+        const alreadyInTour =
+            (!bp.isNew && passengerIdsInTour.has(bp.id)) ||
+            (existingMatch ? passengerIdsInTour.has(existingMatch.id) : false);
+        if (alreadyInTour) {
             toast({
                 title: "Pasajero ya registrado",
                 description: `El pasajero ${bp.fullName} con DNI ${bp.dni} ya tiene una reserva para este viaje.`,
@@ -765,6 +772,7 @@ export default function BookingPage() {
     }
     
     const passengerIdsToSave: string[] = [];
+    const savedPassengerSnapshots = new Map<string, Passenger>();
     const mainPassengerData = bookingPassengers[0];
     const familyName = mainPassengerData.family || (mainPassengerData.fullName ? `Familia ${mainPassengerData.fullName.split(' ').pop()}` : '');
 
@@ -772,9 +780,11 @@ export default function BookingPage() {
         let passengerIdToSave: string;
 
         if (bp.isNew) {
-            const existingPassenger = bp.dni ? allPassengers.find(p => p.dni === bp.dni) : undefined;
+            const cleanDni = bp.dni ? String(bp.dni).trim() : '';
+            const existingPassenger = cleanDni ? matchedByDniMap.get(cleanDni) : undefined;
             if (existingPassenger) {
                 passengerIdToSave = existingPassenger.id;
+                savedPassengerSnapshots.set(existingPassenger.id, existingPassenger);
             } else {
                  const newPassenger: Omit<Passenger, 'id'> = {
                     fullName: bp.fullName.trim(),
@@ -787,15 +797,17 @@ export default function BookingPage() {
                     tierId: bp.tierId,
                  };
                  passengerIdToSave = await savePassenger(newPassenger);
+                 savedPassengerSnapshots.set(passengerIdToSave, { id: passengerIdToSave, ...newPassenger } as Passenger);
             }
         } else {
+            const existingLocal = allPassengers.find(p => p.id === bp.id);
             const passengerToUpdate: Partial<Passenger> = { id: bp.id };
             let needsUpdate = false;
-            if (bp.phone && (!allPassengers.find(p=>p.id===bp.id)?.phone)) {
+            if (bp.phone && !existingLocal?.phone) {
                  passengerToUpdate.phone = bp.phone;
                  needsUpdate = true;
             }
-            if (bp.dob && (!allPassengers.find(p=>p.id===bp.id)?.dob)) {
+            if (bp.dob && !existingLocal?.dob) {
                  passengerToUpdate.dob = bp.dob;
                  needsUpdate = true;
             }
@@ -803,14 +815,29 @@ export default function BookingPage() {
                 await savePassenger(passengerToUpdate, bp.id);
             }
             passengerIdToSave = bp.id;
+            savedPassengerSnapshots.set(bp.id, {
+                ...(existingLocal || {}),
+                id: bp.id,
+                fullName: bp.fullName,
+                dni: bp.dni,
+                phone: bp.phone || existingLocal?.phone,
+                dob: bp.dob || existingLocal?.dob,
+            } as Passenger);
         }
         passengerIdsToSave.push(passengerIdToSave);
     }
-    
-    const allPassengersRefetched = await getAllFromCollection_client<Passenger>('passengers');
-    setAllPassengers(allPassengersRefetched);
 
-    const finalMainPassenger = allPassengersRefetched.find(p => p.id === passengerIdsToSave[0]);
+    const updatedLocalPassengers = Array.from(
+        new Map<string, Passenger>([
+            ...allPassengers.map((p): [string, Passenger] => [p.id, p]),
+            ...Array.from(savedPassengerSnapshots.entries()),
+        ]).values()
+    );
+    setAllPassengers(updatedLocalPassengers);
+
+    const finalMainPassenger =
+        savedPassengerSnapshots.get(passengerIdsToSave[0]) ||
+        (await getDocumentById<Passenger>('passengers', passengerIdsToSave[0], { forceRefresh: true }));
     
     if (!finalMainPassenger) {
         toast({ title: "Error", description: "No se pudo encontrar al pasajero principal.", variant: "destructive" });
