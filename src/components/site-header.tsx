@@ -5,7 +5,7 @@ import React from "react"
 import { Logo } from "./logo"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { MenuIcon, LogInIcon, UserPlus, LogOut, Settings, LayoutDashboard, Shuffle, Plane, UserCog, Compass, MapPin, Globe, Gift, MessageCircle } from "lucide-react"
+import { MenuIcon, LogInIcon, UserPlus, LogOut, Settings, LayoutDashboard, Shuffle, Plane, UserCog, Compass, MapPin, Globe, Gift, MessageCircle, Trophy } from "lucide-react"
 import { useAuth } from "./auth/auth-provider"
 import { useRouter, usePathname } from "next/navigation"
 import {
@@ -60,6 +60,7 @@ export function SiteHeader() {
     { href: "/tours", label: t('nav.trips') },
     { href: "/flyers", label: t('nav.flyers') },
     ...(visibility.communityClients ? [{ href: "/community", label: "Comunidad" }] : []),
+    ...(visibility.rafflesClients ? [{ href: "/raffles", label: "Sorteos" }] : []),
     { href: "/contact", label: t('nav.contact') },
   ]
 
@@ -71,11 +72,11 @@ export function SiteHeader() {
   
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/85 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75">
-      <div className="container flex items-center justify-between h-[68px] max-w-screen-2xl">
-        <div className="flex items-center gap-8">
+      <div className="container flex items-center justify-between gap-4 h-[68px] max-w-screen-2xl">
+        <div className="flex items-center gap-6 min-w-0">
           <Logo />
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+          <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
             {navLinks.map(({ href, label }) => {
               const active = isActiveLink(href);
               return (
@@ -83,7 +84,7 @@ export function SiteHeader() {
                   key={href}
                   href={href}
                   className={cn(
-                    "relative py-2 transition-colors",
+                    "relative py-2 transition-colors whitespace-nowrap shrink-0",
                     active
                       ? "text-primary font-semibold"
                       : "text-foreground/70 hover:text-foreground"
@@ -98,13 +99,13 @@ export function SiteHeader() {
               );
             })}
 
-            <div className="hidden xl:flex items-center gap-4 pl-4 border-l border-border/70 text-xs text-muted-foreground">
+            <div className="hidden 2xl:flex items-center gap-4 pl-4 border-l border-border/70 text-xs text-muted-foreground">
               {categoryQuickLinks.map(({ href, label, icon: Icon }) => (
                 <Link
                   key={href}
                   href={href}
                   prefetch={false}
-                  className="inline-flex items-center gap-1.5 hover:text-primary transition-colors font-medium"
+                  className="inline-flex items-center gap-1.5 hover:text-primary transition-colors font-medium whitespace-nowrap shrink-0"
                 >
                   <Icon className="w-3.5 h-3.5 text-primary/80" />
                   <span>{label}</span>
@@ -182,6 +183,9 @@ export function SiteHeader() {
                         )}
                         {visibility.communityClients && (
                           <button onClick={() => handleNavigation('/community')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><MessageCircle className="w-4 h-4 text-primary" />Comunidad</button>
+                        )}
+                        {visibility.rafflesClients && (
+                          <button onClick={() => handleNavigation('/raffles')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Trophy className="w-4 h-4 text-primary" />Sorteos</button>
                         )}
                         {availableRoles.length > 1 && (
                              <button onClick={() => handleNavigation('/login/select-role')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Shuffle className="w-4 h-4 text-primary" />{t('nav.switch_panel')}</button>
@@ -262,6 +266,11 @@ export function SiteHeader() {
                         {visibility.communityClients && (
                           <DropdownMenuItem asChild>
                             <Link href="/community"><MessageCircle className="mr-2 h-4 w-4"/>Comunidad</Link>
+                          </DropdownMenuItem>
+                        )}
+                        {visibility.rafflesClients && (
+                          <DropdownMenuItem asChild>
+                            <Link href="/raffles"><Trophy className="mr-2 h-4 w-4"/>Sorteos</Link>
                           </DropdownMenuItem>
                         )}
                         {availableRoles.length > 1 && (

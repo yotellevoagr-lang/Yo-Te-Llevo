@@ -3,6 +3,15 @@ import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, 
 import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, User as FirebaseAuthUser } from 'firebase/auth';
 import type { Tour, Passenger, Reservation, Seller, Employee, CommissionSettings, GeneralSettings, ChatbotNode, AccountTwoFactorConfig } from "./types";
 import { normalizeTwoFactorConfigForSave } from "./two-factor-shared";
+import {
+    FRESH_MEMORY_TTL_MS,
+    MAX_LOCALSTORAGE_COLLECTION_CHARS,
+    MAX_LOCALSTORAGE_DOC_CHARS,
+    STALE_MEMORY_TTL_MS,
+    evaluateCacheReadStrategy,
+    safePersistLocalStorageEntry,
+    shouldSkipBackgroundPrefetch,
+} from "./cache-budget-utils";
 
 // --- Offline Cache & Sync Queue Engine ---
 
@@ -10,6 +19,7 @@ const COL_CACHE_PREFIX = 'ytl_cache_col_';
 const DOC_CACHE_PREFIX = 'ytl_cache_doc_';
 const SYNC_QUEUE_KEY = 'ytl_offline_sync_queue';
 const NETWORK_TIMEOUT_MS = 2500;
+const oversizedLocalStorageCollections = new Set<string>();
 
 export interface OfflineQueueItem {
     id: string;
@@ -220,7 +230,8 @@ function filterItemsForActiveCache<T extends { id: string }>(collectionName: str
         return items.filter(isTourAvailableForClient);
     }
     if (collectionName === 'flyers') {
-        const cachedTours = getCachedCollection<any>('tours');
+        const memTours = memoryColCache.get('tours')?.data as any[] | undefined;
+        const cachedTours = memTours || (oversizedLocalStorageCollections.has('tours') ? null : getCachedCollection<any>('tours'));
         if (cachedTours && cachedTours.length > 0) {
             const activeTourIds = new Set(cachedTours.filter(isTourAvailableForClient).map(t => t.id));
             return items.filter((f: any) => f.isGeneralPromotion || !f.tourId || activeTourIds.has(f.tourId));
@@ -255,7 +266,8 @@ function getCachedCollection<T extends { id: string }>(collectionName: string): 
 function setCachedCollection<T extends { id: string }>(collectionName: string, items: T[]): void {
     if (!isBrowser()) return;
     try {
-        const previousItems = getCachedCollection<T>(collectionName) || [];
+        const memPrev = memoryColCache.get(collectionName)?.data as T[] | undefined;
+        const previousItems = memPrev || (oversizedLocalStorageCollections.has(collectionName) ? [] : (getCachedCollection<T>(collectionName) || []));
         const merged = mergeWithOfflineQueue(collectionName, items);
         const filteredForCache = filterItemsForActiveCache(collectionName, merged);
 
@@ -274,21 +286,25 @@ function setCachedCollection<T extends { id: string }>(collectionName: string, i
             }
         }
 
-        try {
-            localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(filteredForCache)));
-        } catch (err: any) {
-            // QuotaExceededError handling: prune duplicate doc-level caches and retry once
-            pruneOldCaches();
-            try {
-                localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(filteredForCache)));
-            } catch {
-                // If it still exceeds quota, remove this collection cache so it does not leave a stale partial list
-                localStorage.removeItem(`${COL_CACHE_PREFIX}${collectionName}`);
-                console.warn(`[OfflineCache] Collection ${collectionName} exceeds localStorage quota; live memory data will be used.`);
+        const serialized = JSON.stringify(serializeForCache(filteredForCache));
+        const persistResult = safePersistLocalStorageEntry(
+            localStorage,
+            `${COL_CACHE_PREFIX}${collectionName}`,
+            serialized,
+            {
+                maxChars: MAX_LOCALSTORAGE_COLLECTION_CHARS,
+                onQuotaExceededPrune: pruneOldCaches,
             }
+        );
+
+        if (persistResult === 'skipped_oversized' || persistResult === 'failed') {
+            oversizedLocalStorageCollections.add(collectionName);
+        } else {
+            oversizedLocalStorageCollections.delete(collectionName);
         }
-    } catch (e) {
-        console.warn(`[OfflineCache] Could not cache collection ${collectionName}:`, e);
+    } catch {
+        // Keep full fidelity in memoryColCache silently
+        oversizedLocalStorageCollections.add(collectionName);
     }
 }
 
@@ -304,10 +320,17 @@ function getCachedDoc<T>(collectionName: string, id: string): T | null {
             }
             return parsedDoc;
         }
-        const col = getCachedCollection<{ id: string }>(collectionName);
-        if (col) {
-            const found = col.find(item => item.id === id);
-            if (found) return found as unknown as T;
+        const memCol = memoryColCache.get(collectionName)?.data as Array<{ id: string }> | undefined;
+        if (memCol) {
+            const foundInMem = memCol.find(item => item.id === id);
+            if (foundInMem) return foundInMem as unknown as T;
+        }
+        if (!oversizedLocalStorageCollections.has(collectionName)) {
+            const col = getCachedCollection<{ id: string }>(collectionName);
+            if (col) {
+                const found = col.find(item => item.id === id);
+                if (found) return found as unknown as T;
+            }
         }
         if (collectionName === 'settings' && id === 'general') {
             const legacy = localStorage.getItem('ytl_general_settings');
@@ -327,9 +350,18 @@ function setCachedDoc<T>(collectionName: string, id: string, data: T): void {
             return;
         }
         const docWithId = { ...(data as any), id };
-        localStorage.setItem(`${DOC_CACHE_PREFIX}${collectionName}_${id}`, JSON.stringify(serializeForCache(docWithId)));
+        const serialized = JSON.stringify(serializeForCache(docWithId));
+        safePersistLocalStorageEntry(
+            localStorage,
+            `${DOC_CACHE_PREFIX}${collectionName}_${id}`,
+            serialized,
+            {
+                maxChars: MAX_LOCALSTORAGE_DOC_CHARS,
+                onQuotaExceededPrune: pruneOldCaches,
+            }
+        );
     } catch {
-        // ignore quota errors
+        // ignore quota errors silently
     }
 }
 
@@ -339,6 +371,10 @@ function upsertCachedDoc(collectionName: string, id: string, data: any): void {
         const existingDoc = getCachedDoc<any>(collectionName, id) || {};
         const mergedDoc = { ...existingDoc, ...data, id };
         setCachedDoc(collectionName, id, mergedDoc);
+
+        if (oversizedLocalStorageCollections.has(collectionName)) {
+            return;
+        }
 
         const col = getCachedCollection<any>(collectionName);
         // CRITICAL FIX: Only update the collection cache if the collection was already cached!
@@ -353,19 +389,22 @@ function upsertCachedDoc(collectionName: string, id: string, data: any): void {
             } else {
                 updatedCol = [...col, mergedDoc];
             }
-            try {
-                localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(updatedCol)));
-            } catch {
-                pruneOldCaches();
-                try {
-                    localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(updatedCol)));
-                } catch {
-                    localStorage.removeItem(`${COL_CACHE_PREFIX}${collectionName}`);
+            const serialized = JSON.stringify(serializeForCache(updatedCol));
+            const persistResult = safePersistLocalStorageEntry(
+                localStorage,
+                `${COL_CACHE_PREFIX}${collectionName}`,
+                serialized,
+                {
+                    maxChars: MAX_LOCALSTORAGE_COLLECTION_CHARS,
+                    onQuotaExceededPrune: pruneOldCaches,
                 }
+            );
+            if (persistResult === 'skipped_oversized' || persistResult === 'failed') {
+                oversizedLocalStorageCollections.add(collectionName);
             }
         }
-    } catch (e) {
-        console.warn(`[OfflineCache] Failed to upsert local doc ${collectionName}/${id}:`, e);
+    } catch {
+        // Silent fallback: live memory cache holds the latest document
     }
 }
 
@@ -373,13 +412,28 @@ function removeCachedDoc(collectionName: string, id: string): void {
     if (!isBrowser() || !id) return;
     try {
         localStorage.removeItem(`${DOC_CACHE_PREFIX}${collectionName}_${id}`);
+        if (oversizedLocalStorageCollections.has(collectionName)) {
+            return;
+        }
         const col = getCachedCollection<any>(collectionName);
         if (col) {
             const filtered = col.filter((item: any) => item.id !== id);
-            localStorage.setItem(`${COL_CACHE_PREFIX}${collectionName}`, JSON.stringify(serializeForCache(filtered)));
+            const serialized = JSON.stringify(serializeForCache(filtered));
+            const persistResult = safePersistLocalStorageEntry(
+                localStorage,
+                `${COL_CACHE_PREFIX}${collectionName}`,
+                serialized,
+                {
+                    maxChars: MAX_LOCALSTORAGE_COLLECTION_CHARS,
+                    onQuotaExceededPrune: pruneOldCaches,
+                }
+            );
+            if (persistResult === 'skipped_oversized' || persistResult === 'failed') {
+                oversizedLocalStorageCollections.add(collectionName);
+            }
         }
-    } catch (e) {
-        console.warn(`[OfflineCache] Failed to remove local doc ${collectionName}/${id}:`, e);
+    } catch {
+        // Silent fallback
     }
 }
 
@@ -539,19 +593,29 @@ export async function prefetchCoreDataForOffline(): Promise<void> {
             const publicCollections = ['tours', 'boarding_points', 'pensions', 'room_types'];
             const publicSettings = ['general', 'layouts', 'geo'];
 
-            for (const col of publicCollections) {
-                if (isOffline()) return;
-                if (!getCachedCollection(col)) {
-                    await getAllFromCollection_client(col);
-                }
+            const pendingPublicCols = publicCollections.filter((col) =>
+                !shouldSkipBackgroundPrefetch({
+                    hasMemoryEntry: memoryColCache.has(col),
+                    isOversizedInMemory: oversizedLocalStorageCollections.has(col),
+                    hasLocalStorageEntry: Boolean(localStorage.getItem(`${COL_CACHE_PREFIX}${col}`)),
+                })
+            );
+            const pendingPublicDocs = publicSettings.filter((docId) =>
+                !shouldSkipBackgroundPrefetch({
+                    hasMemoryEntry: memoryDocCache.has(`settings_${docId}`),
+                    isOversizedInMemory: false,
+                    hasLocalStorageEntry: Boolean(localStorage.getItem(`${DOC_CACHE_PREFIX}settings_${docId}`)),
+                })
+            );
+
+            if (pendingPublicCols.length > 0 || pendingPublicDocs.length > 0) {
+                await Promise.allSettled([
+                    ...pendingPublicCols.map((col) => getAllFromCollection_client(col)),
+                    ...pendingPublicDocs.map((docId) => getDocumentById('settings', docId)),
+                ]);
             }
 
-            for (const docId of publicSettings) {
-                if (isOffline()) return;
-                if (!getCachedDoc('settings', docId)) {
-                    await getDocumentById('settings', docId);
-                }
-            }
+            if (isOffline()) return;
 
             const role = localStorage.getItem('ytl_auth_role');
             if (role === 'admin' || role === 'employee') {
@@ -564,17 +628,26 @@ export async function prefetchCoreDataForOffline(): Promise<void> {
                     'external_commissions',
                     'excursion_incomes',
                 ];
-                for (const col of staffCollections) {
-                    if (isOffline()) return;
-                    if (!getCachedCollection(col)) {
-                        await getAllFromCollection_client(col);
-                    }
-                }
-                for (const docId of ['commissions', 'domains', 'arca']) {
-                    if (isOffline()) return;
-                    if (!getCachedDoc('settings', docId)) {
-                        await getDocumentById('settings', docId);
-                    }
+                const pendingStaffCols = staffCollections.filter((col) =>
+                    !shouldSkipBackgroundPrefetch({
+                        hasMemoryEntry: memoryColCache.has(col),
+                        isOversizedInMemory: oversizedLocalStorageCollections.has(col),
+                        hasLocalStorageEntry: Boolean(localStorage.getItem(`${COL_CACHE_PREFIX}${col}`)),
+                    })
+                );
+                const pendingStaffDocs = ['commissions', 'domains', 'arca'].filter((docId) =>
+                    !shouldSkipBackgroundPrefetch({
+                        hasMemoryEntry: memoryDocCache.has(`settings_${docId}`),
+                        isOversizedInMemory: false,
+                        hasLocalStorageEntry: Boolean(localStorage.getItem(`${DOC_CACHE_PREFIX}settings_${docId}`)),
+                    })
+                );
+
+                if (pendingStaffCols.length > 0 || pendingStaffDocs.length > 0) {
+                    await Promise.allSettled([
+                        ...pendingStaffCols.map((col) => getAllFromCollection_client(col)),
+                        ...pendingStaffDocs.map((docId) => getDocumentById('settings', docId)),
+                    ]);
                 }
             }
         } catch {
@@ -582,7 +655,7 @@ export async function prefetchCoreDataForOffline(): Promise<void> {
         } finally {
             isPrefetchScheduled = false;
         }
-    }, 4000);
+    }, 3500);
 }
 
 const TIMEOUT_SYMBOL = Symbol('FIRESTORE_TIMEOUT');
@@ -648,7 +721,7 @@ export function getCachedDocSync<T>(collectionName: string, id: string): T | nul
     return getCachedDoc<T>(collectionName, id);
 }
 
-const MEMORY_CACHE_TTL_MS = 4000;
+const MEMORY_CACHE_TTL_MS = FRESH_MEMORY_TTL_MS;
 const memoryColCache = new Map<string, { data: any[]; timestamp: number }>();
 const memoryDocCache = new Map<string, { data: any; timestamp: number }>();
 const inFlightColFetches = new Map<string, Promise<any[]>>();
@@ -663,23 +736,47 @@ function invalidateMemoryCache(collectionName: string, docId?: string) {
     }
 }
 
-export async function getAllFromCollection<T extends { id: string }>(
-    collectionName: string,
-    options?: { forceRefresh?: boolean }
-): Promise<T[]> {
-    const forceRefresh = Boolean(options?.forceRefresh);
-    if (!forceRefresh) {
-        const mem = memoryColCache.get(collectionName);
-        if (mem && Date.now() - mem.timestamp < MEMORY_CACHE_TTL_MS) {
-            return mem.data as T[];
+function upsertMemoryCacheEntry(collectionName: string, docId: string, data: any) {
+    const now = Date.now();
+    const cacheKey = `${collectionName}_${docId}`;
+    const existingDoc = memoryDocCache.get(cacheKey)?.data || {};
+    const mergedDoc = { ...existingDoc, ...data, id: docId };
+    memoryDocCache.set(cacheKey, { data: mergedDoc, timestamp: now });
+    inFlightDocFetches.delete(cacheKey);
+
+    const existingCol = memoryColCache.get(collectionName);
+    if (existingCol && Array.isArray(existingCol.data)) {
+        const idx = existingCol.data.findIndex((item: any) => item.id === docId);
+        const nextItems = [...existingCol.data];
+        if (idx >= 0) {
+            nextItems[idx] = { ...nextItems[idx], ...data, id: docId };
+        } else {
+            nextItems.push(mergedDoc);
         }
+        memoryColCache.set(collectionName, { data: nextItems, timestamp: now });
     }
+    inFlightColFetches.delete(collectionName);
+}
 
-    const cached = getCachedCollection<T>(collectionName);
-    if (!hasValidFirebaseConfig || !db || isOffline()) {
-        return cached || [];
+function removeMemoryCacheEntry(collectionName: string, docId: string) {
+    const cacheKey = `${collectionName}_${docId}`;
+    memoryDocCache.delete(cacheKey);
+    inFlightDocFetches.delete(cacheKey);
+
+    const existingCol = memoryColCache.get(collectionName);
+    if (existingCol && Array.isArray(existingCol.data)) {
+        memoryColCache.set(collectionName, {
+            data: existingCol.data.filter((item: any) => item.id !== docId),
+            timestamp: Date.now(),
+        });
     }
+    inFlightColFetches.delete(collectionName);
+}
 
+function startCollectionNetworkFetch<T extends { id: string }>(
+    collectionName: string,
+    forceRefresh: boolean
+): Promise<T[]> {
     if (forceRefresh) {
         inFlightColFetches.delete(collectionName);
     }
@@ -701,11 +798,105 @@ export async function getAllFromCollection<T extends { id: string }>(
         fetchPromise.catch(() => {});
         inFlightColFetches.set(collectionName, fetchPromise);
     }
+    return fetchPromise;
+}
 
-    const timeoutMs = !forceRefresh && cached && cached.length > 0 ? 2500 : 12000;
+function startDocNetworkFetch<T>(
+    collectionName: string,
+    id: string,
+    forceRefresh: boolean
+): Promise<T | null> {
+    const cacheKey = `${collectionName}_${id}`;
+    if (forceRefresh) {
+        inFlightDocFetches.delete(cacheKey);
+    }
+
+    let fetchPromise = inFlightDocFetches.get(cacheKey) as Promise<T | null> | undefined;
+    if (!fetchPromise) {
+        const docRef = doc(db, collectionName, id);
+        fetchPromise = getDoc(docRef).then(docSnap => {
+            if (docSnap.exists()) {
+                const data = { id: docSnap.id, ...docSnap.data() } as T;
+                memoryDocCache.set(cacheKey, { data, timestamp: Date.now() });
+                setCachedDoc(collectionName, id, data);
+                if (collectionName === 'settings' && id === 'general' && isBrowser()) {
+                    try {
+                        safePersistLocalStorageEntry(
+                            localStorage,
+                            'ytl_general_settings',
+                            JSON.stringify(serializeForCache(data)),
+                            { maxChars: MAX_LOCALSTORAGE_DOC_CHARS, onQuotaExceededPrune: pruneOldCaches }
+                        );
+                    } catch {}
+                }
+                return data;
+            }
+            memoryDocCache.delete(cacheKey);
+            removeCachedDoc(collectionName, id);
+            return null;
+        }).catch(err => {
+            console.warn(`[Firestore] Failed to fetch doc "${collectionName}/${id}":`, err?.code || err?.message || err);
+            throw err;
+        }).finally(() => {
+            inFlightDocFetches.delete(cacheKey);
+        });
+        fetchPromise.catch(() => {});
+        inFlightDocFetches.set(cacheKey, fetchPromise);
+    }
+    return fetchPromise;
+}
+
+export async function getAllFromCollection<T extends { id: string }>(
+    collectionName: string,
+    options?: { forceRefresh?: boolean }
+): Promise<T[]> {
+    const forceRefresh = Boolean(options?.forceRefresh);
+    const mem = memoryColCache.get(collectionName);
+    const memoryAgeMs = mem ? Date.now() - mem.timestamp : null;
+    const isOfflineOrUnavailable = !hasValidFirebaseConfig || !db || isOffline();
+
+    // Avoid parsing localStorage when RAM already has a valid fresh or stale entry
+    const cached = !forceRefresh && !mem && !oversizedLocalStorageCollections.has(collectionName)
+        ? getCachedCollection<T>(collectionName)
+        : null;
+
+    const strategy = evaluateCacheReadStrategy({
+        forceRefresh,
+        isOfflineOrUnavailable,
+        memoryAgeMs,
+        hasLocalStorageValue: Boolean(cached && cached.length > 0),
+        freshTtlMs: MEMORY_CACHE_TTL_MS,
+        staleTtlMs: STALE_MEMORY_TTL_MS,
+    });
+
+    if (strategy === 'offline_fallback') {
+        if (mem) return mem.data as T[];
+        return cached || getCachedCollection<T>(collectionName) || [];
+    }
+
+    if (strategy === 'memory_fresh' && mem) {
+        return mem.data as T[];
+    }
+
+    if (strategy === 'swr_memory' && mem) {
+        // Instant 0ms return + silent background revalidation
+        startCollectionNetworkFetch<T>(collectionName, false);
+        return mem.data as T[];
+    }
+
+    if (strategy === 'swr_localstorage' && cached && cached.length > 0) {
+        // Hydrate RAM and return instantly (0ms), while refreshing in the background
+        memoryColCache.set(collectionName, { data: cached, timestamp: Date.now() - MEMORY_CACHE_TTL_MS });
+        startCollectionNetworkFetch<T>(collectionName, false);
+        return cached;
+    }
+
+    const fetchPromise = startCollectionNetworkFetch<T>(collectionName, forceRefresh);
+    const fallbackData = mem?.data || cached || null;
+    const timeoutMs = !forceRefresh && fallbackData && fallbackData.length > 0 ? 2500 : 12000;
     const result = await raceTimeout(fetchPromise, timeoutMs);
     if (result === TIMEOUT_SYMBOL) {
-        return cached || [];
+        return (fallbackData as T[]) || [];
     }
     return result;
 }
@@ -725,54 +916,47 @@ export async function getDocumentById<T>(
     if (!id) return null;
     const forceRefresh = Boolean(options?.forceRefresh);
     const cacheKey = `${collectionName}_${id}`;
-    if (!forceRefresh) {
-        const mem = memoryDocCache.get(cacheKey);
-        if (mem && Date.now() - mem.timestamp < MEMORY_CACHE_TTL_MS) {
-            return mem.data as T | null;
-        }
+    const mem = memoryDocCache.get(cacheKey);
+    const memoryAgeMs = mem ? Date.now() - mem.timestamp : null;
+    const isOfflineOrUnavailable = !hasValidFirebaseConfig || !db || isOffline();
+
+    const cached = !forceRefresh && !mem ? getCachedDoc<T>(collectionName, id) : null;
+
+    const strategy = evaluateCacheReadStrategy({
+        forceRefresh,
+        isOfflineOrUnavailable,
+        memoryAgeMs,
+        hasLocalStorageValue: cached !== null,
+        freshTtlMs: MEMORY_CACHE_TTL_MS,
+        staleTtlMs: STALE_MEMORY_TTL_MS,
+    });
+
+    if (strategy === 'offline_fallback') {
+        if (mem) return mem.data as T | null;
+        return cached ?? getCachedDoc<T>(collectionName, id);
     }
 
-    const cached = getCachedDoc<T>(collectionName, id);
-    if (!hasValidFirebaseConfig || !db || isOffline()) {
+    if (strategy === 'memory_fresh' && mem) {
+        return mem.data as T | null;
+    }
+
+    if (strategy === 'swr_memory' && mem) {
+        startDocNetworkFetch<T>(collectionName, id, false);
+        return mem.data as T | null;
+    }
+
+    if (strategy === 'swr_localstorage' && cached !== null) {
+        memoryDocCache.set(cacheKey, { data: cached, timestamp: Date.now() - MEMORY_CACHE_TTL_MS });
+        startDocNetworkFetch<T>(collectionName, id, false);
         return cached;
     }
 
-    if (forceRefresh) {
-        inFlightDocFetches.delete(cacheKey);
-    }
-
-    let fetchPromise = inFlightDocFetches.get(cacheKey) as Promise<T | null> | undefined;
-    if (!fetchPromise) {
-        const docRef = doc(db, collectionName, id);
-        fetchPromise = getDoc(docRef).then(docSnap => {
-            if (docSnap.exists()) {
-                const data = { id: docSnap.id, ...docSnap.data() } as T;
-                memoryDocCache.set(cacheKey, { data, timestamp: Date.now() });
-                setCachedDoc(collectionName, id, data);
-                if (collectionName === 'settings' && id === 'general' && isBrowser()) {
-                    try {
-                        localStorage.setItem('ytl_general_settings', JSON.stringify(serializeForCache(data)));
-                    } catch {}
-                }
-                return data;
-            }
-            memoryDocCache.delete(cacheKey);
-            removeCachedDoc(collectionName, id);
-            return null;
-        }).catch(err => {
-            console.warn(`[Firestore] Failed to fetch doc "${collectionName}/${id}":`, err?.code || err?.message || err);
-            throw err;
-        }).finally(() => {
-            inFlightDocFetches.delete(cacheKey);
-        });
-        fetchPromise.catch(() => {});
-        inFlightDocFetches.set(cacheKey, fetchPromise);
-    }
-
-    const timeoutMs = !forceRefresh && cached ? 2500 : 12000;
+    const fetchPromise = startDocNetworkFetch<T>(collectionName, id, forceRefresh);
+    const fallbackDoc = (mem?.data as T | null | undefined) ?? cached ?? null;
+    const timeoutMs = !forceRefresh && fallbackDoc !== null ? 2500 : 12000;
     const result = await raceTimeout(fetchPromise, timeoutMs);
     if (result === TIMEOUT_SYMBOL) {
-        return cached;
+        return fallbackDoc;
     }
     return result;
 }
@@ -797,9 +981,8 @@ export async function saveDocument<T extends object>(collectionName: string, dat
     const cleanedData = removeUndefined(dataWithoutId);
     const finalId = docId || (data as any)?.id || generateDocumentId(collectionName);
 
-    invalidateMemoryCache(collectionName, finalId);
-
-    // 1. Optimistically update local cache immediately so offline UI & subsequent reads see the change right away
+    // 1. Optimistically update RAM & local cache immediately so subsequent reads are 0ms and reflect the edit
+    upsertMemoryCacheEntry(collectionName, finalId, cleanedData);
     upsertCachedDoc(collectionName, finalId, cleanedData);
 
     // 2. If offline or no valid Firebase config, queue for sync and return immediately without blocking
@@ -949,9 +1132,8 @@ export async function saveAccountTwoFactorConfig(params: {
 export async function deleteDocument(collectionName: string, id: string): Promise<void> {
     if (!id) return;
 
-    invalidateMemoryCache(collectionName, id);
-
-    // 1. Optimistically remove from local cache immediately
+    // 1. Optimistically remove from RAM and local cache immediately
+    removeMemoryCacheEntry(collectionName, id);
     removeCachedDoc(collectionName, id);
 
     // 2. If offline, enqueue deletion and return immediately

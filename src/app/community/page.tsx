@@ -13,7 +13,14 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -44,6 +51,7 @@ import {
   BarChart2,
   Compass,
   ArrowRight,
+  Trash2,
 } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -55,8 +63,14 @@ import {
   getUserReactionsForPosts,
   voteCommunityPoll,
   getUserPollVotesForPosts,
+  deleteCommunityPost,
 } from "@/lib/community-services";
-import { claimBenefit, getBenefitById, getPassengerBenefits } from "@/lib/benefits-services";
+import {
+  claimBenefit,
+  deleteBenefit,
+  getBenefitById,
+  getPassengerBenefits,
+} from "@/lib/benefits-services";
 import { getDocumentById } from "@/lib/firestore-services";
 import type {
   CommunityPost,
@@ -69,7 +83,9 @@ import {
   POST_CATEGORY_LABELS,
   buildPostWhatsAppText,
   computePollResults,
+  resolveCommunityPostDeletePlan,
   sortCommunityPosts,
+  type CommunityPostDeleteScope,
 } from "@/lib/community-benefits-utils";
 import { CouponVisualCard } from "@/components/benefits/coupon-visual-card";
 import { cn } from "@/lib/utils";
@@ -111,6 +127,8 @@ export default function CommunityPage() {
   const [postBenefits, setPostBenefits] = useState<Record<string, Benefit>>({});
   const [postTrips, setPostTrips] = useState<Record<string, Tour>>({});
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [deleteTargetPost, setDeleteTargetPost] = useState<CommunityPost | null>(null);
+  const [isDeletingPost, setIsDeletingPost] = useState(false);
 
   const isAdminPreview = userRole === "admin" && !visibility.communityClients;
   const canViewCommunity = visibility.communityClients || userRole === "admin";
@@ -241,6 +259,52 @@ export default function CommunityPage() {
       });
     } catch {
       toast({ title: "No se pudo copiar", variant: "destructive" });
+    }
+  };
+
+  const handleAdminDeletePost = async (
+    post: CommunityPost,
+    scope: CommunityPostDeleteScope = "community_only"
+  ) => {
+    setIsDeletingPost(true);
+    try {
+      const plan = resolveCommunityPostDeletePlan({
+        benefitId: post.benefitId,
+        scope,
+      });
+
+      if (plan.deleteLinkedBenefit && plan.targetBenefitId) {
+        await deleteBenefit(plan.targetBenefitId);
+        try {
+          await deleteCommunityPost(post.id);
+        } catch {
+          // Already removed by cascade
+        }
+        toast({
+          title: "Eliminado de Comunidad y Beneficios",
+          description: "Se borró el anuncio de la comunidad y también el beneficio asociado.",
+        });
+      } else {
+        await deleteCommunityPost(post.id);
+        toast({
+          title: "Eliminado de la Comunidad",
+          description: post.benefitId
+            ? "Se quitó el anuncio de la comunidad. El beneficio sigue activo en Beneficios."
+            : "La publicación fue eliminada.",
+        });
+      }
+
+      setPosts((prev) => prev.filter((p) => p.id !== post.id));
+      setDeleteTargetPost(null);
+    } catch (error) {
+      console.error("Error deleting community post:", error);
+      toast({
+        title: "Error",
+        description: "No se pudo eliminar la publicación.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDeletingPost(false);
     }
   };
 
@@ -747,6 +811,18 @@ export default function CommunityPage() {
                           >
                             <Share2 className="h-4 w-4" />
                           </Button>
+                          {userRole === "admin" && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-destructive hover:text-destructive"
+                              onClick={() => setDeleteTargetPost(post)}
+                              aria-label="Eliminar publicación"
+                              title="Eliminar anuncio"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
                         </div>
                       </div>
                     </CardHeader>
@@ -1220,6 +1296,118 @@ export default function CommunityPage() {
           )}
         </div>
       </main>
+
+      <Dialog
+        open={Boolean(deleteTargetPost)}
+        onOpenChange={(open) => {
+          if (!open && !isDeletingPost) setDeleteTargetPost(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          {deleteTargetPost && (() => {
+            const targetBenefit = deleteTargetPost.benefitId
+              ? postBenefits[deleteTargetPost.id]
+              : undefined;
+            const hasLinkedBenefit = Boolean(deleteTargetPost.benefitId);
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {hasLinkedBenefit
+                      ? "¿Cómo querés borrar este anuncio de beneficio?"
+                      : "¿Eliminar publicación?"}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {hasLinkedBenefit ? (
+                      <>
+                        Esta publicación está vinculada al beneficio{" "}
+                        <span className="font-semibold text-foreground">
+                          {targetBenefit ? `“${targetBenefit.title}” (${targetBenefit.code})` : "asociado"}
+                        </span>
+                        . Elegí si querés borrarla solo de la Comunidad o de Comunidad y Beneficios.
+                      </>
+                    ) : (
+                      "Se eliminará permanentemente de la Comunidad junto con sus comentarios y reacciones."
+                    )}
+                  </DialogDescription>
+                </DialogHeader>
+
+                {hasLinkedBenefit ? (
+                  <div className="flex flex-col gap-2.5 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isDeletingPost}
+                      onClick={() => handleAdminDeletePost(deleteTargetPost, "community_only")}
+                      className="w-full justify-start h-auto py-3 px-4 text-left"
+                    >
+                      {isDeletingPost ? (
+                        <Loader2 className="h-4 w-4 mr-2.5 animate-spin shrink-0" />
+                      ) : (
+                        <Trash2 className="h-4 w-4 mr-2.5 text-amber-600 shrink-0" />
+                      )}
+                      <div>
+                        <p className="font-semibold text-sm">Borrar solo de la Comunidad</p>
+                        <p className="text-xs text-muted-foreground font-normal">
+                          Quita el anuncio del feed, pero mantiene el cupón disponible en Beneficios.
+                        </p>
+                      </div>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      disabled={isDeletingPost}
+                      onClick={() => handleAdminDeletePost(deleteTargetPost, "community_and_benefit")}
+                      className="w-full justify-start h-auto py-3 px-4 text-left"
+                    >
+                      {isDeletingPost ? (
+                        <Loader2 className="h-4 w-4 mr-2.5 animate-spin shrink-0" />
+                      ) : (
+                        <Trash2 className="h-4 w-4 mr-2.5 shrink-0" />
+                      )}
+                      <div>
+                        <p className="font-semibold text-sm">Borrar de Comunidad y Beneficios</p>
+                        <p className="text-xs text-destructive-foreground/85 font-normal">
+                          Elimina el anuncio en Comunidad y también borra permanentemente el beneficio.
+                        </p>
+                      </div>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={isDeletingPost}
+                      onClick={() => setDeleteTargetPost(null)}
+                      className="w-full mt-1"
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
+                ) : (
+                  <DialogFooter className="gap-2 sm:gap-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isDeletingPost}
+                      onClick={() => setDeleteTargetPost(null)}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      disabled={isDeletingPost}
+                      onClick={() => handleAdminDeletePost(deleteTargetPost, "community_only")}
+                    >
+                      {isDeletingPost && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                      Eliminar publicación
+                    </Button>
+                  </DialogFooter>
+                )}
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
 
       <SiteFooter />
     </div>

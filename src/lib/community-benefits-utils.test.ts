@@ -7,7 +7,9 @@ import {
   calculateBenefitDiscount,
   computeLoyaltyTier,
   computePollResults,
+  formatBenefitCascadeDeleteMessage,
   getTotalPostReactions,
+  resolveCommunityPostDeletePlan,
   sortCommunityPosts,
 } from './community-benefits-utils';
 
@@ -162,3 +164,38 @@ test('WhatsApp share helpers and templates produce clean formatted copy', () => 
   assert.match(postMsg, /Salida a Salta/);
   assert.match(postMsg, /https:\/\/yotellego\.example\/community/);
 });
+
+test('resolveCommunityPostDeletePlan distinguishes community_only vs community_and_benefit cleanly', () => {
+  const onlyCommunity = resolveCommunityPostDeletePlan({
+    benefitId: 'ben-123',
+    scope: 'community_only',
+  });
+  assert.equal(onlyCommunity.deleteCommunityPost, true);
+  assert.equal(onlyCommunity.deleteLinkedBenefit, false);
+  assert.equal(onlyCommunity.deleteSiblingBenefitPosts, false);
+  assert.equal(onlyCommunity.targetBenefitId, null);
+
+  const both = resolveCommunityPostDeletePlan({
+    benefitId: 'ben-123',
+    scope: 'community_and_benefit',
+  });
+  assert.equal(both.deleteCommunityPost, true);
+  assert.equal(both.deleteLinkedBenefit, true);
+  assert.equal(both.deleteSiblingBenefitPosts, true);
+  assert.equal(both.targetBenefitId, 'ben-123');
+
+  const regularPost = resolveCommunityPostDeletePlan({
+    benefitId: undefined,
+    scope: 'community_and_benefit',
+  });
+  assert.equal(regularPost.deleteCommunityPost, true);
+  assert.equal(regularPost.deleteLinkedBenefit, false);
+  assert.equal(regularPost.targetBenefitId, null);
+});
+
+test('formatBenefitCascadeDeleteMessage reports linked community deletions clearly', () => {
+  assert.match(formatBenefitCascadeDeleteMessage(0), /eliminado permanentemente/i);
+  assert.match(formatBenefitCascadeDeleteMessage(1), /su anuncio en la Comunidad/i);
+  assert.match(formatBenefitCascadeDeleteMessage(3), /3 anuncios vinculados en la Comunidad/i);
+});
+

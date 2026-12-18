@@ -15,6 +15,7 @@ import {
   Receipt,
   MessageCircle,
   Gift,
+  Trophy,
 } from "lucide-react";
 
 import {
@@ -68,11 +69,14 @@ export default function EmployeeDashboardLayout({
       ...(visibility.benefitsEmployees
         ? [{ href: "/employee/dashboard/benefits", label: "Beneficios", icon: Gift }]
         : []),
+      ...(visibility.rafflesEmployees
+        ? [{ href: "/employee/dashboard/raffles", label: "Sorteos", icon: Trophy }]
+        : []),
       { href: "/employee/dashboard/tickets", label: t("admin_nav.tickets"), icon: TicketCheck },
       { href: "/employee/dashboard/receipts", label: t("admin_nav.receipts"), icon: Receipt },
       { href: "/employee/dashboard/settings", label: t("employee_nav.settings"), icon: Settings },
     ],
-    [t, visibility.communityEmployees, visibility.benefitsEmployees]
+    [t, visibility.communityEmployees, visibility.benefitsEmployees, visibility.rafflesEmployees]
   );
 
   useEffect(() => {

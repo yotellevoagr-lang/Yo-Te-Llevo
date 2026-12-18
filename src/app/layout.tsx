@@ -1,7 +1,6 @@
 
 import type {Metadata, Viewport} from 'next';
 import './globals.css';
-import 'leaflet/dist/leaflet.css';
 import { Toaster } from "@/components/ui/toaster"
 import { Plus_Jakarta_Sans, Lilita_One } from "next/font/google";
 import { AuthProvider } from '@/components/auth/auth-provider';
@@ -10,9 +9,6 @@ import { I18nProvider } from '@/components/i18n-provider';
 import { FixedActionButtons } from '@/components/fixed-action-buttons';
 import { DynamicTheme } from '@/components/dynamic-theme';
 import { FirebaseMessaging } from '@/components/firebase-messaging';
-import { getDocumentById } from '@/lib/firestore-services';
-import type { GeneralSettings } from '@/lib/types';
-import { getDisplayUrl } from '@/lib/utils';
 import { NotificationPermission } from '@/components/notification-permission';
 import { PageTracker } from '@/components/page-tracker';
 import { CookieConsent } from '@/components/cookie-consent';

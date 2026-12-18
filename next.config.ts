@@ -10,6 +10,9 @@ const withPWA = require('next-pwa')({
 const nextConfig: NextConfig = {
   output: 'standalone',
   transpilePackages: ['react-i18next'],
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'date-fns', 'recharts', 'xlsx', 'jspdf'],
+  },
   // Required for Next.js 16 with webpack plugins (like next-pwa)
   turbopack: {},
   typescript: {

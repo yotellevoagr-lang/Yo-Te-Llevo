@@ -16,6 +16,7 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { deleteCommunityPostsByBenefitId } from './community-services';
 import type {
   Benefit,
   BenefitRedemption,
@@ -79,8 +80,17 @@ export async function updateBenefit(
   await updateDoc(benefitRef, payload);
 }
 
-export async function deleteBenefit(benefitId: string): Promise<void> {
+export async function deleteBenefit(
+  benefitId: string
+): Promise<{ deletedCommunityPosts: number }> {
   await deleteDoc(doc(db, BENEFITS_COLLECTION, benefitId));
+  let deletedCommunityPosts = 0;
+  try {
+    deletedCommunityPosts = await deleteCommunityPostsByBenefitId(benefitId);
+  } catch (err) {
+    console.warn('[Benefits] Could not cascade-delete linked community posts:', err);
+  }
+  return { deletedCommunityPosts };
 }
 
 export async function getBenefitById(benefitId: string): Promise<Benefit | null> {

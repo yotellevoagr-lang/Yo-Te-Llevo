@@ -2,6 +2,7 @@
 "use client"
 
 import { useState, useMemo, useEffect, useCallback } from "react"
+import dynamic from "next/dynamic"
 import { useNotificationHighlight, type NotificationTargetParams } from "@/hooks/use-notification-highlight"
 import {
   Card,
@@ -27,15 +28,32 @@ import { UserPlus, MapPin, Search, Wand2, Compass, Globe, HelpCircle, LayoutGrid
 import type { Tour, TourCategory, Reservation, LayoutCategory, Seller, Passenger, BoardingPoint, Pension, RoomType, TransportUnit, Transaction, CustomLayoutConfig, SeatLocationPreference } from "@/lib/types"
 import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { Input } from "@/components/ui/input"
-import { AddReservationForm } from "@/components/admin/add-reservation-form"
-import { ReservationFromTextImporter } from "@/components/admin/reservation-from-text-importer"
 import { cn, generateDisplayID } from "@/lib/utils"
 import { getAllFromCollection_client, saveReservation, savePassenger, saveTour, deleteDocument, saveDocument, getDocumentById } from "@/lib/firestore-services"
 import { useToast } from "@/hooks/use-toast"
-import { AssignTierDialog } from "@/components/admin/assign-tier-dialog"
-import { PassengerForm } from "@/components/admin/passenger-form"
 import { ReservationDetailPanel } from "@/components/admin/reservation-detail-panel"
-import { ReservationManageDialog, type ActiveTransportUnitInfo } from "@/components/admin/reservation-manage-dialog"
+import type { ActiveTransportUnitInfo } from "@/components/admin/reservation-manage-dialog"
+
+const AddReservationForm = dynamic(
+  () => import("@/components/admin/add-reservation-form").then((m) => m.AddReservationForm),
+  { ssr: false }
+);
+const ReservationFromTextImporter = dynamic(
+  () => import("@/components/admin/reservation-from-text-importer").then((m) => m.ReservationFromTextImporter),
+  { ssr: false }
+);
+const AssignTierDialog = dynamic(
+  () => import("@/components/admin/assign-tier-dialog").then((m) => m.AssignTierDialog),
+  { ssr: false }
+);
+const PassengerForm = dynamic(
+  () => import("@/components/admin/passenger-form").then((m) => m.PassengerForm),
+  { ssr: false }
+);
+const ReservationManageDialog = dynamic(
+  () => import("@/components/admin/reservation-manage-dialog").then((m) => m.ReservationManageDialog),
+  { ssr: false }
+);
 
 type CategoryFilterMode = 'all' | TourCategory | 'unassigned';
 

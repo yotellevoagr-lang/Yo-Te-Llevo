@@ -201,6 +201,8 @@ export interface GeneralSettings {
         communityEmployees?: boolean;
         benefitsClients?: boolean;
         benefitsEmployees?: boolean;
+        rafflesClients?: boolean;
+        rafflesEmployees?: boolean;
     };
     themeColors?: {
         primaryHex?: string;
@@ -1066,3 +1068,175 @@ export interface PassengerStats {
     totalSpent: number;
     lastTripDate?: Date;
 }
+
+// ==========================================
+// SISTEMA DE SORTEO ÚNICO Y PUNTOS DE VIAJES
+// ==========================================
+
+export type RafflePrizeCategory =
+    | 'trip'
+    | 'benefit'
+    | 'appliance'
+    | 'experience'
+    | 'cash_voucher'
+    | 'custom';
+
+export type RaffleStatus = 'draft' | 'active' | 'closed' | 'drawn' | 'cancelled';
+
+export type RaffleLoyaltyTierRequirement = 'explorador' | 'viajero' | 'aventurero' | 'embajador';
+
+export type RaffleEntryMethod =
+    | 'points'
+    | 'free'
+    | 'code'
+    | 'trip_holder'
+    | 'paid_reservation'
+    | 'min_spend'
+    | 'loyalty_tier'
+    | 'trivia_question'
+    | 'birthday_month'
+    | 'invite_friend'
+    | 'referral_mission'
+    | 'custom_method'
+    | 'admin_grant';
+
+export interface RaffleSecretCodeRule {
+    code: string;
+    ticketsGranted: number;
+    description?: string;
+    maxRedemptions?: number;
+}
+
+export interface RaffleWinnerRecord {
+    rank: number;
+    ticketNumber: number;
+    entryId: string;
+    passengerId: string;
+    passengerName: string;
+    passengerDniMasked?: string;
+    prizeLabel: string;
+    drawnAt: Date;
+    verificationHash: string;
+    isAlternate?: boolean;
+}
+
+export interface Raffle {
+    id: string;
+    title: string;
+    subtitle?: string;
+    description: string;
+    prizeCategory: RafflePrizeCategory;
+    prizeName: string;
+    prizeValueLabel?: string;
+    prizeImageUrl?: string;
+    linkedTripId?: string;
+    linkedTripDestination?: string;
+    linkedBenefitId?: string;
+    linkedBenefitCode?: string;
+    accentColor?: string;
+    featured?: boolean;
+
+    // Participation methods configured by admin
+    allowedMethods: RaffleEntryMethod[];
+    pointsPerTicket: number;
+    freeTicketsPerUser: number;
+    tripHolderMinTrips: number;
+    tripHolderRequiredTripId?: string;
+    tripHolderTicketsGranted: number;
+    paidReservationMinCount?: number;
+    paidReservationTicketsGranted?: number;
+    minSpendAmount?: number;
+    minSpendTicketsGranted?: number;
+    requiredLoyaltyTier?: RaffleLoyaltyTierRequirement;
+    loyaltyTierTicketsGranted?: number;
+    triviaQuestion?: string;
+    triviaAcceptedAnswers?: string[];
+    triviaHint?: string;
+    triviaTicketsGranted?: number;
+    birthdayTicketsGranted?: number;
+    inviteFriendTicketsGranted?: number;
+    inviteFriendMaxPerUser?: number;
+    secretCodes: RaffleSecretCodeRule[];
+    missionTitle?: string;
+    missionInstructions?: string;
+    missionTicketsGranted: number;
+    customMethodTitle?: string;
+    customMethodInstructions?: string;
+    customMethodInputPlaceholder?: string;
+    customMethodTicketsGranted?: number;
+
+    // Limits & schedule
+    maxTicketsPerUser: number; // 0 = sin límite
+    maxTotalTickets: number; // 0 = sin límite
+    winnersCount: number;
+    allowMultipleWinsPerUser?: boolean;
+    startsAt: Date;
+    endsAt: Date;
+    drawScheduledAt?: Date;
+    terms?: string;
+
+    // Live state
+    status: RaffleStatus;
+    totalTicketsIssued: number;
+    uniqueParticipantsCount: number;
+    lastTicketNumber: number;
+    winners: RaffleWinnerRecord[];
+    drawSeed?: string;
+    drawVerificationCode?: string;
+    drawnAt?: Date;
+    drawnBy?: string;
+
+    createdAt: Date;
+    createdBy: string;
+    updatedAt?: Date;
+}
+
+export type RaffleEntryStatus = 'approved' | 'pending' | 'rejected';
+
+export interface RaffleEntry {
+    id: string;
+    raffleId: string;
+    passengerId: string;
+    passengerName: string;
+    passengerDniMasked?: string;
+    method: RaffleEntryMethod;
+    ticketsCount: number;
+    ticketNumbers: number[];
+    pointsSpent: number;
+    codeUsed?: string;
+    missionNote?: string;
+    status: RaffleEntryStatus;
+    grantedBy?: string;
+    createdAt: Date;
+    approvedAt?: Date;
+}
+
+export interface TravelPointsConfig {
+    pointsPerConfirmedTrip: number;
+    pointsPerPaidReservationBonus: number;
+    pointsPerSpentStep: number;
+    pointsPerSpentUnit: number;
+    welcomePoints: number;
+    updatedAt?: Date;
+    updatedBy?: string;
+}
+
+export type RafflePointTxType =
+    | 'admin_bonus'
+    | 'admin_deduct'
+    | 'raffle_spend'
+    | 'raffle_refund';
+
+export interface RafflePointTransaction {
+    id: string;
+    passengerId: string;
+    passengerName?: string;
+    type: RafflePointTxType;
+    points: number; // positive for credit, negative for spend/deduct
+    reason: string;
+    raffleId?: string;
+    raffleTitle?: string;
+    createdAt: Date;
+    createdBy?: string;
+}
+

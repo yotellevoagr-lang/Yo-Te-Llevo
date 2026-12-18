@@ -183,9 +183,8 @@ export function WeatherDashboard() {
   const [selectedDateKey, setSelectedDateKey] = useState<string>("");
   const [chartMode, setChartMode] = useState<"temp" | "rain_wind">("temp");
 
-  // Tours from Firestore (for quick destination chips & linking records)
+  // Tours from Firestore (for optional linking when saving a weather log record)
   const [activeTours, setActiveTours] = useState<Tour[]>([]);
-  const [searchingTourId, setSearchingTourId] = useState<string | null>(null);
 
   // Weather Registry (persisted in Firestore)
   const [registry, setRegistry] = useState<WeatherLogEntry[]>([]);
@@ -316,40 +315,6 @@ export function WeatherDashboard() {
     setSearchQuery("");
     if (linkedTourId) {
       setSaveLinkedTourId(linkedTourId);
-    }
-  };
-
-  const handleQuickTourClick = async (tour: Tour) => {
-    setSearchingTourId(tour.id);
-    try {
-      const cleanName = tour.destination
-        .replace(/\(.*?\)/g, "")
-        .split(/[-–—|/]/)[0]
-        .trim();
-      const results = await searchWeatherLocations(cleanName || tour.destination, lang);
-      if (results.length > 0) {
-        handleSelectLocation(results[0], tour.id);
-        toast({
-          title: isEn ? "Trip destination loaded" : "Destino del viaje cargado",
-          description: `${tour.destination} → ${results[0].name}${results[0].admin1 ? `, ${results[0].admin1}` : ""}`,
-        });
-      } else {
-        setSearchQuery(cleanName || tour.destination);
-        toast({
-          title: isEn ? "Refine location search" : "Buscá la ciudad exacta",
-          description: isEn
-            ? `No exact coordinates matched "${tour.destination}". Type the city name in the search bar.`
-            : `No encontramos coordenadas exactas para "${tour.destination}". Escribí la ciudad en el buscador.`,
-          variant: "destructive",
-        });
-      }
-    } catch {
-      toast({
-        title: isEn ? "Search error" : "Error al buscar destino",
-        variant: "destructive",
-      });
-    } finally {
-      setSearchingTourId(null);
     }
   };
 
@@ -877,36 +842,6 @@ export function WeatherDashboard() {
                     </Button>
                   </div>
                 </form>
-              )}
-
-              {/* Active Agency Trips Quick Chips */}
-              {activeTours.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <Plane className="h-3.5 w-3.5 text-primary" />
-                    {isEn ? "Your Active Trips" : "Destinos de tus viajes activos"}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeTours.map((tour) => (
-                      <Button
-                        key={tour.id}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={searchingTourId === tour.id}
-                        onClick={() => handleQuickTourClick(tour)}
-                        className="h-7 text-xs px-2.5 border-primary/25 bg-background text-foreground hover:bg-primary hover:text-primary-foreground"
-                      >
-                        {searchingTourId === tour.id ? (
-                          <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                        ) : (
-                          <MapPin className="h-3 w-3 mr-1 text-primary" />
-                        )}
-                        {tour.destination}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
               )}
 
               {/* Popular Destinations Quick Chips */}

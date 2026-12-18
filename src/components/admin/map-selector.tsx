@@ -3,6 +3,7 @@
 
 import { useRef, useEffect, useState } from 'react';
 import L, { LatLng } from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import type { GeoSettings } from '@/lib/types';
 import { Label } from '../ui/label';
 import { Slider } from '../ui/slider';

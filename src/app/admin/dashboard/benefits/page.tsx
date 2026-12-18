@@ -106,6 +106,7 @@ import {
   COUPON_PATTERN_OPTIONS,
   buildBenefitWhatsAppText,
   calculateBenefitDiscount,
+  formatBenefitCascadeDeleteMessage,
   renderCouponCanvasPngAsync,
   resolveBenefitDesign,
   type BenefitTemplatePreset,
@@ -522,8 +523,11 @@ export default function AdminBenefitsPage() {
 
   const handleDelete = async (benefitId: string) => {
     try {
-      await deleteBenefit(benefitId);
-      toast({ title: "Beneficio eliminado" });
+      const { deletedCommunityPosts } = await deleteBenefit(benefitId);
+      toast({
+        title: "Beneficio eliminado",
+        description: formatBenefitCascadeDeleteMessage(deletedCommunityPosts),
+      });
       await loadData();
     } catch {
       toast({
@@ -1158,7 +1162,7 @@ export default function AdminBenefitsPage() {
                                 <AlertDialogHeader>
                                   <AlertDialogTitle>¿Eliminar beneficio?</AlertDialogTitle>
                                   <AlertDialogDescription>
-                                    Esta acción eliminará permanentemente &ldquo;{benefit.title}&rdquo;.
+                                    Esta acción eliminará permanentemente &ldquo;{benefit.title}&rdquo; y también borrará cualquier anuncio vinculado en la Comunidad.
                                   </AlertDialogDescription>
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>

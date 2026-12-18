@@ -14,50 +14,51 @@ export function PageTracker() {
   useEffect(() => {
     const userId = (user as any)?.id;
     const role = userRole || undefined;
+    const isNewPath = pathname !== lastPath.current;
 
-    // Track page view on route change (Firestore + Firebase Analytics)
-    if (pathname !== lastPath.current) {
-      lastPath.current = pathname;
-      let analyticsAllowed = true;
-      if (typeof window !== 'undefined') {
-        try {
-          const savedConsent = localStorage.getItem('ytl_cookie_consent_v1');
-          if (savedConsent) {
-            const parsed = JSON.parse(savedConsent);
-            if (parsed && parsed.analytics === false) {
-              analyticsAllowed = false;
-            }
-          }
-        } catch {}
-      }
-
-      if (analyticsAllowed) {
-        // Firestore-based tracking (admin panel)
-        trackPageView(pathname, userId, role);
-        // Firebase Analytics logEvent (appears in Firebase console dashboard)
+    const initialTimer = setTimeout(() => {
+      if (isNewPath) {
+        lastPath.current = pathname;
+        let analyticsAllowed = true;
         if (typeof window !== 'undefined') {
-          import('@/lib/firebase').then(({ app, hasValidFirebaseConfig }) => {
-            if (!hasValidFirebaseConfig) return;
-            import('firebase/analytics').then(({ logEvent, getAnalytics, isSupported }) => {
-              isSupported().then(supported => {
-                if (supported && process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID) {
-                  try {
-                    const analyticsInstance = getAnalytics(app);
-                    logEvent(analyticsInstance, 'page_view', {
-                      page_path: pathname,
-                      page_title: document.title,
-                    });
-                  } catch {}
-                }
+          try {
+            const savedConsent = localStorage.getItem('ytl_cookie_consent_v1');
+            if (savedConsent) {
+              const parsed = JSON.parse(savedConsent);
+              if (parsed && parsed.analytics === false) {
+                analyticsAllowed = false;
+              }
+            }
+          } catch {}
+        }
+
+        if (analyticsAllowed) {
+          // Firestore-based tracking (admin panel)
+          trackPageView(pathname, userId, role);
+          // Firebase Analytics logEvent (appears in Firebase console dashboard)
+          if (typeof window !== 'undefined') {
+            import('@/lib/firebase').then(({ app, hasValidFirebaseConfig }) => {
+              if (!hasValidFirebaseConfig) return;
+              import('firebase/analytics').then(({ logEvent, getAnalytics, isSupported }) => {
+                isSupported().then(supported => {
+                  if (supported && process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID) {
+                    try {
+                      const analyticsInstance = getAnalytics(app);
+                      logEvent(analyticsInstance, 'page_view', {
+                        page_path: pathname,
+                        page_title: document.title,
+                      });
+                    } catch {}
+                  }
+                }).catch(() => {});
               }).catch(() => {});
             }).catch(() => {});
-          }).catch(() => {});
+          }
         }
       }
-    }
 
-    // Update presence immediately
-    updatePresence(pathname, userId, role);
+      updatePresence(pathname, userId, role);
+    }, 1500);
 
     // Keep presence alive every 90 seconds
     if (intervalRef.current) clearInterval(intervalRef.current);
@@ -66,6 +67,7 @@ export function PageTracker() {
     }, 90_000);
 
     return () => {
+      clearTimeout(initialTimer);
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
   }, [pathname, (user as any)?.id, userRole]);

@@ -2,13 +2,27 @@
 "use client"
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { UploadCloud, MessageSquarePlus, Download, History } from "lucide-react";
-import { TemplateImporter } from "@/components/admin/template-importer";
-import { ReservationFromTextImporter } from "@/components/admin/reservation-from-text-importer";
-import { DataExporter } from "@/app/admin/dashboard/data-exporter";
-import { HistoryDashboard } from "@/components/admin/history-dashboard";
+
+const TemplateImporter = dynamic(
+  () => import("@/components/admin/template-importer").then((m) => m.TemplateImporter),
+  { ssr: false }
+);
+const ReservationFromTextImporter = dynamic(
+  () => import("@/components/admin/reservation-from-text-importer").then((m) => m.ReservationFromTextImporter),
+  { ssr: false }
+);
+const DataExporter = dynamic(
+  () => import("@/app/admin/dashboard/data-exporter").then((m) => m.DataExporter),
+  { ssr: false }
+);
+const HistoryDashboard = dynamic(
+  () => import("@/components/admin/history-dashboard").then((m) => m.HistoryDashboard),
+  { ssr: false }
+);
 
 export default function DashboardPage() {
   const [isImporterOpen, setIsImporterOpen] = useState(false);
@@ -18,10 +32,10 @@ export default function DashboardPage() {
 
   return (
     <>
-      <TemplateImporter isOpen={isImporterOpen} onOpenChange={setIsImporterOpen} />
-      <ReservationFromTextImporter isOpen={isTextImporterOpen} onOpenChange={setIsTextImporterOpen} />
-      <DataExporter isOpen={isExporterOpen} onOpenChange={setIsExporterOpen} />
-      <HistoryDashboard isOpen={isHistoryOpen} onOpenChange={setIsHistoryOpen} />
+      {isImporterOpen && <TemplateImporter isOpen={isImporterOpen} onOpenChange={setIsImporterOpen} />}
+      {isTextImporterOpen && <ReservationFromTextImporter isOpen={isTextImporterOpen} onOpenChange={setIsTextImporterOpen} />}
+      {isExporterOpen && <DataExporter isOpen={isExporterOpen} onOpenChange={setIsExporterOpen} />}
+      {isHistoryOpen && <HistoryDashboard isOpen={isHistoryOpen} onOpenChange={setIsHistoryOpen} />}
       
       <div className="space-y-6">
         <Card>

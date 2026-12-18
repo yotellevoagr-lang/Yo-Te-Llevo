@@ -111,29 +111,57 @@ export async function toggleArchiveCommunityPost(postId: string, archived: boole
   });
 }
 
+async function safeDeletePostSubcollection(
+  postId: string,
+  subcollectionName: string
+): Promise<void> {
+  try {
+    const subRef = collection(db, POSTS_COLLECTION, postId, subcollectionName);
+    const snapshot = await getDocs(subRef);
+    if (snapshot.empty) return;
+
+    const docs = snapshot.docs;
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = writeBatch(db);
+      docs.slice(i, i + 400).forEach((docSnap) => {
+        batch.delete(docSnap.ref);
+      });
+      await batch.commit();
+    }
+  } catch {
+    // Subcollection cleanup is best-effort so missing subcollection rules never block deleting the post itself
+  }
+}
+
 export async function deleteCommunityPost(postId: string): Promise<void> {
-  const batch = writeBatch(db);
+  if (!postId) return;
 
-  const commentsRef = collection(db, POSTS_COLLECTION, postId, COMMENTS_SUBCOLLECTION);
-  const commentsSnapshot = await getDocs(commentsRef);
-  commentsSnapshot.forEach((docSnap) => {
-    batch.delete(docSnap.ref);
-  });
+  // Clean up child subcollections safely without letting a subcollection rule block parent deletion
+  await Promise.all([
+    safeDeletePostSubcollection(postId, COMMENTS_SUBCOLLECTION),
+    safeDeletePostSubcollection(postId, REACTIONS_SUBCOLLECTION),
+    safeDeletePostSubcollection(postId, POLL_VOTES_SUBCOLLECTION),
+  ]);
 
-  const reactionsRef = collection(db, POSTS_COLLECTION, postId, REACTIONS_SUBCOLLECTION);
-  const reactionsSnapshot = await getDocs(reactionsRef);
-  reactionsSnapshot.forEach((docSnap) => {
-    batch.delete(docSnap.ref);
-  });
+  await deleteDoc(doc(db, POSTS_COLLECTION, postId));
+}
 
-  const pollVotesRef = collection(db, POSTS_COLLECTION, postId, POLL_VOTES_SUBCOLLECTION);
-  const pollVotesSnapshot = await getDocs(pollVotesRef);
-  pollVotesSnapshot.forEach((docSnap) => {
-    batch.delete(docSnap.ref);
-  });
+export async function deleteCommunityPostsByBenefitId(benefitId: string): Promise<number> {
+  if (!benefitId) return 0;
 
-  batch.delete(doc(db, POSTS_COLLECTION, postId));
-  await batch.commit();
+  const q = query(
+    collection(db, POSTS_COLLECTION),
+    where('benefitId', '==', benefitId)
+  );
+  const snapshot = await getDocs(q);
+  if (snapshot.empty) return 0;
+
+  let deletedCount = 0;
+  for (const docSnap of snapshot.docs) {
+    await deleteCommunityPost(docSnap.id);
+    deletedCount += 1;
+  }
+  return deletedCount;
 }
 
 export async function getCommunityPosts(

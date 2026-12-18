@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -87,7 +88,11 @@ import {
     type ExportSheetConfig,
 } from "@/lib/pretty-export";
 import { ExportMenuButton } from "@/components/admin/export-menu-button";
-import { InvoiceDesignStudio } from "@/components/admin/invoice-design-studio";
+
+const InvoiceDesignStudio = dynamic(
+    () => import("@/components/admin/invoice-design-studio").then((m) => m.InvoiceDesignStudio),
+    { ssr: false }
+);
 
 const DEFAULT_SETTINGS: ArcaSettings = {
     razonSocial: "",

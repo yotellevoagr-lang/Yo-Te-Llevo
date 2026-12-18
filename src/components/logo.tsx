@@ -15,9 +15,9 @@ export function Logo() {
 
   if (loading) {
       return (
-         <Link href="/" className="flex items-center gap-2" prefetch={false}>
-            <Skeleton className="w-9 h-9 rounded-full" />
-             <span className="text-2xl font-bold tracking-tight text-foreground font-headline">
+         <Link href="/" className="flex items-center gap-2 shrink-0 whitespace-nowrap" prefetch={false}>
+            <Skeleton className="w-9 h-9 rounded-full shrink-0" />
+             <span className="text-2xl font-bold tracking-tight text-foreground font-headline whitespace-nowrap">
                 YO TE LLEVO
             </span>
          </Link>
@@ -27,16 +27,16 @@ export function Logo() {
   const imageSrc = logoUrl ? getDisplayUrl(logoUrl) : defaultLogo;
 
   return (
-    <Link href="/" className="flex items-center gap-2" prefetch={false}>
+    <Link href="/" className="flex items-center gap-2 shrink-0 whitespace-nowrap" prefetch={false}>
       <Image
         src={imageSrc}
         alt="YO TE LLEVO Logo"
         width={36}
         height={36}
-        className="rounded-full object-cover"
+        className="rounded-full object-cover shrink-0"
         key={logoUrl || 'default-logo'} // Adding key forces re-render when src changes
       />
-      <span className="text-2xl font-bold tracking-tight text-foreground font-headline">
+      <span className="text-2xl font-bold tracking-tight text-foreground font-headline whitespace-nowrap">
         YO TE LLEVO
       </span>
     </Link>

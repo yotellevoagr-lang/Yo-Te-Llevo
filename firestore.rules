@@ -165,6 +165,12 @@ service cloud.firestore {
         allow read: if true;
         allow write: if isSignedIn();
       }
+
+      match /poll_votes/{voteId} {
+        allow read: if isOwner(voteId) || isAdminOrEmployee();
+        allow create, update: if isOwner(voteId);
+        allow delete: if isOwner(voteId) || isAdminOrEmployee();
+      }
     }
 
     // ==========================================
@@ -245,6 +251,45 @@ service cloud.firestore {
       allow read: if false;
       allow create, update: if true;
       allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // SISTEMA DE SORTEO ÚNICO Y PUNTOS DE VIAJE
+    // ==========================================
+
+    match /raffles/{raffleId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      // Admin can edit everything; signed-in passengers can only increment counters during transaction entry
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'totalTicketsIssued',
+          'uniqueParticipantsCount',
+          'lastTicketNumber',
+          'updatedAt'
+        ])
+      );
+    }
+
+    match /raffle_entries/{entryId} {
+      allow read: if true;
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.passengerId == request.auth.uid
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    match /raffle_point_ledger/{txId} {
+      allow read: if isAdminOrEmployee() || (isSignedIn() && resource.data.passengerId == request.auth.uid);
+      allow create: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.passengerId == request.auth.uid &&
+        request.resource.data.type == 'raffle_spend' &&
+        request.resource.data.points < 0
+      );
+      allow update, delete: if isAdmin();
     }
   }
 }

@@ -832,3 +832,44 @@ export async function renderCouponCanvasPngAsync(
   paintCouponCanvas(ctx, canvas, benefit, options.brandName || 'YO TE LLEVO', bgImg, logoImg);
   return canvas.toDataURL('image/png');
 }
+
+export type CommunityPostDeleteScope = 'community_only' | 'community_and_benefit';
+
+export interface CommunityPostDeletePlan {
+  deleteCommunityPost: boolean;
+  deleteLinkedBenefit: boolean;
+  deleteSiblingBenefitPosts: boolean;
+  targetBenefitId: string | null;
+}
+
+/**
+ * Computes what records must be deleted when removing a post from Community:
+ * - Regular post: removes only the community post.
+ * - Benefit-linked post with `community_only`: removes only this post, keeping the benefit in Benefits.
+ * - Benefit-linked post with `community_and_benefit`: removes this post, the linked benefit, and any
+ *   sibling community posts pointing to that same benefit.
+ */
+export function resolveCommunityPostDeletePlan(params: {
+  benefitId?: string | null;
+  scope: CommunityPostDeleteScope;
+}): CommunityPostDeletePlan {
+  const cleanBenefitId = params.benefitId?.trim() || null;
+  const shouldDeleteBenefit = Boolean(cleanBenefitId && params.scope === 'community_and_benefit');
+  return {
+    deleteCommunityPost: true,
+    deleteLinkedBenefit: shouldDeleteBenefit,
+    deleteSiblingBenefitPosts: shouldDeleteBenefit,
+    targetBenefitId: shouldDeleteBenefit ? cleanBenefitId : null,
+  };
+}
+
+export function formatBenefitCascadeDeleteMessage(deletedCommunityPosts: number): string {
+  if (deletedCommunityPosts <= 0) {
+    return 'El beneficio fue eliminado permanentemente.';
+  }
+  if (deletedCommunityPosts === 1) {
+    return 'Se eliminó el beneficio y también su anuncio en la Comunidad.';
+  }
+  return `Se eliminó el beneficio y también ${deletedCommunityPosts} anuncios vinculados en la Comunidad.`;
+}
+

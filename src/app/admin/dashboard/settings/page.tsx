@@ -2,6 +2,7 @@
 "use client"
 
 import { useState, useEffect, useMemo, useCallback } from "react"
+import dynamic from "next/dynamic"
 import { useNotificationHighlight, type NotificationTargetParams } from "@/hooks/use-notification-highlight"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
@@ -12,11 +13,8 @@ import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
 import { Settings as SettingsIcon, Bus, Trash2, Edit, PlusCircle, Ship, Plane, Save, Contact, Utensils, BedDouble, Folder, ShieldCheck, KeyRound, Mail, Eye, EyeOff, Image as ImageIcon, Globe, AppWindow, Loader2, Tag, Pin, AlignLeft, ChevronUp, ChevronDown, Type, Smile, Heading2, Shield, Copy, FileDown, AlertTriangle, Search, Sparkles, Megaphone, Sliders, PhoneCall, ExternalLink, MapPin, Check, ChevronsUpDown, Lock, Layers, Power } from "lucide-react"
 import type { CustomLayoutConfig, LayoutCategory, GeneralSettings, ContactSettings, Pension, RoomType, Employee, DomainSettings, BoardingPoint, Tour, GeoSettings, AboutUsBlock } from "@/lib/types"
-import { LayoutEditor } from "@/components/admin/layout-editor"
-import { VehicleLayoutEditor } from "@/components/admin/vehicle-layout-editor"
 import { VehicleMiniPreview } from "@/components/admin/vehicle-mini-preview"
 import { analyzeVehicleLayout, cloneLayout, VEHICLE_SECTION_MAP } from "@/lib/vehicle-layout-utils"
-import { downloadVehicleLayoutPdf } from "@/lib/vehicle-pdf-export"
 import { updatePassword, updateEmail, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth"
 import {
   Dialog,
@@ -37,11 +35,9 @@ import {
 import { useAuth } from "@/components/auth/auth-provider"
 import { getAllFromCollection_client, getDocumentById, deleteDocument, saveDocument } from "@/lib/firestore-services"
 import { getDisplayUrl } from "@/lib/utils"
-import { GeoSettingsCard } from "@/components/admin/settings/geo-settings-card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
-import { RichTextEditor } from "@/components/rich-text-editor"
 import { uploadFileToStorage, deleteFileFromStorage, isStorageUrl } from "@/lib/storage-service"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
@@ -56,9 +52,32 @@ import {
     buildQuickTransportTemplate,
     countLayoutCapacity,
 } from "@/components/admin/settings/settings-extras"
-import { SecuritySettingsPanel } from "@/components/admin/settings/security-settings-panel"
-import { FallbackCarouselManager } from "@/components/admin/settings/fallback-carousel-manager"
 import { recordSecurityEvent } from "@/lib/security-audit"
+
+const LayoutEditor = dynamic(
+    () => import("@/components/admin/layout-editor").then((m) => m.LayoutEditor),
+    { ssr: false }
+);
+const VehicleLayoutEditor = dynamic(
+    () => import("@/components/admin/vehicle-layout-editor").then((m) => m.VehicleLayoutEditor),
+    { ssr: false }
+);
+const GeoSettingsCard = dynamic(
+    () => import("@/components/admin/settings/geo-settings-card").then((m) => m.GeoSettingsCard),
+    { ssr: false }
+);
+const RichTextEditor = dynamic(
+    () => import("@/components/rich-text-editor").then((m) => m.RichTextEditor),
+    { ssr: false }
+);
+const SecuritySettingsPanel = dynamic(
+    () => import("@/components/admin/settings/security-settings-panel").then((m) => m.SecuritySettingsPanel),
+    { ssr: false }
+);
+const FallbackCarouselManager = dynamic(
+    () => import("@/components/admin/settings/fallback-carousel-manager").then((m) => m.FallbackCarouselManager),
+    { ssr: false }
+);
 
 const fileToDataUrl = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -2907,7 +2926,8 @@ export default function SettingsPage() {
                                                             className="h-10 w-10"
                                                             title="Exportar vista superior en PDF"
                                                             aria-label={`Exportar PDF de ${config.name}`}
-                                                            onClick={() => {
+                                                            onClick={async () => {
+                                                                const { downloadVehicleLayoutPdf } = await import("@/lib/vehicle-pdf-export");
                                                                 downloadVehicleLayoutPdf(config);
                                                                 toast({
                                                                     title: "PDF exportado",

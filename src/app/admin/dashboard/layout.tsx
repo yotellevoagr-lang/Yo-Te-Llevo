@@ -21,6 +21,7 @@ import {
   ThumbsUp,
   MessageCircle,
   Gift,
+  Trophy,
   ReceiptText,
   Activity,
   CloudSun,
@@ -256,6 +257,13 @@ export default function DashboardLayout({
         icon: Gift,
         group: "clientes",
         keywords: ["cupones", "descuentos", "promociones", "codigos", "canjes"],
+      },
+      {
+        href: "/admin/dashboard/raffles",
+        label: "Sorteos",
+        icon: Trophy,
+        group: "clientes",
+        keywords: ["sorteos", "rifas", "premios", "puntos", "ganadores", "tombola", "ruleta"],
       },
       {
         href: "/admin/dashboard/flyers",

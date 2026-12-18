@@ -1,10 +1,9 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { toPng } from "html-to-image";
-import jsPDF from "jspdf";
 import {
   Accordion,
   AccordionContent,
@@ -48,8 +47,12 @@ import {
   Loader2,
 } from "lucide-react";
 import { TravelTicket } from "@/components/admin/travel-ticket";
-import { QrCheckinScanner } from "@/components/admin/qr-checkin-scanner";
 import { useToast } from "@/hooks/use-toast";
+
+const QrCheckinScanner = dynamic(
+  () => import("@/components/admin/qr-checkin-scanner").then((m) => m.QrCheckinScanner),
+  { ssr: false }
+);
 import { useAuth } from "@/components/auth/auth-provider";
 import {
   getAllFromCollection_client,
@@ -81,11 +84,7 @@ import {
   toSafeDate,
   type ManifestPassengerRow,
 } from "@/lib/ticket-checkin-utils";
-import {
-  exportCnrtManifestPdf,
-  exportCnrtManifestExcel,
-  type CnrtManifestExtraMeta,
-} from "@/lib/cnrt-manifest-export";
+import type { CnrtManifestExtraMeta } from "@/lib/cnrt-manifest-export";
 import { cn, generateDisplayID } from "@/lib/utils";
 
 type CategoryFilterMode = "all" | TourCategory | "unassigned";
@@ -473,6 +472,7 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
 
     setDownloadingId(`${uniqueTicketId}:${formatType}`);
     try {
+      const { toPng } = await import("html-to-image");
       const dataUrl = await toPng(ticketElement, {
         quality: 1.0,
         pixelRatio: 2.2,
@@ -486,6 +486,7 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
         a.download = `Ticket_${safeName}.png`;
         a.click();
       } else {
+        const { default: jsPDF } = await import("jspdf");
         const pdf = new jsPDF({
           orientation: "l",
           unit: "mm",
@@ -562,7 +563,7 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
     setMode(targetMode);
   };
 
-  const handleExportPdfForTour = (tour: Tour) => {
+  const handleExportPdfForTour = async (tour: Tour) => {
     const rows =
       tour.id === selectedTripId
         ? manifestRows
@@ -582,6 +583,7 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
       });
       return;
     }
+    const { exportCnrtManifestPdf } = await import("@/lib/cnrt-manifest-export");
     exportCnrtManifestPdf({
       tour,
       rows,
@@ -595,7 +597,7 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
     });
   };
 
-  const handleExportExcelForTour = (tour: Tour) => {
+  const handleExportExcelForTour = async (tour: Tour) => {
     const rows =
       tour.id === selectedTripId
         ? manifestRows
@@ -615,6 +617,7 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
       });
       return;
     }
+    const { exportCnrtManifestExcel } = await import("@/lib/cnrt-manifest-export");
     exportCnrtManifestExcel({
       tour,
       rows,

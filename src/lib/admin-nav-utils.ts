@@ -3,6 +3,8 @@ export interface FeatureVisibilityConfig {
   communityEmployees: boolean;
   benefitsClients: boolean;
   benefitsEmployees: boolean;
+  rafflesClients: boolean;
+  rafflesEmployees: boolean;
 }
 
 export const DEFAULT_FEATURE_VISIBILITY: FeatureVisibilityConfig = {
@@ -10,6 +12,8 @@ export const DEFAULT_FEATURE_VISIBILITY: FeatureVisibilityConfig = {
   communityEmployees: true,
   benefitsClients: true,
   benefitsEmployees: true,
+  rafflesClients: true,
+  rafflesEmployees: true,
 };
 
 export function resolveFeatureVisibility(
@@ -20,6 +24,8 @@ export function resolveFeatureVisibility(
     communityEmployees: raw?.communityEmployees ?? DEFAULT_FEATURE_VISIBILITY.communityEmployees,
     benefitsClients: raw?.benefitsClients ?? DEFAULT_FEATURE_VISIBILITY.benefitsClients,
     benefitsEmployees: raw?.benefitsEmployees ?? DEFAULT_FEATURE_VISIBILITY.benefitsEmployees,
+    rafflesClients: raw?.rafflesClients ?? DEFAULT_FEATURE_VISIBILITY.rafflesClients,
+    rafflesEmployees: raw?.rafflesEmployees ?? DEFAULT_FEATURE_VISIBILITY.rafflesEmployees,
   };
 }
 

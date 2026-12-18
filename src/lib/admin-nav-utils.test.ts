@@ -72,6 +72,8 @@ describe('admin-nav-utils', () => {
       communityEmployees: true,
       benefitsClients: true,
       benefitsEmployees: false,
+      rafflesClients: true,
+      rafflesEmployees: true,
     });
   });
 });

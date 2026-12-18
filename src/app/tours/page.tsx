@@ -65,10 +65,12 @@ export default function ToursPage() {
     const fetchExchangeRate = async () => {
         try {
             const cachedRate = localStorage.getItem('ytl_exchange_rate');
+            const cachedTs = Number(localStorage.getItem('ytl_exchange_rate_ts') || '0');
+            const isFresh = Boolean(cachedRate) && Date.now() - cachedTs < 15 * 60 * 1000;
             if (cachedRate) {
                 setExchangeRate(Number(cachedRate) || 1000);
             }
-            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            if (isFresh || (typeof navigator !== 'undefined' && !navigator.onLine)) {
                 if (!cachedRate) setExchangeRate(1000);
                 return;
             }
@@ -77,6 +79,7 @@ export default function ToursPage() {
             if (data && data.venta) {
                 setExchangeRate(data.venta);
                 localStorage.setItem('ytl_exchange_rate', String(data.venta));
+                localStorage.setItem('ytl_exchange_rate_ts', String(Date.now()));
             }
         } catch {
             setExchangeRate(prev => prev || 1000);
