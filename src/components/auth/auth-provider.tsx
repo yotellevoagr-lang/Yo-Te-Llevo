@@ -6,6 +6,7 @@ import { onAuthStateChanged, signOut, User as FirebaseAuthUser } from 'firebase/
 import { auth, messaging } from '@/lib/firebase';
 import { getToken } from "firebase/messaging";
 import { getDocumentById, getCachedDocSync, seedInitialAdmin, saveDocument, clearCachedUserProfiles } from '@/lib/firestore-services';
+import { isStaffOfflineVaultActiveSync, vaultGetDoc } from '@/lib/offline-vault-db';
 import {
   normalizeSecurityPolicies,
   shouldForceLogout,
@@ -201,6 +202,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     events.forEach((ev) => window.addEventListener(ev, bumpActivity, { passive: true }));
 
     const interval = setInterval(() => {
+      // Never force-logout an Admin or authorized Company PC Employee while working offline
+      if (
+        typeof navigator !== 'undefined' &&
+        !navigator.onLine &&
+        (userRole === 'admin' || userRole === 'employee') &&
+        isStaffOfflineVaultActiveSync()
+      ) {
+        return;
+      }
       if (Date.now() - lastActivityRef.current >= timeoutMs) {
         clearSession();
         signOut(auth).catch(() => {});
@@ -254,12 +264,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setLoading(false);
           }
 
+          const isDeviceOffline = typeof navigator !== 'undefined' && !navigator.onLine;
           let userData = null;
-          if (role === 'admin') userData = await getDocumentById<Employee>('admin', userId, { forceRefresh: true });
-          else if (role === 'employee')
-            userData = await getDocumentById<Employee>('employees', userId, { forceRefresh: true });
-          else if (role === 'client')
-            userData = await getDocumentById<Passenger>('passengers', userId, { forceRefresh: true });
+          if (!isDeviceOffline) {
+            if (role === 'admin') userData = await getDocumentById<Employee>('admin', userId, { forceRefresh: true });
+            else if (role === 'employee')
+              userData = await getDocumentById<Employee>('employees', userId, { forceRefresh: true });
+            else if (role === 'client')
+              userData = await getDocumentById<Passenger>('passengers', userId, { forceRefresh: true });
+          } else {
+            userData = cachedUser || (await vaultGetDoc<Passenger | Employee>(colName, userId));
+          }
 
           if (userData && !(userData as any).suspended) {
             const rolesStr = localStorage.getItem('ytl_available_roles');
@@ -267,11 +282,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(userData);
             setAvailableRoles(allRoles);
             setUserRole(role);
-          } else {
+          } else if (!isDeviceOffline) {
             clearSession();
           }
         }
       } else {
+        const isDeviceOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+        const savedRole = localStorage.getItem('ytl_auth_role') as UserRole;
+        const savedUserId = localStorage.getItem('ytl_user_id');
+        if (
+          isDeviceOffline &&
+          (savedRole === 'admin' || savedRole === 'employee') &&
+          savedUserId &&
+          isStaffOfflineVaultActiveSync()
+        ) {
+          const colName = savedRole === 'admin' ? 'admin' : 'employees';
+          const fallbackProfile =
+            getCachedDocSync<Employee>(colName, savedUserId) ||
+            (await vaultGetDoc<Employee>(colName, savedUserId));
+          if (fallbackProfile) {
+            const rolesStr = localStorage.getItem('ytl_available_roles');
+            const allRoles = rolesStr ? JSON.parse(rolesStr) : [savedRole];
+            setUser(fallbackProfile);
+            setAvailableRoles(allRoles);
+            setUserRole(savedRole);
+            setLoading(false);
+            return;
+          }
+        }
         clearSession();
       }
       setLoading(false);

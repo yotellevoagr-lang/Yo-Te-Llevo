@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
-import { Settings as SettingsIcon, Bus, Trash2, Edit, PlusCircle, Ship, Plane, Save, Contact, Utensils, BedDouble, Folder, ShieldCheck, KeyRound, Mail, Eye, EyeOff, Image as ImageIcon, Globe, AppWindow, Loader2, Tag, Pin, AlignLeft, ChevronUp, ChevronDown, Type, Smile, Heading2, Shield, Copy, FileDown, AlertTriangle, Search, Sparkles, Megaphone, Sliders, PhoneCall, ExternalLink, MapPin, Check, ChevronsUpDown, Lock, Layers, Power } from "lucide-react"
+import { Settings as SettingsIcon, Bus, Trash2, Edit, PlusCircle, Ship, Plane, Save, Contact, Utensils, BedDouble, Folder, ShieldCheck, KeyRound, Mail, Eye, EyeOff, Image as ImageIcon, Globe, AppWindow, Loader2, Tag, Pin, AlignLeft, ChevronUp, ChevronDown, Type, Smile, Heading2, Shield, Copy, FileDown, AlertTriangle, Search, Sparkles, Megaphone, Sliders, PhoneCall, ExternalLink, MapPin, Check, ChevronsUpDown, Lock, Layers, Power, HardDriveDownload } from "lucide-react"
 import type { CustomLayoutConfig, LayoutCategory, GeneralSettings, ContactSettings, Pension, RoomType, Employee, DomainSettings, BoardingPoint, Tour, GeoSettings, AboutUsBlock } from "@/lib/types"
 import { VehicleMiniPreview } from "@/components/admin/vehicle-mini-preview"
 import { analyzeVehicleLayout, cloneLayout, VEHICLE_SECTION_MAP } from "@/lib/vehicle-layout-utils"
@@ -76,6 +76,10 @@ const SecuritySettingsPanel = dynamic(
 );
 const FallbackCarouselManager = dynamic(
     () => import("@/components/admin/settings/fallback-carousel-manager").then((m) => m.FallbackCarouselManager),
+    { ssr: false }
+);
+const OfflineDevicesPanel = dynamic(
+    () => import("@/components/admin/settings/offline-devices-panel").then((m) => m.OfflineDevicesPanel),
     { ssr: false }
 );
 
@@ -2170,6 +2174,33 @@ export default function SettingsPage() {
                             isSaving={isSaving}
                             activeNotifHighlight={notifTarget.highlight}
                         />
+                    </AccordionContent>
+                 </Card>
+            </AccordionItem>
+            )}
+
+            {matchesSection("offline descargas dispositivos pc empresa empleados sincronizacion local respaldo sin internet") && (
+            <AccordionItem value="offline-devices" className="border-b-0">
+                 <Card>
+                    <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
+                        <div className="flex items-center justify-between w-full pr-4 gap-2">
+                            <span className="text-lg sm:text-xl font-semibold flex items-center gap-2.5">
+                                <HardDriveDownload className="w-5 h-5 text-primary shrink-0" /> Modo Offline y PCs de Empresa
+                            </span>
+                            <div className="hidden sm:flex items-center gap-1.5">
+                                {(generalSettings.offlineConfig?.authorizedDevices?.filter(d => d.allowedForEmployees && !d.revoked).length || 0) > 0 && (
+                                    <Badge className="bg-emerald-600 hover:bg-emerald-700 text-xs">
+                                        {generalSettings.offlineConfig?.authorizedDevices?.filter(d => d.allowedForEmployees && !d.revoked).length} PC autorizada
+                                    </Badge>
+                                )}
+                                <Badge variant="outline" className="font-normal text-xs">
+                                    Admin + PCs de Empresa
+                                </Badge>
+                            </div>
+                        </div>
+                    </AccordionTrigger>
+                    <AccordionContent className="p-6 pt-2">
+                        <OfflineDevicesPanel />
                     </AccordionContent>
                  </Card>
             </AccordionItem>

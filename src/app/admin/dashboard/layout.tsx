@@ -66,6 +66,7 @@ import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { StaffNotificationBell } from "@/components/notifications/staff-notification-bell";
+import { OfflineStatusBar } from "@/components/admin/offline-status-bar";
 import { cn } from "@/lib/utils";
 
 const PINNED_STORAGE_KEY = "ytl_admin_pinned_nav";
@@ -584,6 +585,7 @@ export default function DashboardLayout({
                   <h1 className="text-xl font-semibold">{t("admin_panel")}</h1>
                 </div>
                 <div className="flex items-center gap-2">
+                  <OfflineStatusBar role="admin" />
                   <StaffNotificationBell role="admin" />
                   <LanguageToggle />
                   <ThemeToggle />

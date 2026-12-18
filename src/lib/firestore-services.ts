@@ -13,6 +13,27 @@ import {
     safePersistLocalStorageEntry,
     shouldSkipBackgroundPrefetch,
 } from "./cache-budget-utils";
+import {
+    isStaffOfflineVaultActiveSync,
+    vaultGetCollection,
+    vaultSetCollection,
+    vaultGetDoc,
+    vaultSetDoc,
+    vaultUpsertDocInCollection,
+    vaultRemoveDocFromCollection,
+    vaultGetSyncQueue,
+    vaultSetSyncQueue,
+    vaultSetMeta,
+} from "./offline-vault-db";
+import {
+    describeOfflineMutation,
+    mergeOfflineSyncQueue,
+    getOfflineCollectionsForRole,
+    STAFF_OFFLINE_SETTINGS_DOCS,
+    COLLECTION_LABELS_ES,
+    type OfflineSyncMutation,
+    type OfflineUserRole,
+} from "./offline-vault-utils";
 
 // --- Offline Cache & Sync Queue Engine ---
 
@@ -47,14 +68,7 @@ function markLocalStorageTimestamp(tsKey: string): void {
     } catch {}
 }
 
-export interface OfflineQueueItem {
-    id: string;
-    action: 'save' | 'delete';
-    collectionName: string;
-    docId: string;
-    data?: any;
-    timestamp: number;
-}
+export type OfflineQueueItem = OfflineSyncMutation;
 
 const isBrowser = () => typeof window !== 'undefined';
 const isOffline = () => isBrowser() && !window.navigator.onLine;
@@ -481,49 +495,34 @@ function setOfflineQueue(queue: OfflineQueueItem[]): void {
     if (!isBrowser()) return;
     try {
         localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(queue));
-        window.dispatchEvent(new CustomEvent('ytl-sync-status', { detail: { pendingCount: queue.length } }));
     } catch (e) {
-        console.warn('[OfflineQueue] Error saving sync queue:', e);
+        console.warn('[OfflineQueue] Error saving sync queue to localStorage:', e);
     }
+    void vaultSetSyncQueue(queue);
+    window.dispatchEvent(new CustomEvent('ytl-sync-status', { detail: { pendingCount: queue.length } }));
 }
 
 function enqueueOfflineMutation(action: 'save' | 'delete', collectionName: string, docId: string, data?: any): void {
     if (!isBrowser()) return;
     const queue = getOfflineQueue();
-    const existingIdx = queue.findIndex(item => item.collectionName === collectionName && item.docId === docId);
-
     const serializedData = data ? serializeForCache(data) : undefined;
+    const role = (localStorage.getItem('ytl_auth_role') as 'admin' | 'employee' | 'client' | null) || undefined;
 
-    if (existingIdx >= 0) {
-        const prev = queue[existingIdx];
-        if (action === 'delete') {
-            queue[existingIdx] = {
-                id: `${collectionName}_${docId}_${Date.now()}`,
-                action: 'delete',
-                collectionName,
-                docId,
-                timestamp: Date.now(),
-            };
-        } else {
-            queue[existingIdx] = {
-                ...prev,
-                action: 'save',
-                data: { ...(prev.data || {}), ...(serializedData || {}) },
-                timestamp: Date.now(),
-            };
-        }
-    } else {
-        queue.push({
-            id: `${collectionName}_${docId}_${Date.now()}`,
-            action,
-            collectionName,
-            docId,
-            data: serializedData,
-            timestamp: Date.now(),
-        });
-    }
+    const incoming: OfflineQueueItem = {
+        id: `${collectionName}_${docId}_${Date.now()}`,
+        action,
+        collectionName,
+        docId,
+        data: serializedData,
+        timestamp: Date.now(),
+        label: describeOfflineMutation(collectionName, action, data, docId),
+        authorRole: role,
+        status: 'pending',
+        retryCount: 0,
+    };
 
-    setOfflineQueue(queue);
+    const nextQueue = mergeOfflineSyncQueue(queue, incoming);
+    setOfflineQueue(nextQueue);
 }
 
 function removeOfflineQueueItem(collectionName: string, docId: string): void {
@@ -535,30 +534,53 @@ function removeOfflineQueueItem(collectionName: string, docId: string): void {
     }
 }
 
+export function discardOfflineQueueItem(itemId: string): void {
+    if (!isBrowser()) return;
+    const queue = getOfflineQueue();
+    const next = queue.filter(item => item.id !== itemId);
+    if (next.length !== queue.length) {
+        setOfflineQueue(next);
+    }
+}
+
+export async function hydrateOfflineQueueFromVault(): Promise<OfflineQueueItem[]> {
+    if (!isBrowser()) return [];
+    const lsQueue = getOfflineQueue();
+    if (lsQueue.length > 0) return lsQueue;
+    const idbQueue = await vaultGetSyncQueue();
+    if (idbQueue.length > 0) {
+        setOfflineQueue(idbQueue);
+        return idbQueue;
+    }
+    return [];
+}
+
 export function getPendingSyncCount(): number {
     return getOfflineQueue().length;
 }
 
 let isSyncingQueue = false;
 
-export async function syncOfflineQueue(): Promise<{ synced: number; remaining: number }> {
+export async function syncOfflineQueue(): Promise<{ synced: number; remaining: number; failed: number }> {
     if (!isBrowser() || isOffline() || !hasValidFirebaseConfig || !db) {
-        return { synced: 0, remaining: getPendingSyncCount() };
+        return { synced: 0, remaining: getPendingSyncCount(), failed: 0 };
     }
     if (isSyncingQueue) {
-        return { synced: 0, remaining: getPendingSyncCount() };
+        return { synced: 0, remaining: getPendingSyncCount(), failed: 0 };
     }
 
-    const queue = getOfflineQueue();
+    const queue = await hydrateOfflineQueueFromVault();
     if (queue.length === 0) {
-        return { synced: 0, remaining: 0 };
+        return { synced: 0, remaining: 0, failed: 0 };
     }
 
     isSyncingQueue = true;
     window.dispatchEvent(new CustomEvent('ytl-sync-status', { detail: { syncing: true, pendingCount: queue.length } }));
 
     let syncedCount = 0;
+    let failedCount = 0;
     const remainingQueue: OfflineQueueItem[] = [];
+    const touchedCollections = new Set<string>();
 
     for (const item of queue) {
         if (isOffline()) {
@@ -572,30 +594,57 @@ export async function syncOfflineQueue(): Promise<{ synced: number; remaining: n
                 delete revivedData.id;
                 const res = await raceTimeout(setDoc(docRef, revivedData, { merge: true }), 8000);
                 if (res === TIMEOUT_SYMBOL) {
-                    remainingQueue.push(item);
+                    remainingQueue.push({
+                        ...item,
+                        status: 'error',
+                        retryCount: (item.retryCount || 0) + 1,
+                        lastError: 'Tiempo de espera agotado al conectar con Firestore',
+                    });
+                    failedCount++;
                     continue;
                 }
             } else if (item.action === 'delete') {
                 const res = await raceTimeout(deleteDoc(docRef), 8000);
                 if (res === TIMEOUT_SYMBOL) {
-                    remainingQueue.push(item);
+                    remainingQueue.push({
+                        ...item,
+                        status: 'error',
+                        retryCount: (item.retryCount || 0) + 1,
+                        lastError: 'Tiempo de espera agotado al eliminar',
+                    });
+                    failedCount++;
                     continue;
                 }
             }
+            touchedCollections.add(item.collectionName);
             syncedCount++;
-        } catch {
-            remainingQueue.push(item);
+        } catch (err: any) {
+            failedCount++;
+            remainingQueue.push({
+                ...item,
+                status: 'error',
+                retryCount: (item.retryCount || 0) + 1,
+                lastError: err?.message || 'Error al sincronizar',
+            });
         }
     }
 
     setOfflineQueue(remainingQueue);
     isSyncingQueue = false;
 
+    if (syncedCount > 0) {
+        void vaultSetMeta('last_sync_at', Date.now());
+        for (const col of touchedCollections) {
+            invalidateMemoryCache(col);
+        }
+    }
+
     window.dispatchEvent(
         new CustomEvent('ytl-sync-status', {
             detail: {
                 syncing: false,
                 syncedCount,
+                failedCount,
                 pendingCount: remainingQueue.length,
             },
         })
@@ -605,7 +654,99 @@ export async function syncOfflineQueue(): Promise<{ synced: number; remaining: n
         window.dispatchEvent(new Event('storage'));
     }
 
-    return { synced: syncedCount, remaining: remainingQueue.length };
+    return { synced: syncedCount, remaining: remainingQueue.length, failed: failedCount };
+}
+
+/**
+ * On-demand snapshot downloader for authorized Staff devices (Admin on any device, or Employee on an Admin-authorized Company PC).
+ * Downloads full collections into IndexedDB without wasting background reads on normal page views.
+ */
+export async function downloadStaffOfflineSnapshot(params: {
+    role: OfflineUserRole;
+    isAuthorizedCompanyPc: boolean;
+    onProgress?: (info: { current: number; total: number; label: string }) => void;
+}): Promise<{ ok: boolean; downloadedCollections: number; totalRecords: number; error?: string }> {
+    if (!isBrowser()) return { ok: false, downloadedCollections: 0, totalRecords: 0, error: 'Solo disponible en navegador.' };
+    if (isOffline() || !hasValidFirebaseConfig || !db) {
+        return { ok: false, downloadedCollections: 0, totalRecords: 0, error: 'Necesitás conexión a internet para descargar la copia offline.' };
+    }
+
+    const cols = getOfflineCollectionsForRole(params.role, params.isAuthorizedCompanyPc);
+    if (cols.length === 0) {
+        return { ok: false, downloadedCollections: 0, totalRecords: 0, error: 'Este dispositivo no está autorizado para descargas offline.' };
+    }
+
+    // Sync any pending changes first so our downloaded snapshot includes latest server truth
+    await syncOfflineQueue().catch(() => {});
+
+    const totalSteps = cols.length + STAFF_OFFLINE_SETTINGS_DOCS.length + 1;
+    let current = 0;
+    let totalRecords = 0;
+    let downloadedCollections = 0;
+
+    for (const col of cols) {
+        current++;
+        params.onProgress?.({
+            current,
+            total: totalSteps,
+            label: COLLECTION_LABELS_ES[col] || col,
+        });
+        try {
+            const rows = await getAllFromCollection<any>(col, { forceRefresh: true });
+            await vaultSetCollection(col, rows);
+            totalRecords += rows.length;
+            downloadedCollections++;
+        } catch {
+            // Skip restricted or unavailable collections gracefully
+        }
+    }
+
+    for (const docId of STAFF_OFFLINE_SETTINGS_DOCS) {
+        current++;
+        params.onProgress?.({
+            current,
+            total: totalSteps,
+            label: `Configuración (${docId})`,
+        });
+        try {
+            const data = await getDocumentById<any>('settings', docId, { forceRefresh: true });
+            if (data) {
+                await vaultSetDoc('settings', docId, data);
+                totalRecords++;
+            }
+        } catch {
+            // Best-effort settings doc
+        }
+    }
+
+    // Best-effort Service Worker shell warm-up for key staff pages so offline reloads work cleanly
+    current++;
+    params.onProgress?.({
+        current,
+        total: totalSteps,
+        label: 'Pantallas del panel',
+    });
+    const shellPrefix = params.role === 'admin' ? '/admin/dashboard' : '/employee/dashboard';
+    const routesToWarm = [
+        shellPrefix,
+        `${shellPrefix}/trips`,
+        `${shellPrefix}/reservations`,
+        `${shellPrefix}/passengers`,
+        `${shellPrefix}/tickets`,
+        `${shellPrefix}/receipts`,
+        `${shellPrefix}/settings`,
+    ];
+    await Promise.allSettled(
+        routesToWarm.map((route) => fetch(route, { credentials: 'same-origin' }).catch(() => null))
+    );
+
+    const scope = params.role === 'admin' ? 'admin' : 'company_pc';
+    await vaultSetMeta('last_download_at', Date.now());
+    await vaultSetMeta('last_download_scope', scope);
+
+    window.dispatchEvent(new CustomEvent('ytl-vault-updated', { detail: { totalRecords, downloadedCollections } }));
+
+    return { ok: true, downloadedCollections, totalRecords };
 }
 
 let isPrefetchScheduled = false;
@@ -825,6 +966,9 @@ function startCollectionNetworkFetch<T extends { id: string }>(
             const merged = mergeWithOfflineQueue(collectionName, items);
             memoryColCache.set(collectionName, { data: merged, timestamp: Date.now() });
             setCachedCollection(collectionName, merged);
+            if (isStaffOfflineVaultActiveSync()) {
+                void vaultSetCollection(collectionName, merged);
+            }
             return merged;
         }).catch(err => {
             const code = err?.code || err?.message || String(err);
@@ -868,6 +1012,9 @@ function startDocNetworkFetch<T>(
                 const data = { id: docSnap.id, ...docSnap.data() } as T;
                 memoryDocCache.set(cacheKey, { data, timestamp: Date.now() });
                 setCachedDoc(collectionName, id, data);
+                if (isStaffOfflineVaultActiveSync()) {
+                    void vaultSetDoc(collectionName, id, data);
+                }
                 if (collectionName === 'settings' && id === 'general' && isBrowser()) {
                     try {
                         safePersistLocalStorageEntry(
@@ -928,7 +1075,17 @@ export async function getAllFromCollection<T extends { id: string }>(
 
     if (strategy === 'offline_fallback') {
         if (mem) return mem.data as T[];
-        return cached || getCachedCollection<T>(collectionName) || [];
+        const lsData = cached || getCachedCollection<T>(collectionName);
+        if (lsData && lsData.length > 0) return lsData;
+        if (isStaffOfflineVaultActiveSync()) {
+            const idbData = await vaultGetCollection<T>(collectionName);
+            if (idbData && idbData.length > 0) {
+                const merged = mergeWithOfflineQueue(collectionName, idbData);
+                memoryColCache.set(collectionName, { data: merged, timestamp: Date.now() });
+                return merged;
+            }
+        }
+        return [];
     }
 
     if (strategy === 'memory_fresh' && mem) {
@@ -962,7 +1119,14 @@ export async function getAllFromCollection<T extends { id: string }>(
     const timeoutMs = !forceRefresh && fallbackData && fallbackData.length > 0 ? 2500 : 12000;
     const result = await raceTimeout(fetchPromise, timeoutMs);
     if (result === TIMEOUT_SYMBOL) {
-        return (fallbackData as T[]) || [];
+        if (fallbackData && fallbackData.length > 0) return fallbackData as T[];
+        if (isStaffOfflineVaultActiveSync()) {
+            const idbData = await vaultGetCollection<T>(collectionName);
+            if (idbData && idbData.length > 0) {
+                return mergeWithOfflineQueue(collectionName, idbData);
+            }
+        }
+        return [];
     }
     return result;
 }
@@ -1146,7 +1310,16 @@ export async function getDocumentById<T>(
 
     if (strategy === 'offline_fallback') {
         if (mem) return mem.data as T | null;
-        return cached ?? getCachedDoc<T>(collectionName, id);
+        const lsDoc = cached ?? getCachedDoc<T>(collectionName, id);
+        if (lsDoc !== null) return lsDoc;
+        if (isStaffOfflineVaultActiveSync()) {
+            const idbDoc = await vaultGetDoc<T>(collectionName, id);
+            if (idbDoc !== null) {
+                memoryDocCache.set(cacheKey, { data: idbDoc, timestamp: Date.now() });
+                return idbDoc;
+            }
+        }
+        return null;
     }
 
     if (strategy === 'memory_fresh' && mem) {
@@ -1177,7 +1350,11 @@ export async function getDocumentById<T>(
     const timeoutMs = !forceRefresh && fallbackDoc !== null ? 2500 : 12000;
     const result = await raceTimeout(fetchPromise, timeoutMs);
     if (result === TIMEOUT_SYMBOL) {
-        return fallbackDoc;
+        if (fallbackDoc !== null) return fallbackDoc;
+        if (isStaffOfflineVaultActiveSync()) {
+            return vaultGetDoc<T>(collectionName, id);
+        }
+        return null;
     }
     return result;
 }
@@ -1202,9 +1379,12 @@ export async function saveDocument<T extends object>(collectionName: string, dat
     const cleanedData = removeUndefined(dataWithoutId);
     const finalId = docId || (data as any)?.id || generateDocumentId(collectionName);
 
-    // 1. Optimistically update RAM & local cache immediately so subsequent reads are 0ms and reflect the edit
+    // 1. Optimistically update RAM, localStorage & IndexedDB staff vault immediately so subsequent reads are 0ms
     upsertMemoryCacheEntry(collectionName, finalId, cleanedData);
     upsertCachedDoc(collectionName, finalId, cleanedData);
+    if (isStaffOfflineVaultActiveSync()) {
+        void vaultUpsertDocInCollection(collectionName, finalId, cleanedData);
+    }
 
     // 2. If offline or no valid Firebase config, queue for sync and return immediately without blocking
     if (!hasValidFirebaseConfig || !db || isOffline()) {
@@ -1353,9 +1533,12 @@ export async function saveAccountTwoFactorConfig(params: {
 export async function deleteDocument(collectionName: string, id: string): Promise<void> {
     if (!id) return;
 
-    // 1. Optimistically remove from RAM and local cache immediately
+    // 1. Optimistically remove from RAM, localStorage and IndexedDB staff vault immediately
     removeMemoryCacheEntry(collectionName, id);
     removeCachedDoc(collectionName, id);
+    if (isStaffOfflineVaultActiveSync()) {
+        void vaultRemoveDocFromCollection(collectionName, id);
+    }
 
     // 2. If offline, enqueue deletion and return immediately
     if (!hasValidFirebaseConfig || !db || isOffline()) {

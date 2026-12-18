@@ -39,6 +39,7 @@ import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { StaffNotificationBell } from "@/components/notifications/staff-notification-bell";
+import { OfflineStatusBar } from "@/components/admin/offline-status-bar";
 import { useFeatureVisibility } from "@/hooks/use-feature-visibility";
 
 export default function EmployeeDashboardLayout({
@@ -148,6 +149,7 @@ export default function EmployeeDashboardLayout({
                 <h1 className="text-xl font-semibold">{t("employee_panel")}</h1>
               </div>
               <div className="flex items-center gap-2">
+                <OfflineStatusBar role="employee" />
                 <StaffNotificationBell role="employee" />
                 <LanguageToggle />
                 <ThemeToggle />

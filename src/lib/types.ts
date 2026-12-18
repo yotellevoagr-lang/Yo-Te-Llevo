@@ -209,6 +209,26 @@ export interface GeneralSettings {
         darkPrimaryHex?: string;
     };
     fallbackCarouselImages?: FallbackCarouselImage[];
+    offlineConfig?: OfflineDevicePolicyConfig;
+}
+
+export interface AuthorizedOfflineDevice {
+    deviceId: string;
+    label: string;
+    deviceInfo?: string;
+    allowedForEmployees: boolean;
+    authorizedAt: string;
+    authorizedBy?: string;
+    authorizedById?: string;
+    lastSeenAt?: string;
+    revoked?: boolean;
+    revokedAt?: string;
+}
+
+export interface OfflineDevicePolicyConfig {
+    authorizedDevices: AuthorizedOfflineDevice[];
+    autoSyncOnReconnect?: boolean;
+    updatedAt?: string;
 }
 
 export interface FallbackCarouselImage {
