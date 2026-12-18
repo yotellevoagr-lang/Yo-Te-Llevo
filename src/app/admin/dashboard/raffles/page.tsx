@@ -23,7 +23,9 @@ import {
   Loader2,
   Eye,
   Briefcase,
+  Instagram,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,6 +70,7 @@ import {
   RAFFLE_METHOD_LABELS,
   RAFFLE_PRIZE_CATEGORY_LABELS,
   RAFFLE_STATUS_LABELS,
+  type TombolaNameParticipant,
 } from "@/lib/raffle-utils";
 import { downloadPrettyCsv } from "@/lib/pretty-export";
 import type {
@@ -86,7 +89,23 @@ import { RaffleFormDialog } from "@/components/raffles/raffle-form-dialog";
 import { PointsConfigDialog } from "@/components/raffles/points-config-dialog";
 import { cn } from "@/lib/utils";
 
-type StudioTab = "raffles" | "participants" | "draw" | "points";
+const SocialRaffleStudio = dynamic(
+  () =>
+    import("@/components/raffles/social-raffle-studio").then(
+      (m) => m.SocialRaffleStudio
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex items-center justify-center py-16 text-sm text-muted-foreground gap-2">
+        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+        Cargando Sorteo en Redes...
+      </div>
+    ),
+  }
+);
+
+type StudioTab = "raffles" | "social" | "participants" | "draw" | "points";
 type StatusFilter = "all" | "active" | "upcoming" | "drawn" | "draft";
 
 export default function AdminRafflesPage() {
@@ -111,6 +130,11 @@ export default function AdminRafflesPage() {
   const [ledger, setLedger] = useState<RafflePointTransaction[]>([]);
   const [pointsConfig, setPointsConfig] = useState<TravelPointsConfig>(DEFAULT_TRAVEL_POINTS_CONFIG);
   const [siteLogoUrl, setSiteLogoUrl] = useState<string | null>(null);
+  const [importedTombolaPool, setImportedTombolaPool] = useState<{
+    title: string;
+    participants: TombolaNameParticipant[];
+    nonce: number;
+  } | null>(null);
 
   // Dialogs
   const [formOpen, setFormOpen] = useState(false);
@@ -548,6 +572,7 @@ export default function AdminRafflesPage() {
           {(
             [
               { id: "raffles", label: "Sorteos", icon: Trophy },
+              { id: "social", label: "Sorteo en Redes", icon: Instagram },
               { id: "participants", label: "Participantes y Aprobaciones", icon: Ticket },
               { id: "draw", label: "Tómbola en Vivo", icon: Play },
               { id: "points", label: "Puntos de Viajeros", icon: Coins },
@@ -1003,6 +1028,26 @@ export default function AdminRafflesPage() {
             </div>
           )}
 
+          {/* TAB: SOCIAL MEDIA GIVEAWAY STUDIO (AppSorteos-style) */}
+          {activeTab === "social" && (
+            <SocialRaffleStudio
+              siteLogoUrl={siteLogoUrl}
+              onSendToTombola={(participants, title) => {
+                setSelectedRaffleId("__free__");
+                setImportedTombolaPool({
+                  title,
+                  participants,
+                  nonce: Date.now(),
+                });
+                setActiveTab("draw");
+                toast({
+                  title: "Participantes cargados en la Tómbola 3D",
+                  description: `${participants.length} cuentas listas para sortear en modo "Solo Nombres".`,
+                });
+              }}
+            />
+          )}
+
           {/* TAB 3: LIVE DRAW STAGE (works with any raffle OR standalone 3-mode Free Tombola) */}
           {activeTab === "draw" && (
             <div>
@@ -1012,6 +1057,7 @@ export default function AdminRafflesPage() {
                 adminId={adminId}
                 siteLogoUrl={siteLogoUrl}
                 registeredPassengers={passengers}
+                importedNamePool={importedTombolaPool}
                 onDrawCompleted={async () => {
                   if (selectedRaffle) {
                     await Promise.all([loadAll(), loadSelectedEntries(selectedRaffle.id)]);

@@ -143,6 +143,12 @@ export function StaffNotificationBell({ role }: StaffNotificationBellProps) {
     setLocalState(loadNotificationState(scope));
   }, [scope]);
 
+  const userRef = React.useRef(user);
+  const policiesRef = React.useRef(securityPolicies);
+  userRef.current = user;
+  policiesRef.current = securityPolicies;
+  const userId = user?.id ?? "";
+
   const loadNotifications = useCallback(async () => {
     setLoading(true);
     try {
@@ -156,23 +162,24 @@ export function StaffNotificationBell({ role }: StaffNotificationBellProps) {
 
       const built = buildStaffNotifications({
         role,
-        user,
+        user: userRef.current,
         tours,
         reservations,
         passengers,
         securityLogs,
-        securityPolicies,
+        securityPolicies: policiesRef.current,
         manualNotifications: manual,
       });
       setNotifications(built);
     } finally {
       setLoading(false);
     }
-  }, [role, isAdmin, user, securityPolicies]);
+  }, [role, isAdmin, userId]);
 
   useEffect(() => {
+    if (!userId) return;
     loadNotifications();
-  }, [loadNotifications]);
+  }, [loadNotifications, userId]);
 
   const visibleNotifications = useMemo(
     () => notifications.filter((n) => !localState.dismissedIds.includes(n.id)),

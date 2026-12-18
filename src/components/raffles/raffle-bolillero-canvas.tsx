@@ -3,6 +3,10 @@
 import { useEffect, useRef } from "react";
 import type { BolilleroVisualBall } from "@/lib/raffle-utils";
 import { raffleSoundEngine } from "@/lib/raffle-audio-certificate";
+import {
+  STUDIO_THEME_PRESETS,
+  type StudioThemeId,
+} from "@/lib/tombola-live-utils";
 import { cn } from "@/lib/utils";
 
 export type BolilleroPhase = "idle" | "spinning" | "extracting" | "revealed";
@@ -13,6 +17,9 @@ interface RaffleBolilleroCanvasProps {
   winningTicketNumber?: number | null;
   winningName?: string;
   accentColor?: string;
+  studioTheme?: StudioThemeId;
+  prizeImageUrl?: string | null;
+  countdownSec?: 3 | 2 | 1 | null;
   soundEnabled?: boolean;
   onRollingSample?: (ticketNumber: number, passengerName: string) => void;
   className?: string;
@@ -93,6 +100,9 @@ export function RaffleBolilleroCanvas({
   phase,
   winningTicketNumber,
   accentColor = "#E95289",
+  studioTheme = "gala_gold",
+  prizeImageUrl = null,
+  countdownSec = null,
   soundEnabled = true,
   onRollingSample,
   className,
@@ -111,13 +121,46 @@ export function RaffleBolilleroCanvas({
   const winningRef = useRef(winningTicketNumber ?? null);
   const soundRef = useRef(soundEnabled);
   const accentRef = useRef(accentColor);
+  const themeRef = useRef<StudioThemeId>(studioTheme);
+  const countdownRef = useRef<3 | 2 | 1 | null>(countdownSec);
+  const countdownChangedAtRef = useRef<number>(0);
+  const prizeImgRef = useRef<HTMLImageElement | null>(null);
   const onSampleRef = useRef(onRollingSample);
 
   phaseRef.current = phase;
   winningRef.current = winningTicketNumber ?? null;
   soundRef.current = soundEnabled;
   accentRef.current = accentColor;
+  themeRef.current = studioTheme;
+  if (countdownRef.current !== countdownSec) {
+    countdownRef.current = countdownSec;
+    countdownChangedAtRef.current =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+  }
   onSampleRef.current = onRollingSample;
+
+  useEffect(() => {
+    const cleanUrl = (prizeImageUrl || "").trim();
+    if (!cleanUrl) {
+      prizeImgRef.current = null;
+      return;
+    }
+    let active = true;
+    const img = new Image();
+    if (!cleanUrl.startsWith("data:")) {
+      img.crossOrigin = "anonymous";
+    }
+    img.onload = () => {
+      if (active) prizeImgRef.current = img;
+    };
+    img.onerror = () => {
+      if (active) prizeImgRef.current = null;
+    };
+    img.src = cleanUrl;
+    return () => {
+      active = false;
+    };
+  }, [prizeImageUrl]);
 
   // Initialize clean, well-spaced, numberless 3D spheres inside the drum
   useEffect(() => {
@@ -490,18 +533,99 @@ export function RaffleBolilleroCanvas({
 
     const renderFrame = (timeMs: number) => {
       const currentPhase = phaseRef.current;
+      const theme =
+        STUDIO_THEME_PRESETS[themeRef.current] || STUDIO_THEME_PRESETS.gala_gold;
 
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-      // 1. Broadcast Studio Backdrop & Floor Plane
+      // 1. Broadcast Studio Backdrop (Theme-Driven) & Optional Blurred Prize Backdrop
       const studioBg = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
-      studioBg.addColorStop(0, "#050914");
-      studioBg.addColorStop(0.68, "#0B1222");
-      studioBg.addColorStop(1, "#040711");
+      studioBg.addColorStop(0, theme.bgTop);
+      studioBg.addColorStop(0.65, theme.bgMid);
+      studioBg.addColorStop(1, theme.bgBottom);
       ctx.fillStyle = studioBg;
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+      // Soft ambient prize photo tint (especially lush in sunset_travel theme)
+      const pImg = prizeImgRef.current;
+      if (pImg && pImg.naturalWidth > 0 && pImg.naturalHeight > 0) {
+        try {
+          ctx.save();
+          ctx.globalAlpha = theme.id === "sunset_travel" ? 0.24 : 0.12;
+          const imgRatio = pImg.naturalWidth / pImg.naturalHeight;
+          const dstRatio = LOGICAL_W / LOGICAL_H;
+          let dw = LOGICAL_W;
+          let dh = LOGICAL_H;
+          let dx = 0;
+          let dy = 0;
+          if (imgRatio > dstRatio) {
+            dw = LOGICAL_H * imgRatio;
+            dx = (LOGICAL_W - dw) / 2;
+          } else {
+            dh = LOGICAL_W / imgRatio;
+            dy = (LOGICAL_H - dh) / 2;
+          }
+          ctx.drawImage(pImg, dx, dy, dw, dh);
+          ctx.restore();
+
+          // Measured dark contrast scrim so spheres & gold highlights stay crystal clear
+          const scrim = ctx.createRadialGradient(
+            DRUM_CX,
+            DRUM_CY,
+            60,
+            DRUM_CX,
+            DRUM_CY,
+            LOGICAL_W * 0.72
+          );
+          scrim.addColorStop(0, "rgba(4, 7, 16, 0.45)");
+          scrim.addColorStop(1, "rgba(4, 7, 16, 0.88)");
+          ctx.fillStyle = scrim;
+          ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+        } catch {
+          // Ignore cross-origin draw failure
+        }
+      }
+
+      // Animated Dual Volumetric Studio Spotlights
+      const beamSweep =
+        currentPhase === "spinning"
+          ? Math.sin(timeMs * 0.0042) * 0.24
+          : currentPhase === "extracting" || currentPhase === "revealed"
+          ? 0.02
+          : Math.sin(timeMs * 0.0009) * 0.09;
+
+      const drawSpotlightBeam = (originX: number, targetX: number, color: string) => {
+        ctx.save();
+        const beamGrad = ctx.createLinearGradient(originX, -10, targetX, LOGICAL_H);
+        beamGrad.addColorStop(
+          0,
+          currentPhase === "revealed" ? "rgba(251, 191, 36, 0.24)" : color
+        );
+        beamGrad.addColorStop(0.65, "rgba(255, 255, 255, 0.03)");
+        beamGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(originX - 24, -10);
+        ctx.lineTo(originX + 24, -10);
+        ctx.lineTo(targetX + 145, LOGICAL_H);
+        ctx.lineTo(targetX - 145, LOGICAL_H);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      };
+
+      drawSpotlightBeam(
+        110,
+        DRUM_CX + beamSweep * 240,
+        theme.beamLeft
+      );
+      drawSpotlightBeam(
+        LOGICAL_W - 110,
+        DRUM_CX - beamSweep * 240,
+        theme.beamRight
+      );
 
       // Overhead studio key light
       const keyLight = ctx.createRadialGradient(
@@ -510,20 +634,33 @@ export function RaffleBolilleroCanvas({
         20,
         DRUM_CX,
         DRUM_CY,
-        340
+        350
       );
       keyLight.addColorStop(
         0,
         currentPhase === "revealed"
-          ? "rgba(245, 158, 11, 0.18)"
+          ? "rgba(245, 158, 11, 0.24)"
           : currentPhase === "spinning"
-          ? "rgba(233, 82, 137, 0.15)"
-          : "rgba(148, 163, 184, 0.1)"
+          ? theme.glowSpin
+          : theme.glowIdle
       );
-      keyLight.addColorStop(0.65, "rgba(15, 23, 42, 0.12)");
+      keyLight.addColorStop(0.65, "rgba(15, 23, 42, 0.1)");
       keyLight.addColorStop(1, "rgba(2, 6, 23, 0)");
       ctx.fillStyle = keyLight;
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+      // Subtle cinematic camera push-in toward pedestal during extraction & reveal
+      const zoomFactor =
+        currentPhase === "revealed"
+          ? 1.05
+          : currentPhase === "extracting"
+          ? 1 + 0.05 * (1 - Math.pow(1 - extractProgressRef.current, 3))
+          : 1;
+      if (zoomFactor > 1.001) {
+        ctx.translate(DRUM_CX, 285);
+        ctx.scale(zoomFactor, zoomFactor);
+        ctx.translate(-DRUM_CX, -285);
+      }
 
       // Subtle glossy studio floor horizon & ground shadow
       ctx.beginPath();
@@ -815,6 +952,45 @@ export function RaffleBolilleroCanvas({
         ctx.globalAlpha = Math.max(0, Math.min(1, c.life));
         ctx.fillStyle = c.color;
         ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+        ctx.restore();
+      }
+
+      // 8. Dramatic Broadcast 3-2-1 Countdown Overlay during final 3 seconds
+      const cd = countdownRef.current;
+      if (currentPhase === "spinning" && cd !== null) {
+        const elapsedSinceTick = Math.min(
+          1,
+          Math.max(0, (timeMs - countdownChangedAtRef.current) / 900)
+        );
+        const popScale = 1.18 - elapsedSinceTick * 0.22;
+        const ringR = 54 + elapsedSinceTick * 38;
+        const ringAlpha = Math.max(0, 0.72 * (1 - elapsedSinceTick));
+
+        ctx.save();
+        ctx.translate(DRUM_CX, DRUM_CY);
+
+        // Expanding golden tension ring
+        ctx.beginPath();
+        ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(251, 191, 36, ${ringAlpha.toFixed(2)})`;
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+
+        // Frosted dark lens disc for 4.5:1+ contrast over spinning spheres
+        ctx.beginPath();
+        ctx.arc(0, 0, 52, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(5, 9, 20, 0.74)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.8)";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.scale(popScale, popScale);
+        ctx.fillStyle = "#FEF3C7";
+        ctx.font = "900 62px ui-monospace, SFMono-Regular, system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(cd), 0, 3);
         ctx.restore();
       }
 

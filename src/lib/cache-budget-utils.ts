@@ -1,7 +1,8 @@
 export const MAX_LOCALSTORAGE_COLLECTION_CHARS = 650_000;
 export const MAX_LOCALSTORAGE_DOC_CHARS = 250_000;
-export const FRESH_MEMORY_TTL_MS = 60_000;
-export const STALE_MEMORY_TTL_MS = 10 * 60_000;
+export const FRESH_MEMORY_TTL_MS = 10 * 60_000; // 10 minutes in RAM with zero Firestore reads
+export const FRESH_LOCALSTORAGE_TTL_MS = 5 * 60_000; // 5 minutes across page reloads/tabs with zero reads
+export const STALE_MEMORY_TTL_MS = 30 * 60_000; // 30 minutes SWR window
 
 export type LocalStoragePersistResult =
   | 'stored'
@@ -70,6 +71,7 @@ export function safePersistLocalStorageEntry(
 
 export type CacheReadStrategy =
   | 'memory_fresh'
+  | 'localstorage_fresh'
   | 'swr_memory'
   | 'swr_localstorage'
   | 'network_wait'
@@ -80,19 +82,23 @@ export interface CacheReadInput {
   isOfflineOrUnavailable: boolean;
   memoryAgeMs: number | null;
   hasLocalStorageValue: boolean;
+  localStorageAgeMs?: number | null;
   freshTtlMs?: number;
+  freshLocalStorageTtlMs?: number;
   staleTtlMs?: number;
 }
 
 /**
- * Determines how a Firestore read should be fulfilled:
+ * Determines how a Firestore read should be fulfilled while preventing quota spikes:
  * - `forceRefresh: true` ALWAYS bypasses caches and waits for live Firestore (critical for auth & 2FA).
- * - Fresh RAM cache returns immediately (0ms) with zero network reads.
- * - Stale RAM cache or valid localStorage returns immediately (0ms) and triggers background revalidation (SWR).
+ * - Fresh RAM cache (< 10m) returns immediately (0ms) with ZERO network reads.
+ * - Fresh localStorage cache (< 5m) hydrates RAM and returns immediately (0ms) with ZERO network reads on page reload.
+ * - Stale RAM cache (10m–30m) or older localStorage returns immediately (0ms) and triggers background revalidation (SWR).
  * - Cold cache waits for Firestore.
  */
 export function evaluateCacheReadStrategy(input: CacheReadInput): CacheReadStrategy {
   const freshTtl = input.freshTtlMs ?? FRESH_MEMORY_TTL_MS;
+  const freshLsTtl = input.freshLocalStorageTtlMs ?? FRESH_LOCALSTORAGE_TTL_MS;
   const staleTtl = input.staleTtlMs ?? STALE_MEMORY_TTL_MS;
 
   if (input.isOfflineOrUnavailable) {
@@ -113,6 +119,13 @@ export function evaluateCacheReadStrategy(input: CacheReadInput): CacheReadStrat
   }
 
   if (input.hasLocalStorageValue) {
+    if (
+      typeof input.localStorageAgeMs === 'number' &&
+      input.localStorageAgeMs >= 0 &&
+      input.localStorageAgeMs < freshLsTtl
+    ) {
+      return 'localstorage_fresh';
+    }
     return 'swr_localstorage';
   }
 

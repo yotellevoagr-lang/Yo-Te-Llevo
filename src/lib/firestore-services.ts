@@ -4,6 +4,7 @@ import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailA
 import type { Tour, Passenger, Reservation, Seller, Employee, CommissionSettings, GeneralSettings, ChatbotNode, AccountTwoFactorConfig } from "./types";
 import { normalizeTwoFactorConfigForSave } from "./two-factor-shared";
 import {
+    FRESH_LOCALSTORAGE_TTL_MS,
     FRESH_MEMORY_TTL_MS,
     MAX_LOCALSTORAGE_COLLECTION_CHARS,
     MAX_LOCALSTORAGE_DOC_CHARS,
@@ -17,9 +18,34 @@ import {
 
 const COL_CACHE_PREFIX = 'ytl_cache_col_';
 const DOC_CACHE_PREFIX = 'ytl_cache_doc_';
+const COL_TS_PREFIX = 'ytl_cache_ts_col_';
+const DOC_TS_PREFIX = 'ytl_cache_ts_doc_';
 const SYNC_QUEUE_KEY = 'ytl_offline_sync_queue';
 const NETWORK_TIMEOUT_MS = 2500;
+const PERMISSION_DENIED_BACKOFF_MS = 5 * 60_000;
 const oversizedLocalStorageCollections = new Set<string>();
+const deniedCollectionsCache = new Map<string, number>();
+const deniedDocsCache = new Map<string, number>();
+
+function getLocalStorageAgeMs(tsKey: string): number | null {
+    if (!isBrowser()) return null;
+    try {
+        const raw = localStorage.getItem(tsKey);
+        if (!raw) return null;
+        const ts = Number(raw);
+        if (!Number.isFinite(ts) || ts <= 0) return null;
+        return Math.max(0, Date.now() - ts);
+    } catch {
+        return null;
+    }
+}
+
+function markLocalStorageTimestamp(tsKey: string): void {
+    if (!isBrowser()) return;
+    try {
+        localStorage.setItem(tsKey, String(Date.now()));
+    } catch {}
+}
 
 export interface OfflineQueueItem {
     id: string;
@@ -301,6 +327,7 @@ function setCachedCollection<T extends { id: string }>(collectionName: string, i
             oversizedLocalStorageCollections.add(collectionName);
         } else {
             oversizedLocalStorageCollections.delete(collectionName);
+            markLocalStorageTimestamp(`${COL_TS_PREFIX}${collectionName}`);
         }
     } catch {
         // Keep full fidelity in memoryColCache silently
@@ -351,7 +378,7 @@ function setCachedDoc<T>(collectionName: string, id: string, data: T): void {
         }
         const docWithId = { ...(data as any), id };
         const serialized = JSON.stringify(serializeForCache(docWithId));
-        safePersistLocalStorageEntry(
+        const persistRes = safePersistLocalStorageEntry(
             localStorage,
             `${DOC_CACHE_PREFIX}${collectionName}_${id}`,
             serialized,
@@ -360,6 +387,9 @@ function setCachedDoc<T>(collectionName: string, id: string, data: T): void {
                 onQuotaExceededPrune: pruneOldCaches,
             }
         );
+        if (persistRes === 'stored' || persistRes === 'pruned_and_stored') {
+            markLocalStorageTimestamp(`${DOC_TS_PREFIX}${collectionName}_${id}`);
+        }
     } catch {
         // ignore quota errors silently
     }
@@ -777,20 +807,32 @@ function startCollectionNetworkFetch<T extends { id: string }>(
     collectionName: string,
     forceRefresh: boolean
 ): Promise<T[]> {
-    if (forceRefresh) {
+    if (!forceRefresh) {
+        const deniedAt = deniedCollectionsCache.get(collectionName);
+        if (deniedAt && Date.now() - deniedAt < PERMISSION_DENIED_BACKOFF_MS) {
+            return Promise.resolve([]);
+        }
+    } else {
+        deniedCollectionsCache.delete(collectionName);
         inFlightColFetches.delete(collectionName);
     }
 
     let fetchPromise = inFlightColFetches.get(collectionName) as Promise<T[]> | undefined;
     if (!fetchPromise) {
         fetchPromise = getDocs(collection(db, collectionName)).then(querySnapshot => {
+            deniedCollectionsCache.delete(collectionName);
             const items = querySnapshot.docs.map(d => ({ id: d.id, ...d.data() } as T));
             const merged = mergeWithOfflineQueue(collectionName, items);
             memoryColCache.set(collectionName, { data: merged, timestamp: Date.now() });
             setCachedCollection(collectionName, merged);
             return merged;
         }).catch(err => {
-            console.warn(`[Firestore] Failed to fetch collection "${collectionName}":`, err?.code || err?.message || err);
+            const code = err?.code || err?.message || String(err);
+            if (code === 'permission-denied') {
+                deniedCollectionsCache.set(collectionName, Date.now());
+                return [] as T[];
+            }
+            console.warn(`[Firestore] Failed to fetch collection "${collectionName}":`, code);
             throw err;
         }).finally(() => {
             inFlightColFetches.delete(collectionName);
@@ -807,7 +849,13 @@ function startDocNetworkFetch<T>(
     forceRefresh: boolean
 ): Promise<T | null> {
     const cacheKey = `${collectionName}_${id}`;
-    if (forceRefresh) {
+    if (!forceRefresh) {
+        const deniedAt = deniedDocsCache.get(cacheKey);
+        if (deniedAt && Date.now() - deniedAt < PERMISSION_DENIED_BACKOFF_MS) {
+            return Promise.resolve(null);
+        }
+    } else {
+        deniedDocsCache.delete(cacheKey);
         inFlightDocFetches.delete(cacheKey);
     }
 
@@ -815,6 +863,7 @@ function startDocNetworkFetch<T>(
     if (!fetchPromise) {
         const docRef = doc(db, collectionName, id);
         fetchPromise = getDoc(docRef).then(docSnap => {
+            deniedDocsCache.delete(cacheKey);
             if (docSnap.exists()) {
                 const data = { id: docSnap.id, ...docSnap.data() } as T;
                 memoryDocCache.set(cacheKey, { data, timestamp: Date.now() });
@@ -835,7 +884,12 @@ function startDocNetworkFetch<T>(
             removeCachedDoc(collectionName, id);
             return null;
         }).catch(err => {
-            console.warn(`[Firestore] Failed to fetch doc "${collectionName}/${id}":`, err?.code || err?.message || err);
+            const code = err?.code || err?.message || String(err);
+            if (code === 'permission-denied') {
+                deniedDocsCache.set(cacheKey, Date.now());
+                return null;
+            }
+            console.warn(`[Firestore] Failed to fetch doc "${collectionName}/${id}":`, code);
             throw err;
         }).finally(() => {
             inFlightDocFetches.delete(cacheKey);
@@ -859,13 +913,16 @@ export async function getAllFromCollection<T extends { id: string }>(
     const cached = !forceRefresh && !mem && !oversizedLocalStorageCollections.has(collectionName)
         ? getCachedCollection<T>(collectionName)
         : null;
+    const localStorageAgeMs = cached ? getLocalStorageAgeMs(`${COL_TS_PREFIX}${collectionName}`) : null;
 
     const strategy = evaluateCacheReadStrategy({
         forceRefresh,
         isOfflineOrUnavailable,
         memoryAgeMs,
         hasLocalStorageValue: Boolean(cached && cached.length > 0),
+        localStorageAgeMs,
         freshTtlMs: MEMORY_CACHE_TTL_MS,
+        freshLocalStorageTtlMs: FRESH_LOCALSTORAGE_TTL_MS,
         staleTtlMs: STALE_MEMORY_TTL_MS,
     });
 
@@ -876,6 +933,15 @@ export async function getAllFromCollection<T extends { id: string }>(
 
     if (strategy === 'memory_fresh' && mem) {
         return mem.data as T[];
+    }
+
+    if (strategy === 'localstorage_fresh' && cached && cached.length > 0) {
+        // Hydrate RAM without hitting Firestore (zero reads on reload/tab switch within 5 min)
+        memoryColCache.set(collectionName, {
+            data: cached,
+            timestamp: Date.now() - (localStorageAgeMs ?? 0),
+        });
+        return cached;
     }
 
     if (strategy === 'swr_memory' && mem) {
@@ -908,6 +974,79 @@ export async function getAllFromCollection_client<T extends { id: string }>(
     return getAllFromCollection<T>(collectionName, options);
 }
 
+const targetedTripReservationsCache = new Map<string, { data: Reservation[]; ts: number }>();
+const targetedUserPassengersCache = new Map<string, { data: Passenger[]; ts: number }>();
+
+/**
+ * Targeted query for reservations belonging to a single tripId (avoids scanning the entire reservations collection).
+ */
+export async function getReservationsByTripId(
+    tripId: string,
+    options?: { forceRefresh?: boolean }
+): Promise<Reservation[]> {
+    if (!tripId || !hasValidFirebaseConfig || !db) return [];
+    const force = Boolean(options?.forceRefresh);
+
+    // If full reservations collection is already warm in RAM, filter in-memory (0 reads!)
+    const fullMem = memoryColCache.get('reservations');
+    if (!force && fullMem && Date.now() - fullMem.timestamp < MEMORY_CACHE_TTL_MS) {
+        return (fullMem.data as Reservation[]).filter(r => r.tripId === tripId);
+    }
+
+    const cached = targetedTripReservationsCache.get(tripId);
+    if (!force && cached && Date.now() - cached.ts < FRESH_LOCALSTORAGE_TTL_MS) {
+        return cached.data;
+    }
+
+    try {
+        const q = query(collection(db, 'reservations'), where('tripId', '==', tripId));
+        const snap = await getDocs(q);
+        const rows = snap.docs.map(d => ({ id: d.id, ...d.data() } as Reservation));
+        targetedTripReservationsCache.set(tripId, { data: rows, ts: Date.now() });
+        return rows;
+    } catch {
+        return cached?.data ?? [];
+    }
+}
+
+/**
+ * Targeted query for a logged-in passenger and their family members (avoids scanning the entire passengers collection).
+ */
+export async function getPassengersForUser(
+    userId: string,
+    options?: { forceRefresh?: boolean }
+): Promise<Passenger[]> {
+    if (!userId || !hasValidFirebaseConfig || !db) return [];
+    const force = Boolean(options?.forceRefresh);
+
+    const fullMem = memoryColCache.get('passengers');
+    if (!force && fullMem && Date.now() - fullMem.timestamp < MEMORY_CACHE_TTL_MS) {
+        return (fullMem.data as Passenger[]).filter(p => p.id === userId || p.familyOwner === userId);
+    }
+
+    const cached = targetedUserPassengersCache.get(userId);
+    if (!force && cached && Date.now() - cached.ts < FRESH_LOCALSTORAGE_TTL_MS) {
+        return cached.data;
+    }
+
+    try {
+        const [selfDoc, famSnap] = await Promise.all([
+            getDocumentById<Passenger>('passengers', userId, options),
+            getDocs(query(collection(db, 'passengers'), where('familyOwner', '==', userId))),
+        ]);
+        const byId = new Map<string, Passenger>();
+        if (selfDoc) byId.set(selfDoc.id, selfDoc);
+        famSnap.docs.forEach(d => {
+            byId.set(d.id, { id: d.id, ...d.data() } as Passenger);
+        });
+        const list = Array.from(byId.values());
+        targetedUserPassengersCache.set(userId, { data: list, ts: Date.now() });
+        return list;
+    } catch {
+        return cached?.data ?? [];
+    }
+}
+
 export async function getDocumentById<T>(
     collectionName: string,
     id: string,
@@ -921,13 +1060,17 @@ export async function getDocumentById<T>(
     const isOfflineOrUnavailable = !hasValidFirebaseConfig || !db || isOffline();
 
     const cached = !forceRefresh && !mem ? getCachedDoc<T>(collectionName, id) : null;
+    const localStorageAgeMs =
+        cached !== null ? getLocalStorageAgeMs(`${DOC_TS_PREFIX}${collectionName}_${id}`) : null;
 
     const strategy = evaluateCacheReadStrategy({
         forceRefresh,
         isOfflineOrUnavailable,
         memoryAgeMs,
         hasLocalStorageValue: cached !== null,
+        localStorageAgeMs,
         freshTtlMs: MEMORY_CACHE_TTL_MS,
+        freshLocalStorageTtlMs: FRESH_LOCALSTORAGE_TTL_MS,
         staleTtlMs: STALE_MEMORY_TTL_MS,
     });
 
@@ -938,6 +1081,14 @@ export async function getDocumentById<T>(
 
     if (strategy === 'memory_fresh' && mem) {
         return mem.data as T | null;
+    }
+
+    if (strategy === 'localstorage_fresh' && cached !== null) {
+        memoryDocCache.set(cacheKey, {
+            data: cached,
+            timestamp: Date.now() - (localStorageAgeMs ?? 0),
+        });
+        return cached;
     }
 
     if (strategy === 'swr_memory' && mem) {

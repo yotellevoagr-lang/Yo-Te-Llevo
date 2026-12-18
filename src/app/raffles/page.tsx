@@ -30,6 +30,7 @@ import {
   UserPlus,
   Sparkles,
   Play,
+  Radio,
 } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
@@ -68,6 +69,8 @@ import type {
 } from "@/lib/types";
 import { RafflePrizeVisual } from "@/components/raffles/raffle-prize-visual";
 import { RaffleTombolaPreviewDialog } from "@/components/raffles/raffle-tombola-preview-dialog";
+import { subscribeLiveBroadcastState } from "@/lib/tombola-live-service";
+import type { LiveBroadcastState } from "@/lib/tombola-live-utils";
 import { cn } from "@/lib/utils";
 
 type ClientRaffleTab = "active" | "upcoming" | "drawn" | "mine";
@@ -82,6 +85,7 @@ export default function ClientRafflesPage() {
   const [tab, setTab] = useState<ClientRaffleTab>("active");
   const [loading, setLoading] = useState(true);
   const [tombolaPreviewOpen, setTombolaPreviewOpen] = useState(false);
+  const [liveBroadcast, setLiveBroadcast] = useState<LiveBroadcastState | null>(null);
 
   const [raffles, setRaffles] = useState<Raffle[]>([]);
   const [myEntries, setMyEntries] = useState<RaffleEntry[]>([]);
@@ -139,6 +143,13 @@ export default function ClientRafflesPage() {
       loadData();
     }
   }, [authLoading, loadData]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeLiveBroadcastState((state) => {
+      setLiveBroadcast(state);
+    });
+    return () => unsubscribe();
+  }, []);
 
   const pointsSummary = useMemo(
     () =>
@@ -359,6 +370,40 @@ export default function ClientRafflesPage() {
       <SiteHeader />
 
       <main className="flex-1 container max-w-6xl py-8 sm:py-10 px-4 space-y-8">
+        {liveBroadcast?.status === "live" && (
+          <div className="rounded-2xl border border-rose-500/40 bg-slate-950 text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="h-10 w-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                <Radio className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-2 text-xs font-bold tracking-wider uppercase text-rose-400">
+                  <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+                  <span>Tómbola en Vivo Ahora</span>
+                </div>
+                <p className="text-sm sm:text-base font-bold text-white truncate">
+                  {liveBroadcast.title}
+                </p>
+                {liveBroadcast.announcement && (
+                  <p className="text-xs text-slate-300 truncate">
+                    {liveBroadcast.announcement}
+                  </p>
+                )}
+              </div>
+            </div>
+            <Button
+              asChild
+              size="sm"
+              className="rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold shrink-0 whitespace-nowrap"
+            >
+              <Link href="/raffles/live">
+                <Play className="h-4 w-4 mr-1.5" />
+                Entrar a ver en vivo
+              </Link>
+            </Button>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Button
             type="button"

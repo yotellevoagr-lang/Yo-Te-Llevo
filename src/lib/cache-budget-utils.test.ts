@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAX_LOCALSTORAGE_COLLECTION_CHARS,
+  FRESH_MEMORY_TTL_MS,
+  FRESH_LOCALSTORAGE_TTL_MS,
   canPersistPayloadToLocalStorage,
   safePersistLocalStorageEntry,
   evaluateCacheReadStrategy,
@@ -85,17 +87,18 @@ test('evaluateCacheReadStrategy honors forceRefresh strictly for auth/2FA safety
       isOfflineOrUnavailable: false,
       memoryAgeMs: 100,
       hasLocalStorageValue: true,
+      localStorageAgeMs: 100,
     }),
     'network_wait'
   );
 });
 
-test('evaluateCacheReadStrategy serves fresh memory, SWR memory, and SWR localStorage instantly', () => {
+test('evaluateCacheReadStrategy serves fresh memory, fresh localStorage (0 reads), SWR memory, and stale localStorage', () => {
   assert.equal(
     evaluateCacheReadStrategy({
       forceRefresh: false,
       isOfflineOrUnavailable: false,
-      memoryAgeMs: 15_000,
+      memoryAgeMs: FRESH_MEMORY_TTL_MS - 10_000,
       hasLocalStorageValue: true,
     }),
     'memory_fresh'
@@ -105,7 +108,18 @@ test('evaluateCacheReadStrategy serves fresh memory, SWR memory, and SWR localSt
     evaluateCacheReadStrategy({
       forceRefresh: false,
       isOfflineOrUnavailable: false,
-      memoryAgeMs: 120_000,
+      memoryAgeMs: null,
+      hasLocalStorageValue: true,
+      localStorageAgeMs: FRESH_LOCALSTORAGE_TTL_MS - 10_000,
+    }),
+    'localstorage_fresh'
+  );
+
+  assert.equal(
+    evaluateCacheReadStrategy({
+      forceRefresh: false,
+      isOfflineOrUnavailable: false,
+      memoryAgeMs: FRESH_MEMORY_TTL_MS + 60_000,
       hasLocalStorageValue: false,
     }),
     'swr_memory'
@@ -117,6 +131,7 @@ test('evaluateCacheReadStrategy serves fresh memory, SWR memory, and SWR localSt
       isOfflineOrUnavailable: false,
       memoryAgeMs: null,
       hasLocalStorageValue: true,
+      localStorageAgeMs: FRESH_LOCALSTORAGE_TTL_MS + 60_000,
     }),
     'swr_localstorage'
   );

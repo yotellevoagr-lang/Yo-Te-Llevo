@@ -32,6 +32,9 @@ import {
   ListChecks,
   UserCheck,
   ClipboardPaste,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
 } from "lucide-react";
 import type { Passenger, Raffle, RaffleEntry, RaffleWinnerRecord } from "@/lib/types";
 import {
@@ -56,6 +59,22 @@ import {
   RaffleBolilleroCanvas,
   type BolilleroPhase,
 } from "./raffle-bolillero-canvas";
+import { TombolaLiveDirectorBar } from "./tombola-live-director-bar";
+import { SocialRtmpBroadcasterPanel } from "./social-rtmp-broadcaster";
+import type { SocialStreamPlatform } from "@/lib/rtmp-relay-utils";
+import {
+  computeSpinCountdown,
+  createLiveStreamId,
+  sanitizeStudioTheme,
+  STUDIO_THEME_PRESETS,
+  type LiveBroadcastState,
+  type LiveBroadcastWinner,
+  type StudioThemeId,
+} from "@/lib/tombola-live-utils";
+import {
+  getLiveBroadcastState,
+  publishLiveBroadcastState,
+} from "@/lib/tombola-live-service";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -65,6 +84,11 @@ interface RaffleDrawStageProps {
   adminId: string;
   siteLogoUrl?: string | null;
   registeredPassengers?: Passenger[];
+  importedNamePool?: {
+    title: string;
+    participants: TombolaNameParticipant[];
+    nonce: number;
+  } | null;
   onDrawCompleted: () => Promise<void> | void;
 }
 
@@ -102,6 +126,7 @@ export function RaffleDrawStage({
   adminId,
   siteLogoUrl,
   registeredPassengers = [],
+  importedNamePool = null,
   onDrawCompleted,
 }: RaffleDrawStageProps) {
   const { toast } = useToast();
@@ -146,6 +171,15 @@ export function RaffleDrawStage({
   const [showBulkNames, setShowBulkNames] = useState<boolean>(false);
   const [bulkNamesText, setBulkNamesText] = useState<string>("");
 
+  // Sync imported participant pool from Social Media Giveaway studio
+  useEffect(() => {
+    if (!importedNamePool || importedNamePool.participants.length === 0) return;
+    setFreeDrawMode("names_only");
+    setFreeTitle(importedNamePool.title || "Sorteo en Redes");
+    setNameParticipants(importedNamePool.participants);
+    setFreeHistory([]);
+  }, [importedNamePool]);
+
   // Readout state
   const [activeWinningTicket, setActiveWinningTicket] = useState<number | null>(null);
   const [displayTicket, setDisplayTicket] = useState<string>("----");
@@ -154,6 +188,81 @@ export function RaffleDrawStage({
   const [lastRevealed, setLastRevealed] = useState<RaffleWinnerRecord[]>([]);
   const [pendingRevealQueue, setPendingRevealQueue] = useState<RaffleWinnerRecord[]>([]);
   const [copiedCode, setCopiedCode] = useState(false);
+
+  // Live broadcast director state
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
+  const [togglingLive, setTogglingLive] = useState(false);
+  const [liveStreamId, setLiveStreamId] = useState<string>("");
+  const [liveStartedAtIso, setLiveStartedAtIso] = useState<string>("");
+  const [liveAnnouncement, setLiveAnnouncement] = useState<string>("");
+  const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [customLiveLogoUrl, setCustomLiveLogoUrl] = useState<string | null>(null);
+  const [studioTheme, setStudioTheme] = useState<StudioThemeId>("gala_gold");
+  const [configExpanded, setConfigExpanded] = useState<boolean>(true);
+  const [activeSpinStartedAtMs, setActiveSpinStartedAtMs] = useState<number>(0);
+  const [countdownSec, setCountdownSec] = useState<3 | 2 | 1 | null>(null);
+  const [socialPanelOpen, setSocialPanelOpen] = useState(false);
+  const [isSocialStreaming, setIsSocialStreaming] = useState(false);
+  const [socialLivePlatforms, setSocialLivePlatforms] = useState<SocialStreamPlatform[]>([]);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const bolilleroWrapperRef = useRef<HTMLDivElement | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const isBroadcastingRef = useRef(false);
+  isBroadcastingRef.current = isBroadcasting;
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("tombola_live_company_logo");
+      if (saved) setCustomLiveLogoUrl(saved);
+      const savedTheme = window.localStorage.getItem("tombola_studio_theme");
+      if (savedTheme) setStudioTheme(sanitizeStudioTheme(savedTheme));
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  // Auto-collapse free configuration panel when going live so the 3D bolillero stays dominant
+  useEffect(() => {
+    if (isBroadcasting || isSocialStreaming) {
+      setConfigExpanded(false);
+    }
+  }, [isBroadcasting, isSocialStreaming]);
+
+  // Synchronized 3-2-1 dramatic countdown during final 3 seconds before extraction
+  useEffect(() => {
+    if (phase !== "spinning" || !activeSpinStartedAtMs) {
+      setCountdownSec(null);
+      return;
+    }
+    const update = () => {
+      setCountdownSec(
+        computeSpinCountdown(phase, activeSpinStartedAtMs, durationSec, Date.now())
+      );
+    };
+    update();
+    const id = window.setInterval(update, 100);
+    return () => window.clearInterval(id);
+  }, [phase, activeSpinStartedAtMs, durationSec]);
+
+  const effectiveLogoUrl = customLiveLogoUrl || siteLogoUrl || null;
+  const activeThemePreset =
+    STUDIO_THEME_PRESETS[studioTheme] || STUDIO_THEME_PRESETS.gala_gold;
+
+  const getBolilleroCanvas = useCallback((): HTMLCanvasElement | null => {
+    return bolilleroWrapperRef.current?.querySelector("canvas") ?? null;
+  }, []);
+
+  const getPresenterVideo = useCallback((): HTMLVideoElement | null => {
+    return videoRef.current;
+  }, []);
+
+  const handleSocialStreamingStateChange = useCallback(
+    (isLive: boolean, active: SocialStreamPlatform[]) => {
+      setIsSocialStreaming(isLive);
+      setSocialLivePlatforms(active);
+    },
+    []
+  );
 
   const effectiveDrawMode: TombolaDrawMode = isFreeMode ? freeDrawMode : linkedDisplayMode;
 
@@ -229,6 +338,305 @@ export function RaffleDrawStage({
     document.addEventListener("fullscreenchange", handleFsChange);
     return () => document.removeEventListener("fullscreenchange", handleFsChange);
   }, []);
+
+  // Hydrate live broadcast status on mount if a stream is currently active
+  useEffect(() => {
+    let active = true;
+    getLiveBroadcastState().then((existing) => {
+      if (!active || !existing) return;
+      if (existing.status === "live") {
+        setIsBroadcasting(true);
+        setLiveStreamId(existing.streamId || createLiveStreamId());
+        setLiveStartedAtIso(existing.startedAtIso || new Date().toISOString());
+        setLiveAnnouncement(existing.announcement || "");
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Manage optional presenter Picture-in-Picture webcam
+  useEffect(() => {
+    let cancelled = false;
+    async function syncCamera() {
+      if (!cameraEnabled) {
+        if (mediaStreamRef.current) {
+          mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+          mediaStreamRef.current = null;
+        }
+        if (videoRef.current) {
+          videoRef.current.srcObject = null;
+        }
+        return;
+      }
+
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        setCameraEnabled(false);
+        toast({
+          title: "Cámara no disponible",
+          description: "Tu navegador no permite acceso a la cámara en este contexto.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 480 }, height: { ideal: 360 }, facingMode: "user" },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        mediaStreamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      } catch {
+        if (!cancelled) {
+          setCameraEnabled(false);
+          toast({
+            title: "Sin permiso de cámara",
+            description: "Autorizá la cámara en el navegador para mostrar al conductor.",
+            variant: "destructive",
+          });
+        }
+      }
+    }
+    syncCamera();
+    return () => {
+      cancelled = true;
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+      }
+    };
+  }, [cameraEnabled, toast]);
+
+  const buildCurrentLiveWinners = useCallback(
+    (overrideFreeHistory?: FreeDrawRecord[], overrideLinked?: RaffleWinnerRecord[]): LiveBroadcastWinner[] => {
+      if (isFreeMode) {
+        const list = overrideFreeHistory ?? freeHistory;
+        return list.map((item) => ({
+          order: item.order,
+          mode: item.mode,
+          ticketNumber: item.mode === "names_only" ? null : item.ticketNumber ?? null,
+          participantName: item.participantName,
+          prizeLabel: freeTitle || "Sorteo en Vivo",
+          verificationHash: item.verificationHash,
+          drawnAtIso:
+            item.drawnAt instanceof Date
+              ? item.drawnAt.toISOString()
+              : new Date(item.drawnAt).toISOString(),
+        }));
+      }
+      const list = overrideLinked ?? lastRevealed;
+      return list.map((w) => ({
+        order: w.rank,
+        mode: linkedDisplayMode,
+        ticketNumber: linkedDisplayMode === "names_only" ? null : w.ticketNumber,
+        participantName: w.passengerName,
+        prizeLabel: w.prizeLabel,
+        verificationHash: w.verificationHash,
+        drawnAtIso:
+          w.drawnAt instanceof Date
+            ? w.drawnAt.toISOString()
+            : new Date(w.drawnAt).toISOString(),
+      }));
+    },
+    [isFreeMode, freeHistory, freeTitle, lastRevealed, linkedDisplayMode]
+  );
+
+  const pushLiveState = useCallback(
+    async (overrides?: Partial<LiveBroadcastState>) => {
+      const streamId = overrides?.streamId || liveStreamId || createLiveStreamId();
+      const startedAtIso = overrides?.startedAtIso || liveStartedAtIso || new Date().toISOString();
+      const title = isFreeMode
+        ? freeTitle.trim() || "Sorteo en Vivo"
+        : raffle?.prizeName || raffle?.title || "Sorteo Oficial en Vivo";
+      const subtitle = isFreeMode
+        ? freeDrawMode === "numbers"
+          ? `Tómbola Oficial · Bolillas #0001 al ${formatTicketNumber(freeTotalNumbers)}`
+          : freeDrawMode === "assigned_number"
+          ? `Tómbola Oficial · ${assignedSlots.length} números asignados`
+          : `Tómbola Oficial · ${nameParticipants.length} participantes`
+        : raffle?.title || "Sorteo Verificable";
+
+      const payload: LiveBroadcastState = {
+        status: overrides?.status ?? "live",
+        streamId,
+        title,
+        subtitle,
+        drawMode: effectiveDrawMode,
+        studioTheme: overrides?.studioTheme ?? studioTheme,
+        accentColor: raffle?.accentColor || "#E95289",
+        phase: overrides?.phase ?? phase,
+        spinId: overrides?.spinId ?? "",
+        spinDurationSec: overrides?.spinDurationSec ?? durationSec,
+        spinStartedAtMs: overrides?.spinStartedAtMs ?? 0,
+        targetTicket:
+          overrides?.targetTicket !== undefined ? overrides.targetTicket : activeWinningTicket,
+        targetName: overrides?.targetName !== undefined ? overrides.targetName : displayName,
+        targetSubtitle:
+          overrides?.targetSubtitle !== undefined ? overrides.targetSubtitle : displaySubtitle,
+        totalTickets: isFreeMode ? freePool.length : realPool.length,
+        totalParticipants: uniqueParticipants,
+        announcement:
+          overrides?.announcement !== undefined ? overrides.announcement : liveAnnouncement,
+        siteLogoUrl:
+          overrides?.siteLogoUrl !== undefined
+            ? overrides.siteLogoUrl
+            : effectiveLogoUrl || "",
+        prizeImageUrl:
+          !isFreeMode && raffle?.prizeImageUrl ? raffle.prizeImageUrl : "",
+        sampleBalls: visualBalls,
+        winners: overrides?.winners ?? buildCurrentLiveWinners(),
+        startedAtIso,
+        updatedAtIso: new Date().toISOString(),
+        ...(overrides?.endedAtIso ? { endedAtIso: overrides.endedAtIso } : {}),
+      };
+
+      await publishLiveBroadcastState(payload);
+    },
+    [
+      liveStreamId,
+      liveStartedAtIso,
+      isFreeMode,
+      freeTitle,
+      raffle,
+      freeDrawMode,
+      freeTotalNumbers,
+      assignedSlots.length,
+      nameParticipants.length,
+      effectiveDrawMode,
+      studioTheme,
+      phase,
+      durationSec,
+      activeWinningTicket,
+      displayName,
+      displaySubtitle,
+      freePool.length,
+      realPool.length,
+      uniqueParticipants,
+      liveAnnouncement,
+      effectiveLogoUrl,
+      visualBalls,
+      buildCurrentLiveWinners,
+    ]
+  );
+
+  const handleStartBroadcast = async () => {
+    setTogglingLive(true);
+    try {
+      const nextStreamId = createLiveStreamId();
+      const nowIso = new Date().toISOString();
+      setLiveStreamId(nextStreamId);
+      setLiveStartedAtIso(nowIso);
+      setIsBroadcasting(true);
+      isBroadcastingRef.current = true;
+
+      await pushLiveState({
+        status: "live",
+        streamId: nextStreamId,
+        startedAtIso: nowIso,
+      });
+
+      // Reset live spectator cheers room for the new broadcast
+      fetch("/api/tombola-live/interact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "reset" }),
+      }).catch(() => {});
+
+      toast({
+        title: "¡Transmisión en vivo iniciada!",
+        description: "Copiá el link público o invitá por WhatsApp para que entren los espectadores.",
+      });
+    } catch (err) {
+      setIsBroadcasting(false);
+      isBroadcastingRef.current = false;
+      toast({
+        title: "No se pudo iniciar la transmisión",
+        description:
+          err instanceof Error ? err.message : "Verificá tu sesión de administrador.",
+        variant: "destructive",
+      });
+    } finally {
+      setTogglingLive(false);
+    }
+  };
+
+  const handleStopBroadcast = async () => {
+    setTogglingLive(true);
+    try {
+      await pushLiveState({
+        status: "ended",
+        endedAtIso: new Date().toISOString(),
+      });
+      setIsBroadcasting(false);
+      isBroadcastingRef.current = false;
+      toast({
+        title: "Transmisión finalizada",
+        description: "Los espectadores verán el resumen final de ganadores.",
+      });
+    } catch {
+      toast({ title: "Error al finalizar transmisión", variant: "destructive" });
+    } finally {
+      setTogglingLive(false);
+    }
+  };
+
+  const handleSendLiveAnnouncement = async (text: string) => {
+    setLiveAnnouncement(text);
+    if (!isBroadcastingRef.current) return;
+    try {
+      await pushLiveState({ status: "live", announcement: text });
+      toast({
+        title: text ? "Cartel publicado en vivo" : "Cartel retirado de pantalla",
+      });
+    } catch {
+      toast({ title: "No se pudo actualizar el cartel", variant: "destructive" });
+    }
+  };
+
+  const handleUploadLiveLogo = async (dataUrl: string) => {
+    setCustomLiveLogoUrl(dataUrl);
+    try {
+      window.localStorage.setItem("tombola_live_company_logo", dataUrl);
+    } catch {
+      // Ignore quota errors
+    }
+    if (isBroadcastingRef.current) {
+      await pushLiveState({ status: "live", siteLogoUrl: dataUrl }).catch(() => {});
+    }
+  };
+
+  const handleClearCustomLogo = async () => {
+    setCustomLiveLogoUrl(null);
+    try {
+      window.localStorage.removeItem("tombola_live_company_logo");
+    } catch {
+      // Ignore
+    }
+    if (isBroadcastingRef.current) {
+      await pushLiveState({ status: "live", siteLogoUrl: siteLogoUrl || "" }).catch(() => {});
+    }
+    toast({ title: "Logo personalizado quitado" });
+  };
+
+  const handleChangeStudioTheme = (nextTheme: StudioThemeId) => {
+    setStudioTheme(nextTheme);
+    try {
+      window.localStorage.setItem("tombola_studio_theme", nextTheme);
+    } catch {
+      // Ignore
+    }
+    if (isBroadcastingRef.current) {
+      pushLiveState({ status: "live", studioTheme: nextTheme }).catch(() => {});
+    }
+  };
 
   // Sync stage display when switching raffle or changing free mode
   useEffect(() => {
@@ -319,13 +727,16 @@ export function RaffleDrawStage({
       targetTicket: number,
       targetName: string,
       targetSubtitle: string,
-      onComplete: () => void
+      onComplete: () => LiveBroadcastWinner[] | void | Promise<LiveBroadcastWinner[] | void>
     ) => {
       clearScheduledTimers();
 
       const prefersReducedMotion =
         typeof window !== "undefined" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const spinId = `spin-${Date.now()}`;
+      const spinStartedAtMs = Date.now();
 
       setActiveWinningTicket(targetTicket);
       setDisplaySubtitle(targetSubtitle);
@@ -334,7 +745,21 @@ export function RaffleDrawStage({
         setPhase("revealed");
         setDisplayTicket(formatTicketNumber(targetTicket));
         setDisplayName(targetName);
-        onComplete();
+        Promise.resolve(onComplete()).then((updatedWinners) => {
+          if (isBroadcastingRef.current) {
+            pushLiveState({
+              status: "live",
+              phase: "revealed",
+              spinId,
+              spinDurationSec: durationSec,
+              spinStartedAtMs,
+              targetTicket,
+              targetName,
+              targetSubtitle,
+              ...(Array.isArray(updatedWinners) ? { winners: updatedWinners } : {}),
+            }).catch(() => {});
+          }
+        });
         return;
       }
 
@@ -343,6 +768,19 @@ export function RaffleDrawStage({
       const spinMs = Math.max(1500, totalMs - extractMs);
 
       setPhase("spinning");
+      setActiveSpinStartedAtMs(spinStartedAtMs);
+      if (isBroadcastingRef.current) {
+        pushLiveState({
+          status: "live",
+          phase: "spinning",
+          spinId,
+          spinDurationSec: durationSec,
+          spinStartedAtMs,
+          targetTicket,
+          targetName,
+          targetSubtitle,
+        }).catch(() => {});
+      }
 
       const t1 = window.setTimeout(() => {
         setPhase("extracting");
@@ -350,18 +788,44 @@ export function RaffleDrawStage({
           effectiveDrawMode === "names_only" ? "★" : formatTicketNumber(targetTicket)
         );
         setDisplayName("Extrayendo bolilla ganadora...");
+        if (isBroadcastingRef.current) {
+          pushLiveState({
+            status: "live",
+            phase: "extracting",
+            spinId,
+            spinDurationSec: durationSec,
+            spinStartedAtMs,
+            targetTicket,
+            targetName,
+            targetSubtitle,
+          }).catch(() => {});
+        }
       }, spinMs);
 
       const t2 = window.setTimeout(() => {
         setPhase("revealed");
         setDisplayTicket(formatTicketNumber(targetTicket));
         setDisplayName(targetName);
-        onComplete();
+        Promise.resolve(onComplete()).then((updatedWinners) => {
+          if (isBroadcastingRef.current) {
+            pushLiveState({
+              status: "live",
+              phase: "revealed",
+              spinId,
+              spinDurationSec: durationSec,
+              spinStartedAtMs,
+              targetTicket,
+              targetName,
+              targetSubtitle,
+              ...(Array.isArray(updatedWinners) ? { winners: updatedWinners } : {}),
+            }).catch(() => {});
+          }
+        });
       }, spinMs + extractMs);
 
       timersRef.current.push(t1, t2);
     },
-    [clearScheduledTimers, durationSec, effectiveDrawMode]
+    [clearScheduledTimers, durationSec, effectiveDrawMode, pushLiveState]
   );
 
   const isBusy = phase === "spinning" || phase === "extracting";
@@ -562,7 +1026,8 @@ export function RaffleDrawStage({
         drawnAt: now,
         verificationHash: hash,
       };
-      setFreeHistory((prev) => [record, ...prev]);
+      const nextHistory = [record, ...freeHistory];
+      setFreeHistory(nextHistory);
 
       toast({
         title:
@@ -573,6 +1038,8 @@ export function RaffleDrawStage({
             : `¡Salió el ${formatTicketNumber(picked.ticketNumber)}!`,
         description: `Extracción #${nextOrder} registrada en el historial.`,
       });
+
+      return buildCurrentLiveWinners(nextHistory);
     });
   };
 
@@ -584,6 +1051,16 @@ export function RaffleDrawStage({
     setDisplayTicket("----");
     setDisplayName("Tómbola reiniciada y lista");
     setDisplaySubtitle("Presioná girar para realizar una nueva extracción");
+    if (isBroadcastingRef.current) {
+      pushLiveState({
+        status: "live",
+        phase: "idle",
+        targetTicket: null,
+        targetName: "Tómbola lista para el próximo giro",
+        targetSubtitle: "Esperando nueva extracción en vivo",
+        winners: [],
+      }).catch(() => {});
+    }
   };
 
   const handleCopyFreeResults = () => {
@@ -713,11 +1190,15 @@ export function RaffleDrawStage({
         firstWinner.passengerName,
         firstWinner.prizeLabel,
         async () => {
+          const nextRevealed =
+            remainingWinners.length > 0
+              ? [...(raffle.winners || []), firstWinner]
+              : result.allWinners;
           if (remainingWinners.length > 0) {
             setPendingRevealQueue(remainingWinners);
-            setLastRevealed([...(raffle.winners || []), firstWinner]);
+            setLastRevealed(nextRevealed);
           } else {
-            setLastRevealed(result.allWinners);
+            setLastRevealed(nextRevealed);
           }
 
           toast({
@@ -735,6 +1216,8 @@ export function RaffleDrawStage({
           if (remainingWinners.length === 0) {
             await onDrawCompleted();
           }
+
+          return buildCurrentLiveWinners(undefined, nextRevealed);
         }
       );
     } catch (error: any) {
@@ -757,7 +1240,8 @@ export function RaffleDrawStage({
       nextWinner.prizeLabel,
       async () => {
         setPendingRevealQueue(rest);
-        setLastRevealed((prev) => [...prev, nextWinner]);
+        const nextRevealed = [...lastRevealed, nextWinner];
+        setLastRevealed(nextRevealed);
         toast({
           title: `${nextWinner.rank}º ganador revelado`,
           description:
@@ -768,6 +1252,7 @@ export function RaffleDrawStage({
         if (rest.length === 0) {
           await onDrawCompleted();
         }
+        return buildCurrentLiveWinners(undefined, nextRevealed);
       }
     );
   };
@@ -869,51 +1354,173 @@ export function RaffleDrawStage({
     return realPool.filter((item) => !wonIds.has(item.passengerId)).length;
   }, [raffle, realPool, lastRevealed]);
 
+  const recentTickerWinners = useMemo(() => {
+    if (isFreeMode) {
+      return freeHistory.slice(0, 8).map((item) => ({
+        order: item.order,
+        label:
+          item.mode === "names_only"
+            ? item.participantName
+            : item.mode === "assigned_number" && item.ticketNumber
+            ? `${formatTicketNumber(item.ticketNumber)} ${item.participantName}`
+            : formatTicketNumber(item.ticketNumber || 1),
+      }));
+    }
+    const list = lastRevealed.length > 0 ? lastRevealed : raffle?.winners || [];
+    return list.slice(0, 8).map((w) => ({
+      order: w.rank,
+      label:
+        linkedDisplayMode === "names_only"
+          ? w.passengerName
+          : `${formatTicketNumber(w.ticketNumber)} ${w.passengerName}`,
+    }));
+  }, [isFreeMode, freeHistory, lastRevealed, raffle?.winners, linkedDisplayMode]);
+
   return (
     <div className="space-y-6">
-      {/* Standalone 3-Mode Free Tombola Configuration Panel */}
-      {isFreeMode && (
-        <div className="rounded-xl border border-border bg-card p-5 space-y-5">
-          {/* Header + 3-Mode Segmented Control */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-4">
-            <div className="space-y-0.5">
-              <h4 className="text-sm font-semibold text-foreground">
-                Configuración de Tómbola Libre
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                Elegí si querés sortear solo por números, por número asignado a un nombre, o directamente por nombres de participantes.
-              </p>
-            </div>
+      {/* Live Broadcast Director Control Bar */}
+      <TombolaLiveDirectorBar
+        isBroadcasting={isBroadcasting}
+        togglingLive={togglingLive}
+        broadcastTitle={
+          isFreeMode
+            ? freeTitle || "Sorteo en Vivo"
+            : raffle?.prizeName || raffle?.title || "Sorteo Oficial"
+        }
+        announcement={liveAnnouncement}
+        cameraEnabled={cameraEnabled}
+        companyLogoUrl={effectiveLogoUrl}
+        hasCustomLogo={Boolean(customLiveLogoUrl)}
+        socialPanelOpen={socialPanelOpen}
+        isSocialStreaming={isSocialStreaming}
+        socialPlatformsCount={socialLivePlatforms.length}
+        onStartBroadcast={handleStartBroadcast}
+        onStopBroadcast={handleStopBroadcast}
+        onSendAnnouncement={handleSendLiveAnnouncement}
+        onToggleCamera={() => setCameraEnabled((v) => !v)}
+        onUploadLogo={handleUploadLiveLogo}
+        onClearCustomLogo={handleClearCustomLogo}
+        onToggleSocialPanel={() => setSocialPanelOpen((v) => !v)}
+      />
 
-            <div className="inline-flex items-center gap-1 p-1 bg-muted rounded-lg overflow-x-auto max-w-full">
-              {(
-                [
-                  { id: "numbers", label: "Solo números", icon: Hash },
-                  { id: "assigned_number", label: "Número + Nombre", icon: ListChecks },
-                  { id: "names_only", label: "Solo nombres", icon: UserCheck },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => {
-                    setFreeDrawMode(m.id);
-                    setFreeHistory([]);
-                  }}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0",
-                    freeDrawMode === m.id
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <m.icon className="h-3.5 w-3.5" />
-                  <span>{m.label}</span>
-                </button>
-              ))}
+      {/* Direct Multi-Platform RTMPS Live Stream Studio (Instagram / Facebook / YouTube / TikTok) */}
+      <SocialRtmpBroadcasterPanel
+        open={socialPanelOpen}
+        onClose={() => setSocialPanelOpen(false)}
+        cameraEnabled={cameraEnabled}
+        onToggleCamera={() => setCameraEnabled((v) => !v)}
+        getSourceCanvas={getBolilleroCanvas}
+        getWebcamVideo={getPresenterVideo}
+        onStreamingStateChange={handleSocialStreamingStateChange}
+        overlaySnapshot={{
+          title: isFreeMode
+            ? freeTitle || "Sorteo en Vivo"
+            : raffle?.prizeName || raffle?.title || "Sorteo Oficial en Vivo",
+          subtitle: isFreeMode
+            ? freeDrawMode === "numbers"
+              ? `Tómbola Oficial · Bolillas #0001 al ${formatTicketNumber(freeTotalNumbers)}`
+              : freeDrawMode === "assigned_number"
+              ? `Tómbola Oficial · ${assignedSlots.length} números asignados`
+              : `Tómbola Oficial · ${nameParticipants.length} participantes`
+            : raffle?.title || "Sorteo Oficial Verificable",
+          drawMode: effectiveDrawMode,
+          studioTheme,
+          phase,
+          displayTicket,
+          displayName,
+          displaySubtitle,
+          announcement: liveAnnouncement,
+          accentColor: raffle?.accentColor || "#E95289",
+          totalTickets: isFreeMode ? freePool.length : realPool.length,
+          winnersCount: isFreeMode ? freeHistory.length : lastRevealed.length,
+          recentWinners: recentTickerWinners,
+          prizeImageUrl: !isFreeMode ? raffle?.prizeImageUrl || null : null,
+          countdownSec,
+          siteLogoUrl: effectiveLogoUrl,
+        }}
+      />
+
+      {/* Hero-First Layout: 3D Studio Bolillero on Top (order-1), Collapsible Config Below (order-2) */}
+      <div className="flex flex-col gap-6">
+      {/* Standalone 3-Mode Free Tombola Configuration Panel (Collapsible, below hero bolillero) */}
+      {isFreeMode && (
+        <div className="order-2 rounded-xl border border-border bg-card overflow-hidden">
+          <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-muted/20">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <SlidersHorizontal className="h-4 w-4 text-primary shrink-0" />
+              <div className="min-w-0">
+                <h4 className="text-sm font-semibold text-foreground">
+                  Configuración de Tómbola Libre
+                </h4>
+                <p className="text-xs text-muted-foreground truncate">
+                  {freeDrawMode === "numbers"
+                    ? `Solo números (#0001 al ${formatTicketNumber(freeTotalNumbers)})`
+                    : freeDrawMode === "assigned_number"
+                    ? `Número + Nombre (${assignedSlots.length} cargados)`
+                    : `Solo nombres (${nameParticipants.length} participantes)`}
+                  {" · "}
+                  {freeNoRepeat ? "Sin repetir ganadores" : "Permite repetir"}
+                </p>
+              </div>
             </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setConfigExpanded((v) => !v)}
+              className="rounded-lg gap-1.5 text-xs shrink-0"
+            >
+              {configExpanded ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  Ocultar configuración
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  Editar lista y modo
+                </>
+              )}
+            </Button>
           </div>
+
+          {configExpanded && (
+            <div className="p-5 border-t border-border space-y-5">
+              {/* 3-Mode Segmented Control */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-4">
+                <p className="text-xs text-muted-foreground">
+                  Elegí si querés sortear solo por números, por número asignado a un nombre, o directamente por nombres de participantes.
+                </p>
+
+                <div className="inline-flex items-center gap-1 p-1 bg-muted rounded-lg overflow-x-auto max-w-full">
+                  {(
+                    [
+                      { id: "numbers", label: "Solo números", icon: Hash },
+                      { id: "assigned_number", label: "Número + Nombre", icon: ListChecks },
+                      { id: "names_only", label: "Solo nombres", icon: UserCheck },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setFreeDrawMode(m.id);
+                        setFreeHistory([]);
+                      }}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0",
+                        freeDrawMode === m.id
+                          ? "bg-background text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <m.icon className="h-3.5 w-3.5" />
+                      <span>{m.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
           {/* Shared Title + No-Repeat Controls */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
@@ -1336,38 +1943,85 @@ export function RaffleDrawStage({
               )}
             </div>
           )}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Studio Broadcast Live Bolillero Stage */}
+      {/* Studio Broadcast Live Bolillero Stage (Hero Protagonist on Top: order-1) */}
       <div
         ref={stageContainerRef}
+        style={{
+          background: `linear-gradient(180deg, ${activeThemePreset.bgTop} 0%, ${activeThemePreset.bgMid} 65%, ${activeThemePreset.bgBottom} 100%)`,
+        }}
         className={cn(
-          "rounded-2xl border border-slate-800 bg-[#050914] text-white p-5 sm:p-7 space-y-5 shadow-xl",
+          "order-1 rounded-2xl border border-slate-800 text-white p-5 sm:p-7 space-y-5 shadow-2xl transition-colors",
+          phase === "revealed" && "border-amber-400/50",
           isFullscreen && "rounded-none border-0 min-h-screen flex flex-col justify-between p-8"
         )}
       >
         {/* Top Header & Stage Preferences */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/10 pb-4">
-          <div className="space-y-1 min-w-0">
-            <p className="text-xs font-medium text-slate-400">
-              {isFreeMode
-                ? freeDrawMode === "numbers"
-                  ? `Tómbola Oficial · Solo números (#0001 al ${formatTicketNumber(freeTotalNumbers)})`
-                  : freeDrawMode === "assigned_number"
-                  ? `Tómbola Oficial · Número asignado a nombre (${assignedSlots.length} cargados)`
-                  : `Tómbola Oficial · Por nombres de participantes (${nameParticipants.length} personas)`
-                : `Tómbola Oficial Verificable · ${raffle.title}`}
-            </p>
-            <h3 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2 truncate">
-              <Trophy className="h-5 w-5 text-amber-400 shrink-0" />
-              <span className="truncate">
-                {isFreeMode ? freeTitle || "Sorteo en Vivo" : raffle.prizeName}
-              </span>
-            </h3>
+          <div className="flex items-center gap-3.5 min-w-0">
+            {effectiveLogoUrl && (
+              <div className="h-11 max-w-[120px] rounded-xl bg-white/95 px-2.5 py-1.5 flex items-center justify-center shrink-0 shadow-sm">
+                <img
+                  src={effectiveLogoUrl}
+                  alt="Logo de la empresa"
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+            )}
+            <div className="space-y-1 min-w-0">
+              <p className="text-xs font-medium text-slate-400">
+                {isFreeMode
+                  ? freeDrawMode === "numbers"
+                    ? `Tómbola Oficial · Solo números (#0001 al ${formatTicketNumber(freeTotalNumbers)})`
+                    : freeDrawMode === "assigned_number"
+                    ? `Tómbola Oficial · Número asignado a nombre (${assignedSlots.length} cargados)`
+                    : `Tómbola Oficial · Por nombres de participantes (${nameParticipants.length} personas)`
+                  : `Tómbola Oficial Verificable · ${raffle.title}`}
+              </p>
+              <h3 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2 truncate">
+                <Trophy className="h-5 w-5 text-amber-400 shrink-0" />
+                <span className="truncate">
+                  {isFreeMode ? freeTitle || "Sorteo en Vivo" : raffle.prizeName}
+                </span>
+              </h3>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* 4 Studio Ambience Themes Switcher */}
+            <div
+              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-slate-950/70 p-1 text-xs"
+              role="group"
+              aria-label="Escenario visual de estudio"
+            >
+              {(
+                Object.values(STUDIO_THEME_PRESETS)
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleChangeStudioTheme(preset.id)}
+                  title={preset.shortDesc}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-2.5 py-1 rounded transition-colors whitespace-nowrap",
+                    studioTheme === preset.id
+                      ? "bg-white/15 text-white font-semibold"
+                      : "text-slate-400 hover:text-white"
+                  )}
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full shrink-0 border border-white/30"
+                    style={{ backgroundColor: preset.swatchHex }}
+                  />
+                  <span className="hidden xl:inline">{preset.label}</span>
+                </button>
+              ))}
+            </div>
+
             {/* Linked Raffle Reveal Mode Toggle (Number+Name vs Names Only) */}
             {!isFreeMode && (
               <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-slate-900 p-1 text-xs">
@@ -1457,22 +2111,87 @@ export function RaffleDrawStage({
           </div>
         </div>
 
+        {/* Live Announcement Lower-Third Banner (if active) */}
+        {liveAnnouncement && (
+          <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {isBroadcasting && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-rose-300 shrink-0">
+                  <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+                  EN VIVO
+                </span>
+              )}
+              <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                {liveAnnouncement}
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Main Split: Numberless 3D Studio Bolillero + Broadcast Readout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          <div className="lg:col-span-7 flex flex-col justify-center">
+          <div
+            ref={bolilleroWrapperRef}
+            className="lg:col-span-7 flex flex-col justify-center relative"
+          >
             <RaffleBolilleroCanvas
               balls={visualBalls}
               phase={phase}
               winningTicketNumber={activeWinningTicket}
               winningName={displayName}
               accentColor={raffle?.accentColor || "#E95289"}
+              studioTheme={studioTheme}
+              prizeImageUrl={!isFreeMode ? raffle?.prizeImageUrl || null : null}
+              countdownSec={countdownSec}
               soundEnabled={soundEnabled}
               onRollingSample={handleRollingSample}
               className="w-full"
             />
+            {cameraEnabled && (
+              <div className="absolute bottom-3 right-3 w-36 sm:w-44 aspect-[4/3] rounded-xl overflow-hidden border-2 border-white/30 bg-black shadow-2xl">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover scale-x-[-1]"
+                />
+                {isBroadcasting && (
+                  <span className="absolute top-1.5 left-2 inline-flex items-center gap-1 text-[10px] font-bold text-white bg-rose-600/90 px-1.5 py-0.5 rounded">
+                    EN VIVO
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="lg:col-span-5 flex flex-col justify-between space-y-5 rounded-2xl border border-white/10 bg-slate-900/75 p-5 sm:p-6">
+          <div
+            className={cn(
+              "lg:col-span-5 flex flex-col justify-between space-y-4 rounded-2xl border p-5 sm:p-6 transition-all duration-300",
+              phase === "revealed"
+                ? "border-amber-400/70 bg-gradient-to-b from-amber-500/20 via-slate-900/95 to-slate-950/95 shadow-[0_0_50px_-14px_rgba(245,158,11,0.5)]"
+                : "border-white/10 bg-slate-900/75"
+            )}
+          >
+            {/* Optional Prize Showcase Visual Strip (Linked Raffle) */}
+            {!isFreeMode && raffle?.prizeImageUrl && (
+              <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
+                <img
+                  src={raffle.prizeImageUrl}
+                  alt={raffle.prizeName}
+                  className="h-12 w-16 rounded-lg object-cover border border-white/15 shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-amber-300">
+                    Premio en juego
+                  </p>
+                  <p className="text-xs font-bold text-white truncate">
+                    {raffle.prizeName}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Clean Unboxed Metadata Strip */}
             <div className="flex items-center justify-between gap-2 text-xs text-slate-400 tabular-nums border-b border-white/10 pb-3">
               {isFreeMode ? (
@@ -1717,6 +2436,32 @@ export function RaffleDrawStage({
             </div>
           </div>
         </div>
+
+        {/* TV Broadcast Lower-Third Winners Ticker */}
+        {recentTickerWinners.length > 0 && (
+          <div className="rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 flex items-center gap-3 overflow-x-auto">
+            <span className="text-[11px] font-bold text-amber-300 whitespace-nowrap shrink-0">
+              Últimos ganadores
+            </span>
+            <span className="h-3.5 w-px bg-white/15 shrink-0" />
+            <div className="flex items-center gap-3 text-xs text-slate-200 whitespace-nowrap">
+              {recentTickerWinners.map((item, idx) => (
+                <span key={`${item.order}-${item.label}-${idx}`} className="inline-flex items-center gap-1.5">
+                  <span className="font-mono tabular-nums font-bold text-amber-400">
+                    {item.order}º
+                  </span>
+                  <span className="font-medium text-white">{item.label}</span>
+                  {idx < recentTickerWinners.length - 1 && (
+                    <span className="text-slate-500 ml-1.5" aria-hidden="true">
+                      ·
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
       </div>
 
       {/* Free Tombola Results History */}

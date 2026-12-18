@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { useToast } from "@/hooks/use-toast"
-import { getTourById, savePassenger, saveReservation, getAllFromCollection_client, getDocumentById, getCachedDocSync, saveDocument } from "@/lib/firestore-services"
+import { getTourById, savePassenger, saveReservation, getAllFromCollection_client, getDocumentById, getCachedDocSync, saveDocument, getReservationsByTripId, getPassengersForUser } from "@/lib/firestore-services"
 import type { Tour, TourCategory, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote } from "@/lib/types"
 import { DatePicker } from "@/components/ui/date-picker"
 import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2 } from "lucide-react"
@@ -554,10 +554,12 @@ export default function BookingPage() {
               applyTourData(tourDataRaw);
               setIsLoading(false);
 
-              // Load reservations, passengers, and sellers in the background without blocking initial page render
+              // Targeted queries: only reservations for THIS trip + logged-in user's family (avoids scanning entire agency DB)
               const [passengersData, reservationsData, sellersData] = await Promise.all([
-                  getAllFromCollection_client<Passenger>('passengers').catch(() => [] as Passenger[]),
-                  getAllFromCollection_client<Reservation>('reservations').catch(() => [] as Reservation[]),
+                  loggedInUser?.id
+                    ? getPassengersForUser(loggedInUser.id).catch(() => [] as Passenger[])
+                    : Promise.resolve([] as Passenger[]),
+                  getReservationsByTripId(id as string).catch(() => [] as Reservation[]),
                   getAllFromCollection_client<Seller>('sellers').catch(() => [] as Seller[]),
               ]);
               if (!isMounted) return;
@@ -581,6 +583,20 @@ export default function BookingPage() {
       setIsLoading(false);
     }
   }, [id]);
+
+  // Load only the logged-in user and their family members once auth finishes hydrating
+  useEffect(() => {
+    if (!loggedInUser?.id) return;
+    let active = true;
+    getPassengersForUser(loggedInUser.id)
+      .then((list) => {
+        if (active && list.length > 0) setAllPassengers(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [loggedInUser?.id]);
 
   useEffect(() => {
       if (isLoading || initialPassengerAdded) return;

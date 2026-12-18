@@ -57,14 +57,20 @@ export function PageTracker() {
         }
       }
 
-      updatePresence(pathname, userId, role);
+      if (!pathname.startsWith('/admin')) {
+        updatePresence(pathname, userId, role);
+      }
     }, 1500);
 
-    // Keep presence alive every 90 seconds
+    // Keep presence alive every 3 minutes only when tab is visible (public pages)
     if (intervalRef.current) clearInterval(intervalRef.current);
-    intervalRef.current = setInterval(() => {
-      updatePresence(pathname, userId, role);
-    }, 90_000);
+    if (!pathname.startsWith('/admin')) {
+      intervalRef.current = setInterval(() => {
+        if (typeof document === 'undefined' || !document.hidden) {
+          updatePresence(pathname, userId, role);
+        }
+      }, 180_000);
+    }
 
     return () => {
       clearTimeout(initialTimer);

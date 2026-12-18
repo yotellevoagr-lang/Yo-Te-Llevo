@@ -1,52 +1,140 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Users, Eye, TrendingUp, Globe, Clock, Activity, BarChart2 } from "lucide-react";
-import { subscribeToActiveUsers, subscribeToRecentPageViews, getPageViewStats, PresenceData, PageViewData } from "@/lib/analytics-service";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import {
+  Activity,
+  ArrowDownRight,
+  ArrowUpRight,
+  Download,
+  Eye,
+  Layers,
+  MousePointerClick,
+  RefreshCw,
+  Target,
+  Users,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/components/auth/auth-provider";
-import { format } from "date-fns";
-import { es } from "date-fns/locale";
+import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
+import {
+  cleanupOldPresence,
+  getPageViewsInRange,
+  subscribeToActiveUsers,
+  subscribeToRecentPageViews,
+  type PageViewData,
+  type PresenceData,
+} from "@/lib/analytics-service";
+import { getAllFromCollection_client } from "@/lib/firestore-services";
+import type { Reservation, Tour } from "@/lib/types";
+import {
+  computeAnalyticsReport,
+  getRangeDays,
+  type AnalyticsRange,
+} from "@/lib/analytics-utils";
+import { AnalyticsLivePanel } from "@/components/admin/analytics/analytics-live-panel";
+import {
+  downloadPrettyCsv,
+  downloadPrettyExcel,
+  type ExportSheetConfig,
+} from "@/lib/pretty-export";
 
-const ROLE_COLORS: Record<string, string> = {
-  admin: "bg-red-100 text-red-700",
-  employee: "bg-blue-100 text-blue-700",
-  passenger: "bg-green-100 text-green-700",
-  visitor: "bg-gray-100 text-gray-600",
-};
+const AnalyticsCharts = dynamic(
+  () =>
+    import("@/components/admin/analytics/analytics-charts").then(
+      (m) => m.AnalyticsCharts
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <Skeleton className="xl:col-span-8 h-[400px] rounded-xl" />
+        <Skeleton className="xl:col-span-4 h-[400px] rounded-xl" />
+      </div>
+    ),
+  }
+);
 
-const pathLabel = (path: string) => {
-  const map: Record<string, string> = {
-    "/": "Inicio",
-    "/trips": "Viajes",
-    "/flyers": "Flyers",
-    "/contact": "Contacto",
-    "/login": "Login",
-    "/register": "Registro",
-    "/admin/dashboard": "Admin · Panel",
-    "/admin/dashboard/reservations": "Admin · Reservas",
-    "/admin/dashboard/trips": "Admin · Viajes",
-    "/admin/dashboard/passengers": "Admin · Pasajeros",
-    "/admin/dashboard/settings": "Admin · Configuración",
-    "/admin/dashboard/reports": "Admin · Reportes",
-    "/admin/dashboard/analytics": "Admin · Analítica",
-  };
-  if (map[path]) return map[path];
-  if (path.startsWith("/booking/")) return "Booking de Viaje";
-  if (path.startsWith("/admin/")) return `Admin · ${path.split("/admin/dashboard/")[1] || "Panel"}`;
-  return path;
-};
+const AnalyticsBreakdowns = dynamic(
+  () =>
+    import("@/components/admin/analytics/analytics-breakdowns").then(
+      (m) => m.AnalyticsBreakdowns
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <Skeleton className="xl:col-span-7 h-[360px] rounded-xl" />
+        <Skeleton className="xl:col-span-5 h-[360px] rounded-xl" />
+      </div>
+    ),
+  }
+);
+
+const RANGE_OPTIONS: Array<{ id: AnalyticsRange; label: string }> = [
+  { id: "24h", label: "24H" },
+  { id: "7d", label: "7D" },
+  { id: "30d", label: "30D" },
+  { id: "90d", label: "90D" },
+];
+
+function DeltaBadge({
+  value,
+  invertGood = false,
+}: {
+  value: number | null;
+  invertGood?: boolean;
+}) {
+  if (value === null) return null;
+  const isUp = value >= 0;
+  const isGood = invertGood ? !isUp : isUp;
+  const Icon = isUp ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 text-[11px] font-semibold tabular-nums",
+        isGood
+          ? "text-emerald-600 dark:text-emerald-400"
+          : "text-rose-600 dark:text-rose-400"
+      )}
+    >
+      <Icon className="h-3.5 w-3.5" />
+      {isUp ? "+" : ""}
+      {value}%
+    </span>
+  );
+}
 
 export default function AnalyticsPage() {
   const { firebaseUser, loading: authLoading } = useAuth();
+  const { toast } = useToast();
+
+  // Controls
+  const [range, setRange] = useState<AnalyticsRange>("7d");
+  const [includeAdminTraffic, setIncludeAdminTraffic] = useState(false);
+
+  // Live & Historical Data
   const [activeUsers, setActiveUsers] = useState<PresenceData[]>([]);
   const [recentViews, setRecentViews] = useState<PageViewData[]>([]);
-  const [pageStats, setPageStats] = useState<Record<string, number>>({});
-  const [loadingStats, setLoadingStats] = useState(true);
-  const [lastUpdate, setLastUpdate] = useState(new Date());
+  const [rangeViews, setRangeViews] = useState<PageViewData[]>([]);
+  const [tours, setTours] = useState<Tour[]>([]);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
 
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isCleaningUp, setIsCleaningUp] = useState(false);
+  const [lastUpdate, setLastUpdate] = useState<Date>(new Date());
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  // Lightweight 20s UI tick so stale presence sessions age out visually without extra Firestore reads
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 20_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Real-time listeners (authenticated only)
   useEffect(() => {
     if (authLoading || !firebaseUser) return;
 
@@ -56,12 +144,8 @@ export default function AnalyticsPage() {
     });
     const unsubViews = subscribeToRecentPageViews((views) => {
       setRecentViews(views);
-    });
-
-    getPageViewStats(7).then(stats => {
-      setPageStats(stats);
-      setLoadingStats(false);
-    });
+      setLastUpdate(new Date());
+    }, 30);
 
     return () => {
       unsubPresence();
@@ -69,224 +153,452 @@ export default function AnalyticsPage() {
     };
   }, [authLoading, firebaseUser]);
 
-  const topPages = useMemo(() => {
-    return Object.entries(pageStats)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 10);
-  }, [pageStats]);
+  // Fetch historical page views (cached 5 min in RAM and tightly bounded for Firestore quota safety)
+  const loadAnalyticsDataset = useCallback(
+    async (selectedRange: AnalyticsRange, forceRefresh = false) => {
+      if (!firebaseUser) return;
+      if (forceRefresh) {
+        setIsRefreshing(true);
+      } else {
+        setIsLoading(true);
+      }
 
-  const totalViewsToday = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return recentViews.filter(v => {
-      const ts = v.timestamp?.toDate?.();
-      return ts && ts >= today;
-    }).length;
-  }, [recentViews]);
+      const lookbackDays = Math.min(180, getRangeDays(selectedRange) * 2);
+      const maxDocs =
+        selectedRange === "24h"
+          ? 300
+          : selectedRange === "7d"
+            ? 600
+            : selectedRange === "30d"
+              ? 1000
+              : 1200;
+      const opts = forceRefresh ? { forceRefresh: true } : undefined;
 
-  const totalViews7d = useMemo(() => Object.values(pageStats).reduce((a, b) => a + b, 0), [pageStats]);
+      try {
+        const [viewsData, toursData, reservationsData] = await Promise.all([
+          getPageViewsInRange(lookbackDays, maxDocs, { forceRefresh }),
+          getAllFromCollection_client<Tour>("tours", opts).catch(() => []),
+          getAllFromCollection_client<Reservation>("reservations", opts).catch(() => []),
+        ]);
+        setRangeViews(viewsData);
+        setTours(toursData);
+        setReservations(reservationsData);
+        setLastUpdate(new Date());
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [firebaseUser]
+  );
 
-  const roleBreakdown = useMemo(() => {
-    const counts: Record<string, number> = {};
-    activeUsers.forEach(u => {
-      const r = u.role || 'visitor';
-      counts[r] = (counts[r] || 0) + 1;
-    });
-    return counts;
-  }, [activeUsers]);
+  useEffect(() => {
+    if (authLoading || !firebaseUser) return;
+    void loadAnalyticsDataset(range, false);
+  }, [authLoading, firebaseUser, range, loadAnalyticsDataset]);
+
+  // Merge live recentViews with historical rangeViews (deduped by id) so KPIs & charts update live!
+  const mergedViews = useMemo(() => {
+    const map = new Map<string, PageViewData>();
+    for (const v of rangeViews) map.set(v.id, v);
+    for (const v of recentViews) map.set(v.id, v);
+    return Array.from(map.values());
+  }, [rangeViews, recentViews]);
+
+  const toursById = useMemo(
+    () => new Map<string, Tour>(tours.map((t) => [t.id, t])),
+    [tours]
+  );
+
+  const report = useMemo(
+    () =>
+      computeAnalyticsReport({
+        allViews: mergedViews,
+        activeUsers,
+        tours,
+        reservations,
+        range,
+        includeAdminTraffic,
+        now: new Date(nowTick),
+      }),
+    [mergedViews, activeUsers, tours, reservations, range, includeAdminTraffic, nowTick]
+  );
+
+  const handleCleanupPresence = async () => {
+    setIsCleaningUp(true);
+    try {
+      const removed = await cleanupOldPresence();
+      toast({
+        title: "Sesiones limpiadas",
+        description:
+          removed > 0
+            ? `Se eliminaron ${removed} sesiones inactivas de Firestore.`
+            : "No había sesiones antiguas pendientes de limpieza.",
+      });
+    } finally {
+      setIsCleaningUp(false);
+    }
+  };
+
+  const buildExportSheets = (): ExportSheetConfig<Record<string, unknown>>[] => [
+    {
+      name: "Top Paginas",
+      title: `Analítica Web — Páginas Más Visitadas (${range.toUpperCase()})`,
+      subtitle: includeAdminTraffic
+        ? "Incluye tráfico interno del panel de administración"
+        : "Solo tráfico de clientes y sitio público",
+      kpis: [
+        { label: "Vistas Totales", value: report.kpis.totalViews.toLocaleString("es-AR") },
+        { label: "Sesiones Únicas", value: report.kpis.uniqueSessions.toLocaleString("es-AR") },
+        { label: "Páginas / Sesión", value: String(report.kpis.pagesPerSession) },
+        { label: "Tasa de Rebote", value: `${report.kpis.bounceRatePct}%` },
+        { label: "Conversión a Reserva", value: `${report.kpis.bookingConversionPct}%` },
+      ],
+      columns: [
+        { key: "label", header: "Página", minWidth: 26 },
+        { key: "path", header: "Ruta", minWidth: 24 },
+        { key: "views", header: "Vistas", format: "integer", align: "right", minWidth: 11 },
+        { key: "uniqueSessions", header: "Sesiones", format: "integer", align: "right", minWidth: 11 },
+        { key: "sharePct", header: "Participación %", format: "percent", align: "right", minWidth: 14 },
+      ],
+      rows: report.topPages.map((p) => ({
+        label: p.label,
+        path: p.path,
+        views: p.views,
+        uniqueSessions: p.uniqueSessions,
+        sharePct: p.sharePct,
+      })),
+    },
+    {
+      name: "Destinos Buscados",
+      title: `Destinos Más Visitados vs. Reservas (${range.toUpperCase()})`,
+      columns: [
+        { key: "destination", header: "Destino", minWidth: 26 },
+        { key: "views", header: "Vistas Ficha", format: "integer", align: "right", minWidth: 12 },
+        { key: "uniqueSessions", header: "Sesiones", format: "integer", align: "right", minWidth: 11 },
+        { key: "reservationsCount", header: "Reservas", format: "integer", align: "right", minWidth: 11 },
+        { key: "conversionPct", header: "Conversión %", format: "percent", align: "right", minWidth: 14 },
+      ],
+      rows: report.topDestinations.map((d) => ({
+        destination: d.destination,
+        views: d.views,
+        uniqueSessions: d.uniqueSessions,
+        reservationsCount: d.reservationsCount,
+        conversionPct: d.conversionPct,
+      })),
+    },
+  ];
+
+  const handleExportExcel = () => {
+    downloadPrettyExcel(`analitica-web-${range}`, buildExportSheets());
+  };
+
+  const handleExportCsv = () => {
+    downloadPrettyCsv(`analitica-web-${range}`, buildExportSheets()[0]);
+  };
+
+  const { kpis } = report;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold flex items-center gap-2">
-          <Activity className="h-6 w-6 text-primary" />
-          Analítica en Tiempo Real
-        </h2>
-        <p className="text-muted-foreground text-sm">
-          Usuarios activos ahora, vistas de páginas y actividad del sitio. Actualizado a las {format(lastUpdate, "HH:mm:ss")}.
-        </p>
-      </div>
-
-      {/* Métricas principales */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Usuarios Ahora</p>
-                <p className="text-3xl font-bold text-primary">{activeUsers.length}</p>
-              </div>
-              <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center">
-                <Users className="h-6 w-6 text-primary" />
-              </div>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {Object.entries(roleBreakdown).map(([role, count]) => (
-                <span key={role} className={`text-xs px-2 py-0.5 rounded-full ${ROLE_COLORS[role] || ROLE_COLORS.visitor}`}>
-                  {count} {role}
-                </span>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Vistas Hoy</p>
-                <p className="text-3xl font-bold">{totalViewsToday}</p>
-              </div>
-              <div className="h-12 w-12 rounded-full bg-blue-50 flex items-center justify-center">
-                <Eye className="h-6 w-6 text-blue-500" />
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground mt-2">Páginas visitadas en el día</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Vistas (7 días)</p>
-                <p className="text-3xl font-bold">{totalViews7d}</p>
-              </div>
-              <div className="h-12 w-12 rounded-full bg-green-50 flex items-center justify-center">
-                <TrendingUp className="h-6 w-6 text-green-500" />
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground mt-2">Total de últimos 7 días</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted-foreground">Páginas Únicas</p>
-                <p className="text-3xl font-bold">{Object.keys(pageStats).length}</p>
-              </div>
-              <div className="h-12 w-12 rounded-full bg-purple-50 flex items-center justify-center">
-                <Globe className="h-6 w-6 text-purple-500" />
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground mt-2">Páginas distintas visitadas</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Usuarios activos ahora */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-green-500"></span>
+    <div className="space-y-6 pb-8">
+      {/* ------------------------------------------------------------------ */}
+      {/* 1. Executive Analytics Header                                      */}
+      {/* ------------------------------------------------------------------ */}
+      <header className="flex flex-col gap-4 border-b border-border pb-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
               </span>
-              En vivo — {activeUsers.length} {activeUsers.length === 1 ? "usuario activo" : "usuarios activos"}
-            </CardTitle>
-            <CardDescription>Sesiones activas en los últimos 5 minutos</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {activeUsers.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">No hay usuarios activos en este momento.</p>
-            ) : (
-              <ScrollArea className="h-64">
-                <div className="space-y-2">
-                  {activeUsers.map(u => (
-                    <div key={u.sessionId} className="flex items-center justify-between p-2 rounded-md bg-secondary/40 text-sm">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className={`shrink-0 text-xs px-2 py-0.5 rounded-full ${ROLE_COLORS[u.role || 'visitor'] || ROLE_COLORS.visitor}`}>
-                          {u.role || 'visitante'}
-                        </span>
-                        <span className="truncate text-muted-foreground">{pathLabel(u.path)}</span>
-                      </div>
-                      <div className="flex items-center gap-1 text-xs text-muted-foreground shrink-0 ml-2">
-                        <Clock className="h-3 w-3" />
-                        {u.lastSeen?.toDate ? format(u.lastSeen.toDate(), "HH:mm") : "—"}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Top páginas 7 días */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <BarChart2 className="h-4 w-4" />
-              Top Páginas (últimos 7 días)
-            </CardTitle>
-            <CardDescription>Páginas más visitadas del sitio</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {loadingStats ? (
-              <p className="text-sm text-muted-foreground text-center py-4">Cargando estadísticas...</p>
-            ) : topPages.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">Sin datos aún. Los datos se acumulan automáticamente.</p>
-            ) : (
-              <div className="space-y-2">
-                {topPages.map(([path, count]) => {
-                  const maxCount = topPages[0]?.[1] || 1;
-                  const pct = Math.round((count / maxCount) * 100);
-                  return (
-                    <div key={path} className="space-y-1">
-                      <div className="flex justify-between text-sm">
-                        <span className="truncate">{pathLabel(path)}</span>
-                        <span className="font-semibold shrink-0 ml-2">{count}</span>
-                      </div>
-                      <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-primary rounded-full transition-all"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
+              <span>
+                En vivo · actualizado{" "}
+                {lastUpdate.toLocaleTimeString("es-AR", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
                 })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Actividad reciente */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Clock className="h-4 w-4" />
-            Actividad Reciente
-          </CardTitle>
-          <CardDescription>Últimas 50 vistas de páginas</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ScrollArea className="h-72">
-            <div className="space-y-1">
-              {recentViews.map(v => (
-                <div key={v.id} className="flex items-center justify-between py-1.5 border-b last:border-0 text-sm">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${ROLE_COLORS[v.role || 'visitor'] || ROLE_COLORS.visitor}`}>
-                      {v.role || 'vis.'}
-                    </span>
-                    <span className="truncate">{pathLabel(v.path)}</span>
-                  </div>
-                  <span className="text-xs text-muted-foreground shrink-0 ml-2">
-                    {v.timestamp?.toDate ? format(v.timestamp.toDate(), "dd/MM HH:mm", { locale: es }) : "—"}
-                  </span>
-                </div>
-              ))}
-              {recentViews.length === 0 && (
-                <p className="text-sm text-muted-foreground text-center py-4">Sin actividad registrada aún.</p>
+              </span>
+              {!includeAdminTraffic && kpis.adminViewsExcludedCount > 0 && (
+                <span>
+                  · {kpis.adminViewsExcludedCount} vistas internas filtradas
+                </span>
               )}
             </div>
-          </ScrollArea>
-        </CardContent>
-      </Card>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1 flex items-center gap-2.5">
+              <Activity className="h-6 w-6 text-primary" />
+              Analítica Web y Conversión
+            </h1>
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+              Tráfico en tiempo real, embudo de reservas, destinos más buscados y canales de adquisición
+            </p>
+          </div>
+
+          {/* Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Audience filter: Public Customers vs All including Admin */}
+            <div
+              className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
+              role="group"
+              aria-label="Filtro de audiencia"
+            >
+              <button
+                type="button"
+                onClick={() => setIncludeAdminTraffic(false)}
+                className={cn(
+                  "rounded-md px-2.5 py-1.5 font-medium transition-colors",
+                  !includeAdminTraffic
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Solo Clientes
+              </button>
+              <button
+                type="button"
+                onClick={() => setIncludeAdminTraffic(true)}
+                className={cn(
+                  "rounded-md px-2.5 py-1.5 font-medium transition-colors",
+                  includeAdminTraffic
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Todo (+ Admin)
+              </button>
+            </div>
+
+            {/* Period Selector */}
+            <div
+              className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
+              role="group"
+              aria-label="Rango temporal"
+            >
+              {RANGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setRange(opt.id)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1.5 font-medium transition-colors",
+                    range === opt.id
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs gap-1.5"
+              onClick={handleExportExcel}
+              disabled={isLoading || report.topPages.length === 0}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Excel
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 text-xs text-muted-foreground"
+              onClick={handleExportCsv}
+              disabled={isLoading || report.topPages.length === 0}
+            >
+              CSV
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs gap-1.5"
+              onClick={() => loadAnalyticsDataset(range, true)}
+              disabled={isRefreshing || isLoading}
+            >
+              <RefreshCw className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")} />
+              Actualizar
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* 2. Primary Web Analytics KPI Strip (6 Metrics)                     */}
+      {/* ------------------------------------------------------------------ */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <Skeleton key={idx} className="h-[118px] rounded-xl" />
+          ))}
+        </div>
+      ) : (
+        <section
+          aria-label="Métricas principales de tráfico"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+        >
+          {/* KPI 1: En vivo ahora */}
+          <div className="rounded-xl border border-border bg-card p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">Activos Ahora</span>
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+              </span>
+            </div>
+            <div>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                {includeAdminTraffic ? kpis.activeNow : kpis.activePublicNow}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
+                {kpis.activePublicNow} clientes · {kpis.activeStaffNow} equipo
+              </p>
+            </div>
+          </div>
+
+          {/* KPI 2: Vistas Totales */}
+          <div className="rounded-xl border border-border bg-card p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">
+                Vistas ({range.toUpperCase()})
+              </span>
+              <Eye className="h-4 w-4 text-primary" />
+            </div>
+            <div>
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                  {kpis.totalViews.toLocaleString("es-AR")}
+                </p>
+                <DeltaBadge value={kpis.viewsDeltaPct} />
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
+                {kpis.viewsToday.toLocaleString("es-AR")} hoy · {kpis.uniquePagesCount} rutas
+              </p>
+            </div>
+          </div>
+
+          {/* KPI 3: Sesiones Únicas */}
+          <div className="rounded-xl border border-border bg-card p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">Sesiones Únicas</span>
+              <Users className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            </div>
+            <div>
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                  {kpis.uniqueSessions.toLocaleString("es-AR")}
+                </p>
+                <DeltaBadge value={kpis.sessionsDeltaPct} />
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                vs. período anterior
+              </p>
+            </div>
+          </div>
+
+          {/* KPI 4: Páginas por Sesión */}
+          <div className="rounded-xl border border-border bg-card p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">Páginas / Sesión</span>
+              <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            </div>
+            <div>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                {kpis.pagesPerSession}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Profundidad de navegación
+              </p>
+            </div>
+          </div>
+
+          {/* KPI 5: Tasa de Rebote */}
+          <div className="rounded-xl border border-border bg-card p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">Tasa de Rebote</span>
+              <MousePointerClick className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            </div>
+            <div>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                {kpis.bounceRatePct}%
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Sesiones de 1 sola vista
+              </p>
+            </div>
+          </div>
+
+          {/* KPI 6: Intención y Conversión */}
+          <div className="rounded-xl border border-border bg-card p-4 flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">
+                Conversión Reserva
+              </span>
+              <Target className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <div>
+              <p className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+                {kpis.bookingConversionPct}%
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
+                {kpis.reservationsInPeriod} reservas / {kpis.bookingPageViews} vistas ficha
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ------------------------------------------------------------------ */}
+      {/* 3. Traffic Trend, Peak Hours & Travel Conversion Funnel            */}
+      {/* ------------------------------------------------------------------ */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <Skeleton className="xl:col-span-8 h-[400px] rounded-xl" />
+          <Skeleton className="xl:col-span-4 h-[400px] rounded-xl" />
+        </div>
+      ) : (
+        <AnalyticsCharts
+          range={range}
+          trafficSeries={report.trafficSeries}
+          hourlyDistribution={report.hourlyDistribution}
+          funnelSteps={report.funnelSteps}
+        />
+      )}
+
+      {/* ------------------------------------------------------------------ */}
+      {/* 4. Top Destinations, Top Pages & Acquisition / Tech Breakdown      */}
+      {/* ------------------------------------------------------------------ */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <Skeleton className="xl:col-span-7 h-[360px] rounded-xl" />
+          <Skeleton className="xl:col-span-5 h-[360px] rounded-xl" />
+        </div>
+      ) : (
+        <AnalyticsBreakdowns
+          topPages={report.topPages}
+          topDestinations={report.topDestinations}
+          sourcesBreakdown={report.sourcesBreakdown}
+          devicesBreakdown={report.devicesBreakdown}
+          browsersBreakdown={report.browsersBreakdown}
+          rolesBreakdown={report.rolesBreakdown}
+        />
+      )}
+
+      {/* ------------------------------------------------------------------ */}
+      {/* 5. Live Active Sessions & Filterable Event Stream                  */}
+      {/* ------------------------------------------------------------------ */}
+      <AnalyticsLivePanel
+        activeUsers={activeUsers}
+        recentViews={recentViews}
+        toursById={toursById}
+        includeAdminTraffic={includeAdminTraffic}
+        onCleanupPresence={handleCleanupPresence}
+        isCleaningUp={isCleaningUp}
+      />
     </div>
   );
 }
