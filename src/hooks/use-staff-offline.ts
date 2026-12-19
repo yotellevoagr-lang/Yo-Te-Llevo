@@ -35,7 +35,14 @@ import {
 import {
   preloadStaffSectionBundles,
   getLoadedSectionCount,
+  setExplicitOfflineDownloadInFlight,
 } from "@/components/admin/offline-section-shell";
+import { computeUnifiedDownloadPercent } from "@/lib/pwa-cache-utils";
+import {
+  ensurePwaServiceWorkerRegistered,
+  warmStaffPwaCache,
+  clearStaffPwaPageCache,
+} from "@/lib/pwa-sw-client";
 import type { AuthorizedOfflineDevice, GeneralSettings, OfflineDevicePolicyConfig } from "@/lib/types";
 
 export interface DownloadProgress {
@@ -180,7 +187,10 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
       setCachedCompanyDeviceGrant(null);
       setCachedCompanyGrantState(null);
       if (userRole === "employee") {
-        void vaultClearDataStores({ keepDeviceIdentity: true }).then(() => {
+        void Promise.all([
+          vaultClearDataStores({ keepDeviceIdentity: true }),
+          clearStaffPwaPageCache(),
+        ]).then(() => {
           setVaultStats(EMPTY_STATS);
           toast({
             title: "Autorización offline revocada",
@@ -250,6 +260,15 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
       }
     };
 
+    const handleDownloadProgress = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{ active: boolean; progress: DownloadProgress | null }>
+      ).detail;
+      if (!detail) return;
+      setIsDownloading(detail.active);
+      setDownloadProgress(detail.progress);
+    };
+
     if (userRole === "admin" || userRole === "employee") {
       setBundleProgress(getLoadedSectionCount(userRole === "admin" ? "admin" : "employee"));
     }
@@ -260,6 +279,7 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
     window.addEventListener("ytl-vault-updated", handleVaultUpdated);
     window.addEventListener("ytl-offline-policy-changed", handlePolicyChanged);
     window.addEventListener("ytl-bundles-progress", handleBundlesProgress);
+    window.addEventListener("ytl-download-progress", handleDownloadProgress);
 
     // Periodic 15s automatic sync safety check ONLY when there are pending offline items and we are online (0 reads when empty!)
     const pendingSyncTimer = enableAutoSync
@@ -303,10 +323,11 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
       window.removeEventListener("ytl-vault-updated", handleVaultUpdated);
       window.removeEventListener("ytl-offline-policy-changed", handlePolicyChanged);
       window.removeEventListener("ytl-bundles-progress", handleBundlesProgress);
+      window.removeEventListener("ytl-download-progress", handleDownloadProgress);
     };
   }, [enableAutoSync, refreshLocalState, refreshRemotePolicy, toast, userRole]);
 
-  // Automatic background IndexedDB hydration (no button press needed!) when offline mode is active
+  // Automatic background IndexedDB + PWA preload hydration (no button press needed!) when offline mode is active
   // and the local vault is empty or older than 6 hours — guarded so it never wastes Firestore reads.
   useEffect(() => {
     if (!enableAutoSync || !isOnline || !access.vaultActive) return;
@@ -323,13 +344,27 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
       if (!isEmpty && !isStale) return;
 
       autoVaultRefreshInFlight = true;
+      setExplicitOfflineDownloadInFlight(true);
       try {
-        await downloadStaffOfflineSnapshot({
+        void ensurePwaServiceWorkerRegistered();
+        const res = await downloadStaffOfflineSnapshot({
           role: userRole,
           isAuthorizedCompanyPc: access.isAuthorizedCompanyPc,
+          suppressVaultEvent: true,
         });
+        if (res.ok) {
+          const scope = userRole === "admin" ? "admin" : "employee";
+          await preloadStaffSectionBundles(scope, undefined, {
+            gentle: true,
+            includeNestedChunks: true,
+          });
+          await warmStaffPwaCache(scope);
+          setBundleProgress(getLoadedSectionCount(scope));
+        }
         await refreshLocalState();
+        window.dispatchEvent(new CustomEvent("ytl-vault-updated"));
       } finally {
+        setExplicitOfflineDownloadInFlight(false);
         autoVaultRefreshInFlight = false;
       }
     }, 5000);
@@ -389,45 +424,115 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
       return false;
     }
 
-    setIsDownloading(true);
-    setDownloadProgress({ current: 0, total: 1, label: "Preparando descarga..." });
+    const emitDownloadState = (active: boolean, progress: DownloadProgress | null) => {
+      setIsDownloading(active);
+      setDownloadProgress(progress);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("ytl-download-progress", { detail: { active, progress } })
+        );
+      }
+    };
+
+    setExplicitOfflineDownloadInFlight(true);
+    emitDownloadState(true, { current: 2, total: 100, label: "Preparando copia offline..." });
     setStaffOfflineVaultActiveFlag(true);
 
-    const res = await downloadStaffOfflineSnapshot({
-      role: userRole,
-      isAuthorizedCompanyPc: access.isAuthorizedCompanyPc,
-      onProgress: (info) => setDownloadProgress(info),
-    });
+    try {
+      void ensurePwaServiceWorkerRegistered();
 
-    // Also preload every JS page chunk for this staff panel so switching sections offline is instant (0 network)
-    if (res.ok && (userRole === "admin" || userRole === "employee")) {
-      const scope = userRole === "admin" ? "admin" : "employee";
-      await preloadStaffSectionBundles(scope, (loaded, total) => {
-        setDownloadProgress({
-          current: loaded,
-          total,
-          label: `Módulos de pantalla (${loaded}/${total})`,
+      // Phase 1 (0% -> 50%): Download Firestore operational collections into IndexedDB
+      const res = await downloadStaffOfflineSnapshot({
+        role: userRole,
+        isAuthorizedCompanyPc: access.isAuthorizedCompanyPc,
+        suppressVaultEvent: true,
+        onProgress: (info) => {
+          const pct = computeUnifiedDownloadPercent("data", info.current, info.total);
+          emitDownloadState(true, {
+            current: pct,
+            total: 100,
+            label: `Datos · ${info.label}`,
+          });
+        },
+      });
+
+      if (!res.ok) {
+        toast({
+          title: "No se pudo completar la descarga",
+          description: res.error || "Intentá nuevamente con conexión estable.",
+          variant: "destructive",
         });
-      });
-    }
+        return false;
+      }
 
-    setIsDownloading(false);
-    setDownloadProgress(null);
-    await refreshLocalState();
+      let bundleResult = { loaded: 0, total: 0, failed: [] as string[] };
+      let pwaCacheResult = { cachedPages: 0, cachedAssets: 0 };
 
-    if (res.ok) {
-      toast({
-        title: "Copia offline actualizada",
-        description: `Se guardaron ${res.totalRecords.toLocaleString("es-AR")} registros en este dispositivo.`,
-      });
+      if (userRole === "admin" || userRole === "employee") {
+        const scope = userRole === "admin" ? "admin" : "employee";
+
+        // Phase 2 (50% -> 82%): Preload EVERY page bundle + nested dynamic dialogs/charts
+        emitDownloadState(true, {
+          current: 52,
+          total: 100,
+          label: "Precargando pantallas del panel...",
+        });
+        bundleResult = await preloadStaffSectionBundles(
+          scope,
+          (loaded, total) => {
+            const pct = computeUnifiedDownloadPercent("modules", loaded, total);
+            emitDownloadState(true, {
+              current: pct,
+              total: 100,
+              label: `Pantallas (${loaded}/${total})`,
+            });
+          },
+          { gentle: false, includeNestedChunks: true }
+        );
+        setBundleProgress({ loaded: bundleResult.loaded, total: bundleResult.total });
+
+        // Phase 3 (82% -> 100%): Persist HTML pages + ALL /_next/static/* JS/CSS chunks into Cache Storage for PWA & F5 reloads
+        emitDownloadState(true, {
+          current: 83,
+          total: 100,
+          label: "Guardando caché persistente de PWA...",
+        });
+        pwaCacheResult = await warmStaffPwaCache(scope, (current, total, label) => {
+          const pct = computeUnifiedDownloadPercent("pwa_cache", current, total);
+          emitDownloadState(true, {
+            current: pct,
+            total: 100,
+            label,
+          });
+        });
+      }
+
+      await refreshLocalState();
+      window.dispatchEvent(
+        new CustomEvent("ytl-vault-updated", {
+          detail: {
+            totalRecords: res.totalRecords,
+            downloadedCollections: res.downloadedCollections,
+          },
+        })
+      );
+
+      if (bundleResult.total > 0 && bundleResult.loaded < bundleResult.total) {
+        toast({
+          title: "Copia offline descargada parcialmente",
+          description: `Se guardaron ${res.totalRecords.toLocaleString("es-AR")} registros y ${bundleResult.loaded}/${bundleResult.total} pantallas. Tocá actualizar con señal estable para completar las restantes.`,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Copia offline y precarga listas",
+          description: `Se guardaron ${res.totalRecords.toLocaleString("es-AR")} registros, ${bundleResult.loaded}/${bundleResult.total} pantallas y ${pwaCacheResult.cachedAssets} archivos PWA para trabajar sin señal.`,
+        });
+      }
       return true;
-    } else {
-      toast({
-        title: "No se pudo completar la descarga",
-        description: res.error || "Intentá nuevamente con conexión estable.",
-        variant: "destructive",
-      });
-      return false;
+    } finally {
+      setExplicitOfflineDownloadInFlight(false);
+      emitDownloadState(false, null);
     }
   }, [access.vaultActive, access.isAuthorizedCompanyPc, userRole, refreshLocalState, toast]);
 
@@ -437,22 +542,28 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
       setAdminLocalOfflineEnabled(enabled);
       setLocalAdminEnabledState(enabled);
       setStaffOfflineVaultActiveFlag(enabled || access.isAuthorizedCompanyPc);
-      window.dispatchEvent(new Event("ytl-offline-policy-changed"));
 
       if (enabled) {
+        setExplicitOfflineDownloadInFlight(true);
+        window.dispatchEvent(new Event("ytl-offline-policy-changed"));
         toast({
           title: "Modo Offline activado en este dispositivo",
-          description: "Iniciando descarga de la copia local para trabajo sin señal...",
+          description: "Descargando datos y precargando todas las pantallas para uso sin señal...",
         });
         await downloadNow();
       } else if (!access.isAuthorizedCompanyPc) {
-        await vaultClearDataStores({ keepDeviceIdentity: true });
+        await Promise.all([
+          vaultClearDataStores({ keepDeviceIdentity: true }),
+          clearStaffPwaPageCache(),
+        ]);
         await refreshLocalState();
+        window.dispatchEvent(new Event("ytl-offline-policy-changed"));
         toast({
           title: "Modo Offline desactivado",
           description: "Se limpió la copia local de este dispositivo.",
         });
       } else {
+        window.dispatchEvent(new Event("ytl-offline-policy-changed"));
         toast({
           title: "Modo personal desactivado",
           description: "Esta PC sigue habilitada como PC de Empresa para empleados.",
@@ -509,6 +620,7 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
 
         const filtered = authorizedDevices.filter((d) => d.deviceId !== deviceId);
         const nextList = [newEntry, ...filtered];
+        setExplicitOfflineDownloadInFlight(true);
         await persistOfflinePolicy(nextList);
 
         setCachedCompanyDeviceGrant(newEntry);
@@ -517,7 +629,7 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
 
         toast({
           title: "PC de empresa autorizada",
-          description: `"${label}" quedó habilitada para descargas offline de empleados. Descargando datos...`,
+          description: `"${label}" quedó habilitada para empleados. Descargando datos y precargando pantallas...`,
         });
 
         await downloadNow();
@@ -636,7 +748,10 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
   );
 
   const clearLocalVault = useCallback(async () => {
-    await vaultClearDataStores({ keepDeviceIdentity: true });
+    await Promise.all([
+      vaultClearDataStores({ keepDeviceIdentity: true }),
+      clearStaffPwaPageCache(),
+    ]);
     if (userRole === "admin" && !access.isAuthorizedCompanyPc) {
       setAdminLocalOfflineEnabled(false);
       setLocalAdminEnabledState(false);
@@ -645,7 +760,7 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
     window.dispatchEvent(new Event("ytl-offline-policy-changed"));
     toast({
       title: "Copia local eliminada",
-      description: "Se borraron los datos descargados de este dispositivo.",
+      description: "Se borraron los datos y la caché offline de este dispositivo.",
     });
   }, [userRole, access.isAuthorizedCompanyPc, refreshLocalState, toast]);
 

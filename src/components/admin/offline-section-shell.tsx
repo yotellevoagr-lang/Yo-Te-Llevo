@@ -14,17 +14,32 @@ import {
 } from "@/lib/offline-nav-utils";
 
 type PageLoader = () => Promise<{ default: React.ComponentType<any> }>;
+type NestedChunkLoader = () => Promise<unknown>;
+type ProgressListener = (loaded: number, total: number, route: string) => void;
+
+interface ScopePreloadState {
+  promise: Promise<{ loaded: number; total: number; failed: string[] }>;
+  accelerated: boolean;
+  listeners: Set<ProgressListener>;
+}
 
 // Module-level cache of already-loaded client page components (0ms instant mount offline!)
 const loadedSectionComponents = new Map<string, React.ComponentType<any>>();
 const preloadedScopes = new Set<StaffDashboardScope>();
-const inflightScopePreloads = new Map<StaffDashboardScope, Promise<{ loaded: number; total: number }>>();
+const inflightScopePreloads = new Map<StaffDashboardScope, ScopePreloadState>();
+const nestedPreloadedScopes = new Set<StaffDashboardScope>();
+
+let explicitDownloadInFlight = false;
+
+export function setExplicitOfflineDownloadInFlight(active: boolean) {
+  explicitDownloadInFlight = active;
+}
 
 function waitIdle(delayMs: number): Promise<void> {
   return new Promise((resolve) => {
     if (typeof window !== "undefined" && "requestIdleCallback" in window) {
       (window as any).requestIdleCallback(() => setTimeout(resolve, delayMs), {
-        timeout: Math.max(800, delayMs + 400),
+        timeout: Math.max(600, delayMs + 300),
       });
     } else {
       setTimeout(resolve, delayMs);
@@ -32,86 +47,189 @@ function waitIdle(delayMs: number): Promise<void> {
   });
 }
 
-async function loadSectionRegistry(scope: StaffDashboardScope): Promise<Record<string, PageLoader>> {
+async function loadSectionRegistry(scope: StaffDashboardScope): Promise<{
+  loaders: Record<string, PageLoader>;
+  nestedLoaders: NestedChunkLoader[];
+}> {
   if (scope === "admin") {
     const mod = await import("./offline-admin-sections");
-    return mod.ADMIN_OFFLINE_SECTION_LOADERS;
+    return {
+      loaders: mod.ADMIN_OFFLINE_SECTION_LOADERS,
+      nestedLoaders: mod.ADMIN_OFFLINE_NESTED_CHUNK_LOADERS || [],
+    };
   }
   const mod = await import("./offline-employee-sections");
-  return mod.EMPLOYEE_OFFLINE_SECTION_LOADERS;
+  return {
+    loaders: mod.EMPLOYEE_OFFLINE_SECTION_LOADERS,
+    nestedLoaders: mod.EMPLOYEE_OFFLINE_NESTED_CHUNK_LOADERS || [],
+  };
+}
+
+async function loadSingleSectionWithRetry(
+  route: string,
+  loader: PageLoader
+): Promise<boolean> {
+  if (loadedSectionComponents.has(route)) return true;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (typeof navigator !== "undefined" && !navigator.onLine) return false;
+    try {
+      const mod = await loader();
+      if (mod?.default) {
+        loadedSectionComponents.set(route, mod.default);
+        return true;
+      }
+    } catch {
+      // Retry once after brief pause (handles dev-server cold compilation or transient network hiccup)
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    }
+  }
+  return loadedSectionComponents.has(route);
 }
 
 /**
- * Gently preloads all JS page bundles for the given staff dashboard scope into memory & browser/SW cache.
- * Runs sequentially (1-by-1 with idle pauses in background mode, or batch 3 in explicit download mode)
- * so it NEVER blocks dev server startup or UI responsiveness, and costs ZERO Firestore reads.
+ * Preloads ALL JS page bundles (and optionally nested next/dynamic sub-modules) for the staff scope.
+ * - Counts ONLY truly loaded modules (never false-positives on failed imports!).
+ * - Retries any failed chunk once.
+ * - If a gentle background preload is already running and the user clicks "Descargar",
+ *   it immediately accelerates the in-flight run and attaches the progress listener!
+ * - Costs ZERO Firestore reads.
  */
 export async function preloadStaffSectionBundles(
   scope: StaffDashboardScope,
-  onProgress?: (loaded: number, total: number, route: string) => void,
-  options?: { gentle?: boolean }
-): Promise<{ loaded: number; total: number }> {
-  const existingPromise = inflightScopePreloads.get(scope);
-  if (existingPromise) return existingPromise;
-
+  onProgress?: ProgressListener,
+  options?: { gentle?: boolean; includeNestedChunks?: boolean }
+): Promise<{ loaded: number; total: number; failed: string[] }> {
   const gentle = Boolean(options?.gentle);
+  const includeNestedChunks = Boolean(options?.includeNestedChunks);
 
-  const promise = (async () => {
-    const loaders = await loadSectionRegistry(scope);
+  const existing = inflightScopePreloads.get(scope);
+  if (existing) {
+    if (onProgress) existing.listeners.add(onProgress);
+    // Upgrade gentle background run immediately when user triggers explicit download!
+    if (!gentle) {
+      existing.accelerated = true;
+    }
+    const baseResult = await existing.promise;
+    // If any routes failed during the first pass and caller wants an explicit full download, retry missing ones once
+    if (!gentle && baseResult.failed.length > 0 && (typeof navigator === "undefined" || navigator.onLine)) {
+      const { loaders } = await loadSectionRegistry(scope);
+      for (const route of baseResult.failed) {
+        const loader = loaders[route];
+        if (loader) {
+          await loadSingleSectionWithRetry(route, loader);
+        }
+      }
+    }
+    if (includeNestedChunks && !nestedPreloadedScopes.has(scope)) {
+      const { nestedLoaders } = await loadSectionRegistry(scope);
+      await preloadNestedChunks(scope, nestedLoaders);
+    }
+    const finalCount = getLoadedSectionCount(scope);
+    const routes = getStaffRoutesForScope(scope);
+    const remainingFailed = routes.filter((r) => !loadedSectionComponents.has(r));
+    if (finalCount.loaded >= finalCount.total) {
+      preloadedScopes.add(scope);
+    }
+    return { loaded: finalCount.loaded, total: finalCount.total, failed: remainingFailed };
+  }
+
+  const state: ScopePreloadState = {
+    promise: Promise.resolve({ loaded: 0, total: 0, failed: [] }),
+    accelerated: !gentle,
+    listeners: new Set<ProgressListener>(),
+  };
+  if (onProgress) state.listeners.add(onProgress);
+
+  const notify = (loadedCount: number, totalCount: number, route: string) => {
+    for (const cb of state.listeners) {
+      try {
+        cb(loadedCount, totalCount, route);
+      } catch {
+        // Ignore listener errors
+      }
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("ytl-bundles-progress", {
+          detail: { scope, loaded: loadedCount, total: totalCount },
+        })
+      );
+    }
+  };
+
+  state.promise = (async () => {
+    const { loaders, nestedLoaders } = await loadSectionRegistry(scope);
     const entries = Object.entries(loaders);
     const total = entries.length;
-    let loaded = 0;
+    const failed: string[] = [];
 
-    const batchSize = gentle ? 1 : 3;
-    for (let i = 0; i < entries.length; i += batchSize) {
+    let idx = 0;
+    while (idx < entries.length) {
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         break;
       }
-      const batch = entries.slice(i, i + batchSize);
+
+      const batchSize = state.accelerated ? 3 : 1;
+      const batch = entries.slice(idx, idx + batchSize);
+      idx += batch.length;
+
       await Promise.allSettled(
         batch.map(async ([route, loader]) => {
-          if (loadedSectionComponents.has(route)) {
-            loaded++;
-            onProgress?.(loaded, total, route);
-            return;
+          const ok = await loadSingleSectionWithRetry(route, loader);
+          if (!ok) {
+            failed.push(route);
           }
-          try {
-            const mod = await loader();
-            if (mod?.default) {
-              loadedSectionComponents.set(route, mod.default);
-            }
-          } catch {
-            // Skip individual chunk errors gracefully
-          } finally {
-            loaded++;
-            onProgress?.(loaded, total, route);
-          }
+          const currentLoaded = getLoadedSectionCount(scope).loaded;
+          notify(currentLoaded, total, route);
         })
       );
 
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent("ytl-bundles-progress", {
-            detail: { scope, loaded, total },
-          })
-        );
-      }
-
-      if (gentle && i + batchSize < entries.length) {
-        await waitIdle(220);
+      if (!state.accelerated && idx < entries.length) {
+        await waitIdle(180);
       }
     }
 
-    if (loaded >= total) {
+    if (includeNestedChunks && !nestedPreloadedScopes.has(scope)) {
+      await preloadNestedChunks(scope, nestedLoaders);
+    }
+
+    const finalLoaded = getLoadedSectionCount(scope).loaded;
+    const finalFailed = entries
+      .map(([route]) => route)
+      .filter((route) => !loadedSectionComponents.has(route));
+
+    if (finalLoaded >= total) {
       preloadedScopes.add(scope);
     }
-    return { loaded, total };
+
+    notify(finalLoaded, total, "complete");
+    return { loaded: finalLoaded, total, failed: finalFailed };
   })().finally(() => {
     inflightScopePreloads.delete(scope);
   });
 
-  inflightScopePreloads.set(scope, promise);
-  return promise;
+  inflightScopePreloads.set(scope, state);
+  return state.promise;
+}
+
+async function preloadNestedChunks(
+  scope: StaffDashboardScope,
+  nestedLoaders: NestedChunkLoader[]
+): Promise<void> {
+  if (nestedLoaders.length === 0) {
+    nestedPreloadedScopes.add(scope);
+    return;
+  }
+  const batchSize = 4;
+  for (let i = 0; i < nestedLoaders.length; i += batchSize) {
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    const batch = nestedLoaders.slice(i, i + batchSize);
+    await Promise.allSettled(batch.map((loader) => loader().catch(() => null)));
+  }
+  nestedPreloadedScopes.add(scope);
 }
 
 export function getLoadedSectionCount(scope: StaffDashboardScope): { loaded: number; total: number } {
@@ -125,16 +243,25 @@ export function getLoadedSectionCount(scope: StaffDashboardScope): { loaded: num
 
 /**
  * Hook that enables seamless, network-free section navigation inside Admin and Employee dashboards when offline.
- * - Preloads the current section AND gently warms all other sections 1-by-1 in the background while online
- *   whenever offline vault is active (in BOTH PWA production and preview, with 0 Firestore reads!).
+ * - Preloads the current section AND gently warms all other sections when online & authorized
+ *   (never colliding with an explicit downloadNow()).
  * - Intercepts sidebar, portal, and internal links before Next.js App Router attempts a failing RSC network fetch.
+ * - Handles offline cold reloads served from the PWA dashboard shell HTML.
  */
 export function useOfflineDashboardNavigation(
   scope: StaffDashboardScope,
   nextPathname: string
 ) {
   const router = useRouter();
-  const [offlinePath, setOfflinePath] = useState<string | null>(null);
+  const [offlinePath, setOfflinePath] = useState<string | null>(() => {
+    if (typeof window !== "undefined" && !navigator.onLine) {
+      const browserPath = isSupportedOfflineStaffRoute(scope, window.location.pathname);
+      if (browserPath && browserPath !== nextPathname) {
+        return browserPath;
+      }
+    }
+    return null;
+  });
   const [bundlesReady, setBundlesReady] = useState<boolean>(() => preloadedScopes.has(scope));
   const lastNextPathRef = useRef(nextPathname);
 
@@ -147,14 +274,20 @@ export function useOfflineDashboardNavigation(
     const timer = setTimeout(() => {
       if (!navigator.onLine) return;
       void loadSectionRegistry(scope)
-        .then((registry) => registry[matched]?.())
+        .then(({ loaders }) => loaders[matched]?.())
         .then((mod) => {
           if (mod?.default) {
             loadedSectionComponents.set(matched, mod.default);
+            const counts = getLoadedSectionCount(scope);
+            window.dispatchEvent(
+              new CustomEvent("ytl-bundles-progress", {
+                detail: { scope, loaded: counts.loaded, total: counts.total },
+              })
+            );
           }
         })
         .catch(() => {});
-    }, 600);
+    }, 500);
 
     return () => clearTimeout(timer);
   }, [scope, nextPathname]);
@@ -162,13 +295,20 @@ export function useOfflineDashboardNavigation(
   const warmBundlesIfAuthorized = useCallback(() => {
     if (typeof window === "undefined" || !navigator.onLine) return;
     if (!isStaffOfflineVaultActiveSync()) return;
+    // Never hijack or compete with an explicit downloadNow() run!
+    if (explicitDownloadInFlight) return;
+    if (preloadedScopes.has(scope)) {
+      setBundlesReady(true);
+      return;
+    }
 
-    // Gentle 1-by-1 preload works in BOTH production PWA and preview without stalling the dev server!
-    void preloadStaffSectionBundles(scope, undefined, { gentle: true }).then(
-      ({ loaded, total }) => {
-        if (loaded >= total) setBundlesReady(true);
-      }
-    );
+    // Gentle 1-by-1 background warm-up works in BOTH production PWA and preview (0 Firestore reads)
+    void preloadStaffSectionBundles(scope, undefined, {
+      gentle: true,
+      includeNestedChunks: true,
+    }).then(({ loaded, total }) => {
+      if (loaded >= total) setBundlesReady(true);
+    });
 
     // Also ask Next.js router to prefetch routes in production PWA
     if (process.env.NODE_ENV === "production") {
@@ -186,7 +326,7 @@ export function useOfflineDashboardNavigation(
   useEffect(() => {
     const timer = setTimeout(() => {
       warmBundlesIfAuthorized();
-    }, 2000);
+    }, 1800);
 
     const onPolicyOrVaultChange = () => {
       warmBundlesIfAuthorized();
@@ -375,36 +515,37 @@ export function OfflineDashboardViewport({
   onReturnHome: () => void;
   children: React.ReactNode;
 }) {
-  const [resolvedComp, setResolvedComp] = useState<React.ComponentType<any> | null>(null);
-  const [loadFailed, setLoadFailed] = useState<boolean>(false);
-  const [loadingRoute, setLoadingRoute] = useState<boolean>(false);
+  const [resolvedState, setResolvedState] = useState<{
+    route: string | null;
+    comp: React.ComponentType<any> | null;
+    failed: boolean;
+    loading: boolean;
+  }>({ route: null, comp: null, failed: false, loading: false });
 
   // If offlinePath is null OR matches the page Next.js ALREADY has mounted in RAM, render `{children}` directly!
   const isReturningToMountedRoute = Boolean(offlinePath && nextPathname && offlinePath === nextPathname);
+  const syncCachedComp =
+    offlinePath && !isReturningToMountedRoute ? loadedSectionComponents.get(offlinePath) ?? null : null;
 
   useEffect(() => {
     if (!offlinePath || isReturningToMountedRoute) {
-      setResolvedComp(null);
-      setLoadFailed(false);
-      setLoadingRoute(false);
+      setResolvedState({ route: null, comp: null, failed: false, loading: false });
       return;
     }
 
     const cached = loadedSectionComponents.get(offlinePath);
     if (cached) {
-      setResolvedComp(() => cached);
-      setLoadFailed(false);
-      setLoadingRoute(false);
+      setResolvedState({ route: offlinePath, comp: cached, failed: false, loading: false });
       return;
     }
 
+    // Not in RAM (e.g. cold offline PWA launch): dynamically import from SW Cache Storage!
     let cancelled = false;
-    setLoadingRoute(true);
-    setLoadFailed(false);
+    setResolvedState({ route: offlinePath, comp: null, failed: false, loading: true });
 
     loadSectionRegistry(scope)
-      .then((registry) => {
-        const loader = registry[offlinePath];
+      .then(({ loaders }) => {
+        const loader = loaders[offlinePath];
         if (!loader) throw new Error("Section not registered");
         return loader();
       })
@@ -412,17 +553,20 @@ export function OfflineDashboardViewport({
         if (cancelled) return;
         if (mod?.default) {
           loadedSectionComponents.set(offlinePath, mod.default);
-          setResolvedComp(() => mod.default);
-          setLoadFailed(false);
+          setResolvedState({
+            route: offlinePath,
+            comp: mod.default,
+            failed: false,
+            loading: false,
+          });
         } else {
-          setLoadFailed(true);
+          setResolvedState({ route: offlinePath, comp: null, failed: true, loading: false });
         }
       })
       .catch(() => {
-        if (!cancelled) setLoadFailed(true);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingRoute(false);
+        if (!cancelled) {
+          setResolvedState({ route: offlinePath, comp: null, failed: true, loading: false });
+        }
       });
 
     return () => {
@@ -434,7 +578,12 @@ export function OfflineDashboardViewport({
     return <>{children}</>;
   }
 
-  if (loadingRoute && !resolvedComp) {
+  const activeComp =
+    syncCachedComp ?? (resolvedState.route === offlinePath ? resolvedState.comp : null);
+  const isLoadingCurrent =
+    !activeComp && (resolvedState.route !== offlinePath || resolvedState.loading);
+
+  if (isLoadingCurrent) {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-3 text-muted-foreground">
         <Loader2 className="w-6 h-6 animate-spin text-primary" />
@@ -443,7 +592,7 @@ export function OfflineDashboardViewport({
     );
   }
 
-  if (loadFailed || !resolvedComp) {
+  if (!activeComp) {
     return (
       <div className="flex items-center justify-center py-16">
         <Card className="max-w-md w-full border-amber-500/40">
@@ -452,11 +601,10 @@ export function OfflineDashboardViewport({
               <WifiOff className="w-6 h-6" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-base font-semibold">Sección aún no terminada de precargar</h3>
+              <h3 className="text-base font-semibold">Sección aún no descargada en caché local</h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Dejá el panel abierto unos segundos con internet para que termine la precarga
-                automática de todas las pantallas en la PWA. Mientras tanto podés seguir usando las
-                demás secciones.
+                Conectate un momento y tocá <strong>Actualizar copia offline</strong> (y esperá a que
+                llegue al 100%) para guardar todas las pantallas y datos en este dispositivo.
               </p>
             </div>
             <Button size="sm" variant="outline" onClick={onReturnHome}>
@@ -469,7 +617,7 @@ export function OfflineDashboardViewport({
     );
   }
 
-  const ActiveSectionComponent = resolvedComp;
+  const ActiveSectionComponent = activeComp;
 
   return (
     <OfflineSectionErrorBoundary routeKey={offlinePath} onBackHome={onReturnHome}>

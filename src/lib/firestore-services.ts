@@ -34,7 +34,6 @@ import {
     type OfflineSyncMutation,
     type OfflineUserRole,
 } from "./offline-vault-utils";
-import { getStaffRoutesForScope } from "./offline-nav-utils";
 
 // --- Offline Cache & Sync Queue Engine ---
 
@@ -665,6 +664,7 @@ export async function syncOfflineQueue(): Promise<{ synced: number; remaining: n
 export async function downloadStaffOfflineSnapshot(params: {
     role: OfflineUserRole;
     isAuthorizedCompanyPc: boolean;
+    suppressVaultEvent?: boolean;
     onProgress?: (info: { current: number; total: number; label: string }) => void;
 }): Promise<{ ok: boolean; downloadedCollections: number; totalRecords: number; error?: string }> {
     if (!isBrowser()) return { ok: false, downloadedCollections: 0, totalRecords: 0, error: 'Solo disponible en navegador.' };
@@ -680,7 +680,7 @@ export async function downloadStaffOfflineSnapshot(params: {
     // Sync any pending changes first so our downloaded snapshot includes latest server truth
     await syncOfflineQueue().catch(() => {});
 
-    const totalSteps = cols.length + STAFF_OFFLINE_SETTINGS_DOCS.length + 1;
+    const totalSteps = cols.length + STAFF_OFFLINE_SETTINGS_DOCS.length;
     let current = 0;
     let totalRecords = 0;
     let downloadedCollections = 0;
@@ -720,28 +720,13 @@ export async function downloadStaffOfflineSnapshot(params: {
         }
     }
 
-    // Best-effort Service Worker shell warm-up for ALL staff routes so offline reloads & navigations work cleanly
-    current++;
-    params.onProgress?.({
-        current,
-        total: totalSteps,
-        label: 'Pantallas del panel',
-    });
-    const scope = params.role === 'admin' ? 'admin' : 'employee';
-    const routesToWarm = getStaffRoutesForScope(scope);
-    const batchSize = 5;
-    for (let i = 0; i < routesToWarm.length; i += batchSize) {
-        const chunk = routesToWarm.slice(i, i + batchSize);
-        await Promise.allSettled(
-            chunk.map((route) => fetch(route, { credentials: 'same-origin' }).catch(() => null))
-        );
-    }
-
     const vaultScope = params.role === 'admin' ? 'admin' : 'company_pc';
     await vaultSetMeta('last_download_at', Date.now());
     await vaultSetMeta('last_download_scope', vaultScope);
 
-    window.dispatchEvent(new CustomEvent('ytl-vault-updated', { detail: { totalRecords, downloadedCollections } }));
+    if (!params.suppressVaultEvent) {
+        window.dispatchEvent(new CustomEvent('ytl-vault-updated', { detail: { totalRecords, downloadedCollections } }));
+    }
 
     return { ok: true, downloadedCollections, totalRecords };
 }

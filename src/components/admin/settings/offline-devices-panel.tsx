@@ -56,6 +56,7 @@ export function OfflineDevicesPanel() {
     isDownloading,
     isUpdatingPolicy,
     downloadProgress,
+    bundleProgress,
     syncNow,
     downloadNow,
     toggleAdminPersonalOffline,
@@ -140,13 +141,29 @@ export function OfflineDevicesPanel() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <div className="rounded-md border bg-card p-3">
               <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
                 Registros locales
               </p>
               <p className="text-lg font-bold mt-0.5 tabular-nums">
                 {vaultStats.totalRecords.toLocaleString("es-AR")}
+              </p>
+            </div>
+            <div className="rounded-md border bg-card p-3">
+              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                Pantallas precargadas
+              </p>
+              <p
+                className={`text-lg font-bold mt-0.5 tabular-nums ${
+                  bundleProgress.total > 0 && bundleProgress.loaded >= bundleProgress.total
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-foreground"
+                }`}
+              >
+                {bundleProgress.total > 0
+                  ? `${bundleProgress.loaded}/${bundleProgress.total}`
+                  : "Pendiente"}
               </p>
             </div>
             <div className="rounded-md border bg-card p-3">

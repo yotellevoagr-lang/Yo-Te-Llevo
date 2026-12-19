@@ -13,6 +13,7 @@ import { NotificationPermission } from '@/components/notification-permission';
 import { PageTracker } from '@/components/page-tracker';
 import { CookieConsent } from '@/components/cookie-consent';
 import { CustomScrollbar } from '@/components/custom-scrollbar';
+import { PwaServiceWorkerRegister } from '@/components/pwa-service-worker-register';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -63,6 +64,7 @@ export default function RootLayout({
           <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="ytl-theme-client">
             <AuthProvider>
               <DynamicTheme />
+              <PwaServiceWorkerRegister />
               <FirebaseMessaging />
               <PageTracker />
               <CustomScrollbar />

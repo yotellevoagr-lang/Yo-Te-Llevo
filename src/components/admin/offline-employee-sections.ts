@@ -3,6 +3,7 @@
 import type React from "react";
 
 export type SectionPageLoader = () => Promise<{ default: React.ComponentType<any> }>;
+export type NestedChunkLoader = () => Promise<unknown>;
 
 /**
  * Complete registry of Employee dashboard client pages for Admin-authorized Company PCs.
@@ -20,3 +21,16 @@ export const EMPLOYEE_OFFLINE_SECTION_LOADERS: Record<string, SectionPageLoader>
   "/employee/dashboard/benefits": () => import("@/app/employee/dashboard/benefits/page"),
   "/employee/dashboard/raffles": () => import("@/app/employee/dashboard/raffles/page"),
 };
+
+/**
+ * Nested `next/dynamic` sub-components rendered inside core Employee pages.
+ */
+export const EMPLOYEE_OFFLINE_NESTED_CHUNK_LOADERS: NestedChunkLoader[] = [
+  () => import("@/components/admin/add-reservation-form"),
+  () => import("@/components/admin/reservation-manage-dialog"),
+  () => import("@/components/admin/passenger-form"),
+  () => import("@/components/admin/assign-tier-dialog"),
+  () => import("@/components/admin/reservation-from-text-importer"),
+  () => import("@/components/admin/tickets-workspace"),
+  () => import("@/components/admin/qr-checkin-scanner"),
+];
