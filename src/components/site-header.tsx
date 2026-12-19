@@ -71,7 +71,7 @@ export function SiteHeader() {
   ]
   
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/85 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75">
+    <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/85 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75 ytl-wco-site-header">
       <div className="container flex items-center justify-between gap-4 h-[68px] max-w-screen-2xl">
         <div className="flex items-center gap-6 min-w-0">
           <Logo />

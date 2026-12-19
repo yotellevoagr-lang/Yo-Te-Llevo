@@ -10,11 +10,22 @@ import {
   getThemeVariantById,
 } from "@/lib/theme-variants"
 
-// Suppress false-positive React 19 warning regarding the inline theme-script tag rendered by next-themes
-if (typeof window !== "undefined") {
+// Suppress false-positive React 19 next-themes warning and downgrade benign Firestore
+// offline-mode notices so intentional offline testing doesn't trigger a red dev error overlay.
+if (typeof window !== "undefined" && !(window as any).__ytlConsoleErrorPatched) {
+  (window as any).__ytlConsoleErrorPatched = true;
   const originalError = console.error;
   console.error = (...args: unknown[]) => {
-    if (typeof args[0] === "string" && args[0].includes("Encountered a script tag")) {
+    const first = typeof args[0] === "string" ? args[0] : "";
+    if (first.includes("Encountered a script tag")) {
+      return;
+    }
+    if (
+      first.includes("@firebase/firestore") &&
+      (first.includes("Could not reach Cloud Firestore backend") ||
+        first.includes("operate in offline mode"))
+    ) {
+      console.warn(...args);
       return;
     }
     originalError.apply(console, args);

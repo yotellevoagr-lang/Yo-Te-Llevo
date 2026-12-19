@@ -1,6 +1,12 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore, initializeFirestore, memoryLocalCache } from "firebase/firestore";
+import {
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  disableNetwork,
+  enableNetwork,
+} from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { getMessaging } from "firebase/messaging";
 import { getAnalytics, isSupported, Analytics } from "firebase/analytics";
@@ -53,6 +59,24 @@ try {
 } catch (e) {
   console.warn("[Firebase] getFirestore fallback error:", e);
   db = {} as any;
+}
+
+// Keep Firestore's network transport aligned with browser connectivity so offline mode
+// never stalls 10s waiting for long-polling or logs false backend-unreachable errors.
+if (typeof window !== "undefined" && db && typeof db === "object" && "type" in db) {
+  const win = window as any;
+  if (!win.__ytlFirestoreNetworkBound) {
+    win.__ytlFirestoreNetworkBound = true;
+    if (navigator.onLine === false) {
+      void disableNetwork(db).catch(() => {});
+    }
+    window.addEventListener("offline", () => {
+      void disableNetwork(db).catch(() => {});
+    });
+    window.addEventListener("online", () => {
+      void enableNetwork(db).catch(() => {});
+    });
+  }
 }
 
 let storage: any;

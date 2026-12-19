@@ -157,7 +157,7 @@ export default function EmployeeDashboardLayout({
             </SidebarContent>
           </Sidebar>
           <SidebarInset>
-            <header className="flex items-center justify-between h-16 px-6 border-b bg-card">
+            <header className="flex items-center justify-between h-16 px-6 border-b bg-card ytl-wco-panel-header">
               <div className="flex items-center gap-4">
                 <SidebarTrigger className="md:hidden" />
                 <h1 className="text-xl font-semibold">{t("employee_panel")}</h1>

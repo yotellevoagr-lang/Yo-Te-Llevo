@@ -548,3 +548,60 @@ html[data-theme-variant="dark-plum"] {
   border-radius: 9999px;
 }
 
+/* Desktop PWA Window Controls Overlay (compact titlebar mode in Brave/Chrome/Edge):
+   Keeps headers sleek at the top while shifting right-hand controls (notification bell,
+   Offline button, language, theme, avatar) cleanly beside the browser window controls. */
+:root {
+  --wco-left-inset: 0px;
+  --wco-right-inset: 0px;
+  --wco-height: 0px;
+}
+
+@media (display-mode: window-controls-overlay) {
+  :root {
+    --wco-left-inset: env(titlebar-area-x, 0px);
+    --wco-right-inset: max(
+      0px,
+      calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))
+    );
+    --wco-height: env(titlebar-area-height, 0px);
+  }
+}
+
+.ytl-wco-site-header {
+  padding-left: var(--wco-left-inset, 0px);
+  padding-right: var(--wco-right-inset, 0px);
+  transition: padding 150ms ease;
+}
+
+.ytl-wco-panel-header {
+  padding-right: calc(1.5rem + var(--wco-right-inset, 0px));
+  transition: padding 150ms ease;
+}
+
+@media (max-width: 767px) {
+  .ytl-wco-panel-header {
+    padding-left: calc(1.5rem + var(--wco-left-inset, 0px));
+  }
+}
+
+@media (display-mode: window-controls-overlay) {
+  .ytl-wco-site-header,
+  .ytl-wco-panel-header {
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+
+  .ytl-wco-site-header a,
+  .ytl-wco-site-header button,
+  .ytl-wco-site-header input,
+  .ytl-wco-site-header [role="button"],
+  .ytl-wco-panel-header a,
+  .ytl-wco-panel-header button,
+  .ytl-wco-panel-header input,
+  .ytl-wco-panel-header [role="button"] {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}
+
