@@ -151,3 +151,28 @@ export function shouldInterceptOfflineDashboardLink(input: {
 
   return isSupportedOfflineStaffRoute(input.scope, input.href);
 }
+
+/**
+ * Decides whether OfflineDashboardViewport should render Next.js's originally mounted `{children}`
+ * or mount the preloaded client component for `offlinePath`.
+ *
+ * CRITICAL: In Next.js 15/16, `window.history.pushState` synchronously updates `usePathname()`
+ * WITHOUT mounting a new page into `{children}`. Comparing `offlinePath` against `usePathname()`
+ * causes every offline click to falsely match and get stuck on the old `{children}`.
+ * Always compare against `mountedChildrenRoute` (the route Next.js actually rendered online).
+ */
+export function resolveOfflineViewportTarget(input: {
+  offlinePath: string | null;
+  mountedChildrenRoute: string;
+}): { mode: "children" } | { mode: "offline_component"; route: string } {
+  if (!input.offlinePath) {
+    return { mode: "children" };
+  }
+  const normalizedOffline = normalizeDashboardPath(input.offlinePath);
+  const normalizedMounted = normalizeDashboardPath(input.mountedChildrenRoute);
+  if (!normalizedOffline || normalizedOffline === normalizedMounted) {
+    return { mode: "children" };
+  }
+  return { mode: "offline_component", route: normalizedOffline };
+}
+

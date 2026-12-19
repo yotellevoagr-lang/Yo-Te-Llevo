@@ -59,6 +59,7 @@ export default function EmployeeDashboardLayout({
   const {
     effectivePathname,
     offlinePath,
+    mountedChildrenRoute,
     handleDashboardClickCapture,
     navigateOfflineSection,
   } = useOfflineDashboardNavigation("employee", pathname);
@@ -172,6 +173,7 @@ export default function EmployeeDashboardLayout({
               <OfflineDashboardViewport
                 scope="employee"
                 offlinePath={offlinePath}
+                mountedChildrenRoute={mountedChildrenRoute}
                 nextPathname={pathname}
                 onReturnHome={() => navigateOfflineSection("/employee/dashboard")}
               >

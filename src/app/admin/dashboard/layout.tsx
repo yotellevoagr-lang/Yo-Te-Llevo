@@ -99,6 +99,7 @@ export default function DashboardLayout({
   const {
     effectivePathname,
     offlinePath,
+    mountedChildrenRoute,
     handleDashboardClickCapture,
     navigateOfflineSection,
   } = useOfflineDashboardNavigation("admin", pathname);
@@ -608,6 +609,7 @@ export default function DashboardLayout({
                 <OfflineDashboardViewport
                   scope="admin"
                   offlinePath={offlinePath}
+                  mountedChildrenRoute={mountedChildrenRoute}
                   nextPathname={pathname}
                   onReturnHome={() => navigateOfflineSection("/admin/dashboard")}
                 >

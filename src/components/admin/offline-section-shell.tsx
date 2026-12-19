@@ -9,6 +9,7 @@ import { isStaffOfflineVaultActiveSync } from "@/lib/offline-vault-db";
 import {
   getStaffRoutesForScope,
   isSupportedOfflineStaffRoute,
+  resolveOfflineViewportTarget,
   shouldInterceptOfflineDashboardLink,
   type StaffDashboardScope,
 } from "@/lib/offline-nav-utils";
@@ -253,6 +254,7 @@ export function useOfflineDashboardNavigation(
   nextPathname: string
 ) {
   const router = useRouter();
+  const [mountedChildrenRoute, setMountedChildrenRoute] = useState<string>(nextPathname);
   const [offlinePath, setOfflinePath] = useState<string | null>(() => {
     if (typeof window !== "undefined" && !navigator.onLine) {
       const browserPath = isSupportedOfflineStaffRoute(scope, window.location.pathname);
@@ -263,11 +265,36 @@ export function useOfflineDashboardNavigation(
     return null;
   });
   const [bundlesReady, setBundlesReady] = useState<boolean>(() => preloadedScopes.has(scope));
-  const lastNextPathRef = useRef(nextPathname);
+  // Tracks whether we mutated window.history via pushState while offline so Next.js 16's
+  // synchronous usePathname() update NEVER overwrites `mountedChildrenRoute`!
+  const offlineOverrideActiveRef = useRef<boolean>(offlinePath !== null);
+  const mountedChildrenRouteRef = useRef<string>(mountedChildrenRoute);
+  const offlinePathRef = useRef<string | null>(offlinePath);
+
+  useEffect(() => {
+    mountedChildrenRouteRef.current = mountedChildrenRoute;
+  }, [mountedChildrenRoute]);
+
+  useEffect(() => {
+    offlinePathRef.current = offlinePath;
+  }, [offlinePath]);
+
+  const enterOfflineRoute = useCallback(
+    (matchedRoute: string, rawHref?: string) => {
+      offlineOverrideActiveRef.current = true;
+      offlinePathRef.current = matchedRoute;
+      if (typeof window !== "undefined" && window.location.pathname !== matchedRoute) {
+        window.history.pushState({ ytlOfflineNav: true }, "", rawHref || matchedRoute);
+      }
+      setOfflinePath(matchedRoute);
+    },
+    []
+  );
 
   // Always cache the module of whichever section the user visits online so returning to it offline is 0ms
   useEffect(() => {
     if (typeof window === "undefined" || !navigator.onLine) return;
+    if (offlineOverrideActiveRef.current) return;
     const matched = isSupportedOfflineStaffRoute(scope, nextPathname);
     if (!matched || loadedSectionComponents.has(matched)) return;
 
@@ -334,12 +361,9 @@ export function useOfflineDashboardNavigation(
 
     const onOnline = () => {
       warmBundlesIfAuthorized();
-      setOfflinePath((currentOfflinePath) => {
-        if (currentOfflinePath && currentOfflinePath !== lastNextPathRef.current) {
-          router.replace(currentOfflinePath);
-        }
-        return null;
-      });
+      // Keep rendering the active offlinePath seamlessly when internet returns so we NEVER
+      // snap the user back to an older mounted `{children}`. The next online link click
+      // cleanly hands navigation back to Next.js App Router.
     };
 
     window.addEventListener("ytl-offline-policy-changed", onPolicyOrVaultChange);
@@ -352,22 +376,43 @@ export function useOfflineDashboardNavigation(
       window.removeEventListener("ytl-vault-updated", onPolicyOrVaultChange);
       window.removeEventListener("online", onOnline);
     };
-  }, [warmBundlesIfAuthorized, router]);
+  }, [warmBundlesIfAuthorized]);
 
+  // Listen to Service Worker RSC failure messages: if Windows/Chrome keeps navigator.onLine === true
+  // even when the router loses internet, SW tells us the exact staff route that failed and we mount it locally!
   useEffect(() => {
-    lastNextPathRef.current = nextPathname;
-    if (typeof navigator !== "undefined" && navigator.onLine && offlinePath === nextPathname) {
-      setOfflinePath(null);
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (data?.type !== "YTL_OFFLINE_RSC_FAILED" || typeof data.pathname !== "string") return;
+      const matched = isSupportedOfflineStaffRoute(scope, data.pathname);
+      if (matched) {
+        enterOfflineRoute(matched);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", onSwMessage);
+    };
+  }, [scope, enterOfflineRoute]);
+
+  // ONLY update `mountedChildrenRoute` when Next.js actually performed a real navigation
+  // (i.e., NOT caused by our own offline `window.history.pushState`!).
+  useEffect(() => {
+    if (!offlineOverrideActiveRef.current && offlinePath === null) {
+      setMountedChildrenRoute(nextPathname);
     }
   }, [nextPathname, offlinePath]);
 
   useEffect(() => {
     const onPopState = () => {
+      const matched = isSupportedOfflineStaffRoute(scope, window.location.pathname);
+      if (!matched) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) {
-        const matched = isSupportedOfflineStaffRoute(scope, window.location.pathname);
-        if (matched) {
-          setOfflinePath(matched);
-        }
+        offlineOverrideActiveRef.current = true;
+        setOfflinePath(matched);
+      } else if (offlineOverrideActiveRef.current) {
+        setOfflinePath(matched);
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -379,7 +424,7 @@ export function useOfflineDashboardNavigation(
   // BEFORE Next.js App Router attempts a failing RSC network fetch!
   useEffect(() => {
     const onDocumentClickCapture = (e: MouseEvent) => {
-      if (typeof navigator === "undefined" || navigator.onLine) return;
+      if (typeof navigator === "undefined") return;
 
       const targetEl = e.target as HTMLElement | null;
       const anchor = targetEl?.closest?.("a[href]") as HTMLAnchorElement | null;
@@ -390,31 +435,61 @@ export function useOfflineDashboardNavigation(
       const isModifiedClick =
         e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
 
-      const matchedRoute = shouldInterceptOfflineDashboardLink({
-        scope,
-        isOnline: false,
-        href: rawHref,
-        target: anchor.getAttribute("target"),
-        isModifiedClick,
-        sameOrigin,
-      });
+      // Case A: Offline -> intercept and mount local preloaded page immediately
+      if (!navigator.onLine) {
+        const matchedRoute = shouldInterceptOfflineDashboardLink({
+          scope,
+          isOnline: false,
+          href: rawHref,
+          target: anchor.getAttribute("target"),
+          isModifiedClick,
+          sameOrigin,
+        });
 
-      if (!matchedRoute) return;
+        if (!matchedRoute) return;
 
-      e.preventDefault();
-      e.stopPropagation();
-
-      if (window.location.pathname !== matchedRoute) {
-        window.history.pushState({ ytlOfflineNav: true }, "", rawHref || matchedRoute);
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        enterOfflineRoute(matchedRoute, rawHref || matchedRoute);
+        return;
       }
-      setOfflinePath(matchedRoute);
+
+      // Case B: Online AFTER an offline session -> cleanly hand back control to Next.js App Router
+      if (offlineOverrideActiveRef.current && !isModifiedClick && sameOrigin && rawHref) {
+        const targetAttr = anchor.getAttribute("target");
+        if (targetAttr && targetAttr !== "_self") return;
+        const matchedRoute = isSupportedOfflineStaffRoute(scope, rawHref);
+        if (!matchedRoute) return;
+
+        if (matchedRoute === offlinePathRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+
+        // Release offline override so Next.js renders the newly clicked route cleanly
+        offlineOverrideActiveRef.current = false;
+        offlinePathRef.current = null;
+        setOfflinePath(null);
+
+        // If user clicked back to the originally mounted Next.js route, ensure URL syncs cleanly
+        if (matchedRoute === mountedChildrenRouteRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (window.location.pathname !== matchedRoute) {
+            window.history.pushState({}, "", rawHref);
+          }
+          setMountedChildrenRoute(matchedRoute);
+        }
+      }
     };
 
     document.addEventListener("click", onDocumentClickCapture, true);
     return () => {
       document.removeEventListener("click", onDocumentClickCapture, true);
     };
-  }, [scope]);
+  }, [scope, enterOfflineRoute]);
 
   const handleDashboardClickCapture = useCallback((_e: React.MouseEvent<HTMLElement>) => {
     // Handled globally at document capture phase while dashboard layout is mounted
@@ -425,26 +500,30 @@ export function useOfflineDashboardNavigation(
       const matched = isSupportedOfflineStaffRoute(scope, href);
       if (!matched) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) {
-        if (window.location.pathname !== matched) {
-          window.history.pushState({ ytlOfflineNav: true }, "", href);
-        }
-        setOfflinePath(matched);
+        enterOfflineRoute(matched, href);
       } else {
+        offlineOverrideActiveRef.current = false;
+        offlinePathRef.current = null;
         setOfflinePath(null);
         router.push(href);
       }
     },
-    [scope, router]
+    [scope, router, enterOfflineRoute]
   );
 
   return {
     effectivePathname: offlinePath ?? nextPathname,
     offlinePath,
+    mountedChildrenRoute,
     nextPathname,
     bundlesReady,
     handleDashboardClickCapture,
     navigateOfflineSection,
-    clearOfflinePath: () => setOfflinePath(null),
+    clearOfflinePath: () => {
+      offlineOverrideActiveRef.current = false;
+      offlinePathRef.current = null;
+      setOfflinePath(null);
+    },
   };
 }
 
@@ -505,12 +584,14 @@ class OfflineSectionErrorBoundary extends Component<
 export function OfflineDashboardViewport({
   scope,
   offlinePath,
+  mountedChildrenRoute,
   nextPathname,
   onReturnHome,
   children,
 }: {
   scope: StaffDashboardScope;
   offlinePath: string | null;
+  mountedChildrenRoute?: string;
   nextPathname?: string;
   onReturnHome: () => void;
   children: React.ReactNode;
@@ -522,66 +603,70 @@ export function OfflineDashboardViewport({
     loading: boolean;
   }>({ route: null, comp: null, failed: false, loading: false });
 
-  // If offlinePath is null OR matches the page Next.js ALREADY has mounted in RAM, render `{children}` directly!
-  const isReturningToMountedRoute = Boolean(offlinePath && nextPathname && offlinePath === nextPathname);
-  const syncCachedComp =
-    offlinePath && !isReturningToMountedRoute ? loadedSectionComponents.get(offlinePath) ?? null : null;
+  // Compare offlinePath against `mountedChildrenRoute` (the route Next.js genuinely rendered online),
+  // NEVER against `usePathname()`, which Next.js 16 mutates synchronously on `window.history.pushState`.
+  const target = resolveOfflineViewportTarget({
+    offlinePath,
+    mountedChildrenRoute: mountedChildrenRoute ?? nextPathname ?? "",
+  });
+  const activeRoute = target.mode === "offline_component" ? target.route : null;
+  const syncCachedComp = activeRoute ? loadedSectionComponents.get(activeRoute) ?? null : null;
 
   useEffect(() => {
-    if (!offlinePath || isReturningToMountedRoute) {
+    if (!activeRoute) {
       setResolvedState({ route: null, comp: null, failed: false, loading: false });
       return;
     }
 
-    const cached = loadedSectionComponents.get(offlinePath);
+    const cached = loadedSectionComponents.get(activeRoute);
     if (cached) {
-      setResolvedState({ route: offlinePath, comp: cached, failed: false, loading: false });
+      setResolvedState({ route: activeRoute, comp: cached, failed: false, loading: false });
       return;
     }
 
     // Not in RAM (e.g. cold offline PWA launch): dynamically import from SW Cache Storage!
     let cancelled = false;
-    setResolvedState({ route: offlinePath, comp: null, failed: false, loading: true });
+    setResolvedState({ route: activeRoute, comp: null, failed: false, loading: true });
 
     loadSectionRegistry(scope)
       .then(({ loaders }) => {
-        const loader = loaders[offlinePath];
+        const loader = loaders[activeRoute];
         if (!loader) throw new Error("Section not registered");
         return loader();
       })
       .then((mod) => {
         if (cancelled) return;
         if (mod?.default) {
-          loadedSectionComponents.set(offlinePath, mod.default);
+          loadedSectionComponents.set(activeRoute, mod.default);
           setResolvedState({
-            route: offlinePath,
+            route: activeRoute,
             comp: mod.default,
             failed: false,
             loading: false,
           });
         } else {
-          setResolvedState({ route: offlinePath, comp: null, failed: true, loading: false });
+          setResolvedState({ route: activeRoute, comp: null, failed: true, loading: false });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setResolvedState({ route: offlinePath, comp: null, failed: true, loading: false });
+          setResolvedState({ route: activeRoute, comp: null, failed: true, loading: false });
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [offlinePath, scope, isReturningToMountedRoute]);
+  }, [activeRoute, scope]);
 
-  if (!offlinePath || isReturningToMountedRoute) {
+  if (!activeRoute) {
     return <>{children}</>;
   }
 
   const activeComp =
-    syncCachedComp ?? (resolvedState.route === offlinePath ? resolvedState.comp : null);
+    syncCachedComp ?? (resolvedState.route === activeRoute ? resolvedState.comp : null);
   const isLoadingCurrent =
-    !activeComp && (resolvedState.route !== offlinePath || resolvedState.loading);
+    !activeComp && (resolvedState.route !== activeRoute || resolvedState.loading);
 
   if (isLoadingCurrent) {
     return (
@@ -620,7 +705,7 @@ export function OfflineDashboardViewport({
   const ActiveSectionComponent = activeComp;
 
   return (
-    <OfflineSectionErrorBoundary routeKey={offlinePath} onBackHome={onReturnHome}>
+    <OfflineSectionErrorBoundary routeKey={activeRoute} onBackHome={onReturnHome}>
       <Suspense
         fallback={
           <div className="flex flex-col items-center justify-center py-20 gap-3 text-muted-foreground">
@@ -629,7 +714,7 @@ export function OfflineDashboardViewport({
           </div>
         }
       >
-        <ActiveSectionComponent key={offlinePath} />
+        <ActiveSectionComponent key={activeRoute} />
       </Suspense>
     </OfflineSectionErrorBoundary>
   );

@@ -5,6 +5,7 @@ import {
   EMPLOYEE_DASHBOARD_ROUTES,
   normalizeDashboardPath,
   isSupportedOfflineStaffRoute,
+  resolveOfflineViewportTarget,
   shouldInterceptOfflineDashboardLink,
 } from "./offline-nav-utils";
 
@@ -90,6 +91,35 @@ describe("offline-nav-utils", () => {
         href: "/",
       }),
       null
+    );
+  });
+
+  it("mounts offline component when clicking another section even after pushState mutates URL", () => {
+    // User started on /reservations, went offline, and clicked /employees
+    assert.deepEqual(
+      resolveOfflineViewportTarget({
+        offlinePath: "/admin/dashboard/employees",
+        mountedChildrenRoute: "/admin/dashboard/reservations",
+      }),
+      { mode: "offline_component", route: "/admin/dashboard/employees" }
+    );
+
+    // User clicks back to the originally mounted /reservations page -> reuse {children}
+    assert.deepEqual(
+      resolveOfflineViewportTarget({
+        offlinePath: "/admin/dashboard/reservations",
+        mountedChildrenRoute: "/admin/dashboard/reservations",
+      }),
+      { mode: "children" }
+    );
+
+    // Online normal navigation (offlinePath is null) -> reuse {children}
+    assert.deepEqual(
+      resolveOfflineViewportTarget({
+        offlinePath: null,
+        mountedChildrenRoute: "/admin/dashboard/reservations",
+      }),
+      { mode: "children" }
     );
   });
 });

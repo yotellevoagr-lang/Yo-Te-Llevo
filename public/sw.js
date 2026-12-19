@@ -265,6 +265,21 @@ self.addEventListener("fetch", (event) => {
           if (isRscRequest) {
             const exactRsc = await cache.match(request);
             if (exactRsc) return exactRsc;
+            // Inform the active dashboard tab so it can immediately render the local preloaded React component
+            // even on OSes (e.g. Windows) where navigator.onLine stays true when the router loses internet.
+            if (event.clientId) {
+              self.clients
+                .get(event.clientId)
+                .then((client) => {
+                  if (client) {
+                    client.postMessage({
+                      type: "YTL_OFFLINE_RSC_FAILED",
+                      pathname,
+                    });
+                  }
+                })
+                .catch(() => {});
+            }
             return new Response("", { status: 503, statusText: "Offline RSC" });
           }
 
