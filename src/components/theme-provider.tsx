@@ -16,14 +16,26 @@ if (typeof window !== "undefined" && !(window as any).__ytlConsoleErrorPatched) 
   (window as any).__ytlConsoleErrorPatched = true;
   const originalError = console.error;
   console.error = (...args: unknown[]) => {
-    const first = typeof args[0] === "string" ? args[0] : "";
-    if (first.includes("Encountered a script tag")) {
+    const combined = args
+      .map((a) => {
+        if (typeof a === "string") return a;
+        if (a instanceof Error) return a.message;
+        try {
+          return String(a ?? "");
+        } catch {
+          return "";
+        }
+      })
+      .join(" ");
+
+    if (combined.includes("Encountered a script tag")) {
       return;
     }
     if (
-      first.includes("@firebase/firestore") &&
-      (first.includes("Could not reach Cloud Firestore backend") ||
-        first.includes("operate in offline mode"))
+      combined.includes("@firebase/firestore") &&
+      (combined.includes("Could not reach Cloud Firestore backend") ||
+        combined.includes("operate in offline mode") ||
+        combined.includes("Backend didn't respond within 10 seconds"))
     ) {
       console.warn(...args);
       return;

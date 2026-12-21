@@ -298,7 +298,16 @@ export function ReceiptsWorkspace({
         pixelRatio: 2,
         width: dims.width,
         height: dims.height,
+        canvasWidth: dims.width * 2,
+        canvasHeight: dims.height * 2,
         backgroundColor: "#ffffff",
+        style: {
+          transform: "none",
+          transformOrigin: "top left",
+          margin: "0",
+          boxShadow: "none",
+          border: "none",
+        },
       });
       results.push({ dataUrl, width: dims.width, height: dims.height });
     }
@@ -313,19 +322,28 @@ export function ReceiptsWorkspace({
       const images = await capturePageImages();
       if (images.length === 0) return;
 
+      const pxToMm = (px: number) => Number(((px / 96) * 25.4).toFixed(2));
       const first = images[0];
-      const orientation = first.width > first.height ? "l" : "p";
+      const firstW = pxToMm(first.width);
+      const firstH = pxToMm(first.height);
+      const orientation = firstW > firstH ? "l" : "p";
+
       const pdf = new jsPDF({
         orientation,
-        unit: "px",
-        format: [first.width, first.height],
+        unit: "mm",
+        format: [firstW, firstH],
+        compress: true,
       });
 
       images.forEach((img, idx) => {
+        const wMm = pxToMm(img.width);
+        const hMm = pxToMm(img.height);
         if (idx > 0) {
-          pdf.addPage([img.width, img.height], img.width > img.height ? "l" : "p");
+          pdf.addPage([wMm, hMm], wMm > hMm ? "l" : "p");
         }
-        pdf.addImage(img.dataUrl, "PNG", 0, 0, img.width, img.height);
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+        pdf.addImage(img.dataUrl, "PNG", 0, 0, pageW, pageH, undefined, "FAST");
       });
 
       const baseName =
@@ -762,19 +780,26 @@ export function ReceiptsWorkspace({
                       className="relative shrink-0"
                     >
                       <div
-                        ref={(el) => {
-                          pageRefs.current[pageIdx] = el;
-                        }}
                         style={{
                           width: dims.width,
                           height: dims.height,
                           transform: `scale(${previewZoom})`,
                           transformOrigin: "top left",
-                          backgroundImage: bg ? `url(${getDisplayUrl(bg)})` : undefined,
-                          backgroundSize: "100% 100%",
                         }}
-                        className="relative bg-white shadow-lg border border-border/70 overflow-hidden"
+                        className="shadow-lg border border-border/70"
                       >
+                        <div
+                          ref={(el) => {
+                            pageRefs.current[pageIdx] = el;
+                          }}
+                          style={{
+                            width: dims.width,
+                            height: dims.height,
+                            backgroundImage: bg ? `url(${getDisplayUrl(bg)})` : undefined,
+                            backgroundSize: "100% 100%",
+                          }}
+                          className="relative bg-white overflow-hidden"
+                        >
                         {fieldsOnPage.map((field) => {
                           const resizable = isFieldResizable(field.type);
                           const text = resolveFieldText(
@@ -872,6 +897,7 @@ export function ReceiptsWorkspace({
                             </div>
                           );
                         })}
+                        </div>
                       </div>
                     </div>
                   );
