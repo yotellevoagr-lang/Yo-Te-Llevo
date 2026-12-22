@@ -19,6 +19,7 @@ import {
   runTransaction,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { trackActiveListener } from './dev-telemetry';
 import type {
   CommunityPost,
   CommunityComment,
@@ -234,9 +235,11 @@ export function subscribeToCommunityPosts(
     );
   }
 
-  return onSnapshot(
+  const tracker = trackActiveListener(POSTS_COLLECTION, 'subscribeToCommunityPosts');
+  const unsub = onSnapshot(
     q,
     (snapshot) => {
+      tracker.recordPush(snapshot.docs.length);
       const posts = snapshot.docs.map((docSnap) => hydratePost(docSnap.id, docSnap.data()));
       callback(posts);
     },
@@ -245,6 +248,10 @@ export function subscribeToCommunityPosts(
       callback([]);
     }
   );
+  return () => {
+    tracker.detach();
+    unsub();
+  };
 }
 
 export async function addComment(

@@ -1,6 +1,7 @@
 "use client";
 
 import { db } from "@/lib/firebase";
+import { recordFirestoreOp, trackActiveListener } from "@/lib/dev-telemetry";
 import {
   collection,
   doc,
@@ -184,6 +185,7 @@ export async function getLiveTrafficSummary(): Promise<LiveTrafficSummary> {
     todayStart.setHours(0, 0, 0, 0);
     const todayTs = Timestamp.fromDate(todayStart);
 
+    const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
     const [activeSnap, viewsSnap] = await Promise.all([
       getCountFromServer(
         query(collection(db, "presence"), where("lastSeen", ">=", fiveMinutesAgo))
@@ -192,6 +194,14 @@ export async function getLiveTrafficSummary(): Promise<LiveTrafficSummary> {
         query(collection(db, "page_views"), where("timestamp", ">=", todayTs))
       ),
     ]);
+    const durationMs = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt);
+    recordFirestoreOp({
+      kind: "aggregate_read",
+      collection: "presence+page_views",
+      source: "getLiveTrafficSummary",
+      docCount: 2,
+      durationMs,
+    });
 
     return {
       activeUsersCount: activeSnap.data().count || 0,
@@ -219,9 +229,11 @@ export function subscribeToActiveUsers(
     orderBy("lastSeen", "desc"),
     limit(50)
   );
-  return onSnapshot(
+  const tracker = trackActiveListener("presence", "subscribeToActiveUsers");
+  const unsub = onSnapshot(
     q,
     (snap) => {
+      tracker.recordPush(snap.docs.length);
       const cutoff = Date.now() - ACTIVE_WINDOW_MS;
       const active = snap.docs
         .map((d) => ({ ...d.data(), sessionId: d.id } as PresenceData))
@@ -232,10 +244,20 @@ export function subscribeToActiveUsers(
       callback(active);
     },
     (err) => {
+      recordFirestoreOp({
+        kind: "error",
+        collection: "presence",
+        source: "subscribeToActiveUsers",
+        errorMessage: err?.message || String(err),
+      });
       onError?.(err);
       callback([]);
     }
   );
+  return () => {
+    tracker.detach();
+    unsub();
+  };
 }
 
 /**
@@ -255,16 +277,28 @@ export function subscribeToRecentPageViews(
     orderBy("timestamp", "desc"),
     limit(safeLimit)
   );
-  return onSnapshot(
+  const tracker = trackActiveListener("page_views", "subscribeToRecentPageViews");
+  const unsub = onSnapshot(
     q,
     (snap) => {
+      tracker.recordPush(snap.docs.length);
       callback(snap.docs.map((d) => ({ ...d.data(), id: d.id } as PageViewData)));
     },
     (err) => {
+      recordFirestoreOp({
+        kind: "error",
+        collection: "page_views",
+        source: "subscribeToRecentPageViews",
+        errorMessage: err?.message || String(err),
+      });
       onError?.(err);
       callback([]);
     }
   );
+  return () => {
+    tracker.detach();
+    unsub();
+  };
 }
 
 /**

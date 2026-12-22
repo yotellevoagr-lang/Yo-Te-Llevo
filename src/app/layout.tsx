@@ -14,6 +14,7 @@ import { PageTracker } from '@/components/page-tracker';
 import { CookieConsent } from '@/components/cookie-consent';
 import { CustomScrollbar } from '@/components/custom-scrollbar';
 import { PwaServiceWorkerRegister } from '@/components/pwa-service-worker-register';
+import { DevTelemetryMonitor } from '@/components/dev-telemetry-monitor';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -65,6 +66,7 @@ export default function RootLayout({
             <AuthProvider>
               <DynamicTheme />
               <PwaServiceWorkerRegister />
+              <DevTelemetryMonitor />
               <FirebaseMessaging />
               <PageTracker />
               <CustomScrollbar />

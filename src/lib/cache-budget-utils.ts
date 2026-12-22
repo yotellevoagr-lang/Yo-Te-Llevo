@@ -2,7 +2,17 @@ export const MAX_LOCALSTORAGE_COLLECTION_CHARS = 650_000;
 export const MAX_LOCALSTORAGE_DOC_CHARS = 250_000;
 export const FRESH_MEMORY_TTL_MS = 10 * 60_000; // 10 minutes in RAM with zero Firestore reads
 export const FRESH_LOCALSTORAGE_TTL_MS = 5 * 60_000; // 5 minutes across page reloads/tabs with zero reads
+export const FRESH_IDB_TTL_MS = 10 * 60_000; // 10 minutes in IndexedDB across reloads for oversized collections
 export const STALE_MEMORY_TTL_MS = 30 * 60_000; // 30 minutes SWR window
+export const STALE_IDB_TTL_MS = 30 * 60_000; // 30 minutes SWR window for IndexedDB cache
+
+const PUBLIC_IDB_CACHE_COLLECTIONS = new Set<string>([
+  'tours',
+  'flyers',
+  'boarding_points',
+  'pensions',
+  'room_types',
+]);
 
 export type LocalStoragePersistResult =
   | 'stored'
@@ -130,6 +140,63 @@ export function evaluateCacheReadStrategy(input: CacheReadInput): CacheReadStrat
   }
 
   return 'network_wait';
+}
+
+export type IndexedDbCacheDecision =
+  | 'idb_fresh'
+  | 'swr_idb'
+  | 'network_wait'
+  | 'offline_fallback';
+
+/**
+ * Evaluates whether an IndexedDB collection snapshot (used for oversized collections >650KB
+ * like `tours`, `reservations`, and `passengers`) can satisfy a reload with 0 Firestore reads.
+ */
+export function evaluateIndexedDbCacheDecision(input: {
+  forceRefresh: boolean;
+  isOfflineOrUnavailable: boolean;
+  hasValue: boolean;
+  ageMs: number | null;
+  freshTtlMs?: number;
+  staleTtlMs?: number;
+}): IndexedDbCacheDecision {
+  const freshTtl = input.freshTtlMs ?? FRESH_IDB_TTL_MS;
+  const staleTtl = input.staleTtlMs ?? STALE_IDB_TTL_MS;
+
+  if (input.isOfflineOrUnavailable) {
+    return 'offline_fallback';
+  }
+
+  if (input.forceRefresh || !input.hasValue || typeof input.ageMs !== 'number' || input.ageMs < 0) {
+    return 'network_wait';
+  }
+
+  if (input.ageMs < freshTtl) {
+    return 'idb_fresh';
+  }
+
+  if (input.ageMs < staleTtl) {
+    return 'swr_idb';
+  }
+
+  return 'network_wait';
+}
+
+/**
+ * Security boundary for IndexedDB collection caching:
+ * - Public catalog collections (`tours`, `flyers`, etc.) can be cached for all visitors.
+ * - Staff/PII collections (`reservations`, `passengers`, `employees`, etc.) may ONLY be read/written
+ *   in IndexedDB during an authenticated staff session (`admin`/`employee`) or active staff offline vault.
+ */
+export function canPersistCollectionToIndexedDb(
+  collectionName: string,
+  isStaff: boolean,
+  isStaffVaultActive: boolean
+): boolean {
+  if (PUBLIC_IDB_CACHE_COLLECTIONS.has(collectionName)) {
+    return true;
+  }
+  return isStaff || isStaffVaultActive;
 }
 
 export function shouldSkipBackgroundPrefetch(params: {

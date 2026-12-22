@@ -605,3 +605,21 @@ html[data-theme-variant="dark-plum"] {
   }
 }
 
+/* Secret programmer trigger: couples dynamically to ANY active theme with a subtle tonal shift */
+.ytl-chameleon-trigger {
+  background-color: hsl(var(--background));
+  background-color: color-mix(in oklch, hsl(var(--background)) 94.5%, hsl(var(--primary)) 5.5%);
+  border: 1px solid color-mix(in oklch, hsl(var(--background)) 92%, hsl(var(--foreground)) 8%);
+  transition: background-color 220ms ease, border-color 220ms ease;
+}
+
+.ytl-chameleon-trigger:hover {
+  background-color: color-mix(in oklch, hsl(var(--background)) 91%, hsl(var(--primary)) 9%);
+  border-color: color-mix(in oklch, hsl(var(--background)) 87.5%, hsl(var(--foreground)) 12.5%);
+}
+
+.ytl-chameleon-trigger-dot {
+  background-color: color-mix(in oklch, hsl(var(--background)) 88%, hsl(var(--primary)) 12%);
+}
+
+

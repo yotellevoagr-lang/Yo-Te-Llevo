@@ -78,7 +78,7 @@ function CategoryIcon({ category, priority }: { category: NotificationCategory; 
 export function ClientNotificationBell() {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, securityPolicies } = useAuth();
+  const { user, userRole, securityPolicies } = useAuth();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<ClientFilter>("all");
@@ -99,13 +99,14 @@ export function ClientNotificationBell() {
   userRef.current = user;
   policiesRef.current = securityPolicies;
   const userId = user?.id ?? "";
+  const isClientSession = Boolean(userId && userRole === "client");
 
   const loadNotifications = useCallback(async () => {
     setLoading(true);
     try {
       const [tours, reservations, generalSettings, manual] = await Promise.all([
         getAllFromCollection_client<Tour>("tours").catch(() => [] as Tour[]),
-        userId
+        isClientSession
           ? getReservationsForPassenger(userId).catch(() => [] as Reservation[])
           : Promise.resolve([] as Reservation[]),
         getDocumentById<GeneralSettings>("settings", "general").catch(() => null),
@@ -124,7 +125,7 @@ export function ClientNotificationBell() {
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, isClientSession]);
 
   useEffect(() => {
     loadNotifications();

@@ -306,5 +306,22 @@ service cloud.firestore {
       allow create: if isSignedIn();
       allow update, delete: if isAdmin();
     }
+
+    // ==========================================
+    // BÓVEDA SECRETA DE PROGRAMADOR (solo Admin)
+    // ==========================================
+
+    match /dev_panel_auth/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['version', 'salt', 'hash', 'createdAt', 'updatedAt']) &&
+        request.resource.data.version == 1 &&
+        request.resource.data.salt is string &&
+        request.resource.data.salt.size() >= 16 &&
+        request.resource.data.salt.size() <= 128 &&
+        request.resource.data.hash is string &&
+        request.resource.data.hash.size() == 128;
+      allow delete: if isAdmin();
+    }
   }
 }

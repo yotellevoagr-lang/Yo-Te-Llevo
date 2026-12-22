@@ -1,6 +1,7 @@
 import { collection, addDoc, getDocs, query, orderBy, limit, deleteDoc, doc } from 'firebase/firestore';
 import { db } from './firebase';
 import type { ManualNotificationDoc } from './notifications-utils';
+import { recordFirestoreOp } from './dev-telemetry';
 
 const NOTIFICATIONS_COLLECTION = 'notifications';
 
@@ -42,7 +43,57 @@ export function saveNotificationState(scope: string, state: NotificationLocalSta
 }
 
 const MANUAL_NOTIF_CACHE_TTL_MS = 5 * 60_000;
+const MANUAL_NOTIF_LS_KEY = 'ytl_cache_manual_notifs_v1';
 let manualNotifCache: { data: ManualNotificationDoc[]; ts: number; maxItems: number } | null = null;
+let inFlightManualNotifFetch: { promise: Promise<ManualNotificationDoc[]>; maxItems: number } | null = null;
+
+function readManualNotifsFromLocalStorage(
+  maxItems: number
+): { data: ManualNotificationDoc[]; ts: number; maxItems: number } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(MANUAL_NOTIF_LS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      data?: ManualNotificationDoc[];
+      ts?: number;
+      maxItems?: number;
+    };
+    if (
+      !Array.isArray(parsed.data) ||
+      typeof parsed.ts !== 'number' ||
+      typeof parsed.maxItems !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.maxItems < maxItems) return null;
+    if (Date.now() - parsed.ts >= MANUAL_NOTIF_CACHE_TTL_MS) return null;
+    return { data: parsed.data, ts: parsed.ts, maxItems: parsed.maxItems };
+  } catch {
+    return null;
+  }
+}
+
+function writeManualNotifsToLocalStorage(
+  data: ManualNotificationDoc[],
+  ts: number,
+  maxItems: number
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(MANUAL_NOTIF_LS_KEY, JSON.stringify({ data, ts, maxItems }));
+  } catch {}
+}
+
+function clearManualNotifsCache(): void {
+  manualNotifCache = null;
+  inFlightManualNotifFetch = null;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(MANUAL_NOTIF_LS_KEY);
+    } catch {}
+  }
+}
 
 export async function fetchManualNotifications(
   maxItems = 25,
@@ -55,24 +106,73 @@ export async function fetchManualNotifications(
     manualNotifCache.maxItems >= maxItems &&
     Date.now() - manualNotifCache.ts < MANUAL_NOTIF_CACHE_TTL_MS
   ) {
+    recordFirestoreOp({
+      kind: 'cache_hit_ram',
+      collection: NOTIFICATIONS_COLLECTION,
+      source: 'fetchManualNotifications',
+      docCount: manualNotifCache.data.length,
+    });
     return manualNotifCache.data.slice(0, maxItems);
   }
-  try {
-    const q = query(
-      collection(db, NOTIFICATIONS_COLLECTION),
-      orderBy('createdAt', 'desc'),
-      limit(maxItems)
-    );
-    const snap = await getDocs(q);
-    const rows = snap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<ManualNotificationDoc, 'id'>),
-    }));
-    manualNotifCache = { data: rows, ts: Date.now(), maxItems };
-    return rows;
-  } catch {
-    return manualNotifCache?.data.slice(0, maxItems) ?? [];
+
+  if (!forceRefresh) {
+    const lsCached = readManualNotifsFromLocalStorage(maxItems);
+    if (lsCached) {
+      manualNotifCache = lsCached;
+      recordFirestoreOp({
+        kind: 'cache_hit_ls',
+        collection: NOTIFICATIONS_COLLECTION,
+        source: 'fetchManualNotifications',
+        docCount: lsCached.data.length,
+      });
+      return lsCached.data.slice(0, maxItems);
+    }
   }
+
+  // Deduplicate simultaneous calls (e.g. desktop + mobile notification bells mounting together)
+  if (!forceRefresh && inFlightManualNotifFetch && inFlightManualNotifFetch.maxItems >= maxItems) {
+    const shared = await inFlightManualNotifFetch.promise;
+    return shared.slice(0, maxItems);
+  }
+
+  const fetchLimit = Math.max(maxItems, 25);
+  const promise = (async (): Promise<ManualNotificationDoc[]> => {
+    try {
+      const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const q = query(
+        collection(db, NOTIFICATIONS_COLLECTION),
+        orderBy('createdAt', 'desc'),
+        limit(fetchLimit)
+      );
+      const snap = await getDocs(q);
+      const rows = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ManualNotificationDoc, 'id'>),
+      }));
+      recordFirestoreOp({
+        kind: 'network_read',
+        collection: NOTIFICATIONS_COLLECTION,
+        source: 'fetchManualNotifications',
+        docCount: snap.docs.length,
+        durationMs: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+        forceRefresh,
+      });
+      const now = Date.now();
+      manualNotifCache = { data: rows, ts: now, maxItems: fetchLimit };
+      writeManualNotifsToLocalStorage(rows, now, fetchLimit);
+      return rows;
+    } catch {
+      return manualNotifCache?.data ?? [];
+    } finally {
+      if (inFlightManualNotifFetch?.promise === promise) {
+        inFlightManualNotifFetch = null;
+      }
+    }
+  })();
+
+  inFlightManualNotifFetch = { promise, maxItems: fetchLimit };
+  const result = await promise;
+  return result.slice(0, maxItems);
 }
 
 export async function publishManualNotification(
@@ -96,7 +196,7 @@ export async function publishManualNotification(
     Object.entries(cleanPayload).filter(([, v]) => v !== undefined)
   );
   const ref = await addDoc(collection(db, NOTIFICATIONS_COLLECTION), firestoreData);
-  manualNotifCache = null;
+  clearManualNotifsCache();
   return { id: ref.id, ...cleanPayload };
 }
 
@@ -104,6 +204,6 @@ export async function deleteManualNotification(id: string): Promise<void> {
   if (!db) return;
   try {
     await deleteDoc(doc(db, NOTIFICATIONS_COLLECTION, id));
-    manualNotifCache = null;
+    clearManualNotifsCache();
   } catch {}
 }

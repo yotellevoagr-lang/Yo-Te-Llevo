@@ -82,6 +82,7 @@ const OfflineDevicesPanel = dynamic(
     () => import("@/components/admin/settings/offline-devices-panel").then((m) => m.OfflineDevicesPanel),
     { ssr: false }
 );
+import { SecretDevTrigger } from "@/components/admin/settings/secret-dev-trigger"
 
 const fileToDataUrl = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -207,10 +208,6 @@ export default function SettingsPage() {
     const router = useRouter();
 
     const [isClient, setIsClient] = useState(false);
-    const [showDevDialog, setShowDevDialog] = useState(false);
-    const [devPassword, setDevPassword] = useState('');
-    const [devPasswordError, setDevPasswordError] = useState(false);
-    const [showDevPassword, setShowDevPassword] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState<string | null>(null);
     
@@ -3039,17 +3036,7 @@ export default function SettingsPage() {
             })}
         </Accordion>
 
-        <div className="flex justify-end pt-4">
-            <Button
-                variant="ghost"
-                size="icon"
-                className="w-10 h-10 rounded-full text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                title="Acceso panel de programador"
-                onClick={() => { setShowDevDialog(true); setDevPassword(''); setDevPasswordError(false); }}
-            >
-                <Shield className="w-5 h-5" />
-            </Button>
-        </div>
+        <SecretDevTrigger />
 
       <ChangeCredentialsDialog adminUser={adminUser} onUpdate={handleAdminUserUpdate} isOpen={isCredentialsDialogOpen} onOpenChange={setIsCredentialsDialogOpen}/>
 
@@ -3088,56 +3075,6 @@ export default function SettingsPage() {
               }}
             >
               Eliminar definitivamente
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showDevDialog} onOpenChange={open => { setShowDevDialog(open); if (!open) { setDevPassword(''); setDevPasswordError(false); } }}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><Shield className="w-5 h-5 text-primary"/> Panel de Programador</DialogTitle>
-            <DialogDescription>Ingresá la contraseña de acceso para continuar.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <div className="relative">
-              <Input
-                type={showDevPassword ? 'text' : 'password'}
-                placeholder="Contraseña"
-                value={devPassword}
-                onChange={e => { setDevPassword(e.target.value); setDevPasswordError(false); }}
-                onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                        if (devPassword === '@Vector2016') {
-                            sessionStorage.setItem('ytl_dev_access', '1');
-                            setShowDevDialog(false);
-                            router.push('/dev/panel');
-                        } else {
-                            setDevPasswordError(true);
-                        }
-                    }
-                }}
-                className={devPasswordError ? 'border-destructive' : ''}
-                autoFocus
-              />
-              <Button variant="ghost" size="icon" className="absolute right-1 top-1 h-7 w-7" onClick={() => setShowDevPassword(p => !p)}>
-                {showDevPassword ? <EyeOff className="w-4 h-4"/> : <Eye className="w-4 h-4"/>}
-              </Button>
-            </div>
-            {devPasswordError && <p className="text-sm text-destructive">Contraseña incorrecta.</p>}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDevDialog(false)}>Cancelar</Button>
-            <Button onClick={() => {
-                if (devPassword === '@Vector2016') {
-                    sessionStorage.setItem('ytl_dev_access', '1');
-                    setShowDevDialog(false);
-                    router.push('/dev/panel');
-                } else {
-                    setDevPasswordError(true);
-                }
-            }}>
-                <Shield className="w-4 h-4 mr-2"/> Ingresar
             </Button>
           </DialogFooter>
         </DialogContent>

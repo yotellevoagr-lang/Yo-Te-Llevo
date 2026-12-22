@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from "react"
 import dynamic from "next/dynamic";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { trackActiveListener } from "@/lib/dev-telemetry";
 import {
   Accordion,
   AccordionContent,
@@ -260,9 +261,11 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
         collection(db, "reservations"),
         where("tripId", "==", selectedTripId)
       );
+      const tracker = trackActiveListener("reservations", `checkin:${selectedTripId}`);
       const unsub = onSnapshot(
         q,
         (snap) => {
+          tracker.recordPush(snap.docs.length);
           const updatedMap = new Map<string, Reservation>();
           snap.forEach((docSnap) => {
             updatedMap.set(docSnap.id, {
@@ -280,7 +283,10 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
           // Silently ignore snapshot errors when offline; local cache handles updates
         }
       );
-      return () => unsub();
+      return () => {
+        tracker.detach();
+        unsub();
+      };
     } catch {
       return undefined;
     }

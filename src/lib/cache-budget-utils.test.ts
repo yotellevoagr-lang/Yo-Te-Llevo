@@ -4,9 +4,13 @@ import {
   MAX_LOCALSTORAGE_COLLECTION_CHARS,
   FRESH_MEMORY_TTL_MS,
   FRESH_LOCALSTORAGE_TTL_MS,
+  FRESH_IDB_TTL_MS,
+  STALE_IDB_TTL_MS,
   canPersistPayloadToLocalStorage,
   safePersistLocalStorageEntry,
   evaluateCacheReadStrategy,
+  evaluateIndexedDbCacheDecision,
+  canPersistCollectionToIndexedDb,
   shouldSkipBackgroundPrefetch,
   type StorageLike,
 } from './cache-budget-utils';
@@ -173,3 +177,66 @@ test('shouldSkipBackgroundPrefetch skips collections already cached in RAM or ma
     false
   );
 });
+
+test('evaluateIndexedDbCacheDecision serves fresh IDB (0 reads), SWR IDB, and honors forceRefresh', () => {
+  assert.equal(
+    evaluateIndexedDbCacheDecision({
+      forceRefresh: false,
+      isOfflineOrUnavailable: false,
+      hasValue: true,
+      ageMs: FRESH_IDB_TTL_MS - 5_000,
+    }),
+    'idb_fresh'
+  );
+
+  assert.equal(
+    evaluateIndexedDbCacheDecision({
+      forceRefresh: false,
+      isOfflineOrUnavailable: false,
+      hasValue: true,
+      ageMs: FRESH_IDB_TTL_MS + 60_000,
+    }),
+    'swr_idb'
+  );
+
+  assert.equal(
+    evaluateIndexedDbCacheDecision({
+      forceRefresh: false,
+      isOfflineOrUnavailable: false,
+      hasValue: true,
+      ageMs: STALE_IDB_TTL_MS + 1_000,
+    }),
+    'network_wait'
+  );
+
+  assert.equal(
+    evaluateIndexedDbCacheDecision({
+      forceRefresh: true,
+      isOfflineOrUnavailable: false,
+      hasValue: true,
+      ageMs: 1_000,
+    }),
+    'network_wait'
+  );
+
+  assert.equal(
+    evaluateIndexedDbCacheDecision({
+      forceRefresh: false,
+      isOfflineOrUnavailable: true,
+      hasValue: true,
+      ageMs: STALE_IDB_TTL_MS + 999_999,
+    }),
+    'offline_fallback'
+  );
+});
+
+test('canPersistCollectionToIndexedDb isolates staff PII from public visitors', () => {
+  assert.equal(canPersistCollectionToIndexedDb('tours', false, false), true);
+  assert.equal(canPersistCollectionToIndexedDb('flyers', false, false), true);
+  assert.equal(canPersistCollectionToIndexedDb('passengers', false, false), false);
+  assert.equal(canPersistCollectionToIndexedDb('reservations', false, false), false);
+  assert.equal(canPersistCollectionToIndexedDb('passengers', true, false), true);
+  assert.equal(canPersistCollectionToIndexedDb('reservations', true, false), true);
+  assert.equal(canPersistCollectionToIndexedDb('reservations', false, true), true);
+});
+

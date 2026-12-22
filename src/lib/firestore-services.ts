@@ -4,18 +4,24 @@ import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailA
 import type { Tour, Passenger, Reservation, Seller, Employee, CommissionSettings, GeneralSettings, ChatbotNode, AccountTwoFactorConfig } from "./types";
 import { normalizeTwoFactorConfigForSave } from "./two-factor-shared";
 import {
+    FRESH_IDB_TTL_MS,
     FRESH_LOCALSTORAGE_TTL_MS,
     FRESH_MEMORY_TTL_MS,
     MAX_LOCALSTORAGE_COLLECTION_CHARS,
     MAX_LOCALSTORAGE_DOC_CHARS,
+    STALE_IDB_TTL_MS,
     STALE_MEMORY_TTL_MS,
+    canPersistCollectionToIndexedDb,
     evaluateCacheReadStrategy,
+    evaluateIndexedDbCacheDecision,
     safePersistLocalStorageEntry,
     shouldSkipBackgroundPrefetch,
 } from "./cache-budget-utils";
 import {
     isStaffOfflineVaultActiveSync,
+    vaultDeleteCollection,
     vaultGetCollection,
+    vaultGetCollectionWithMeta,
     vaultSetCollection,
     vaultGetDoc,
     vaultSetDoc,
@@ -34,6 +40,7 @@ import {
     type OfflineSyncMutation,
     type OfflineUserRole,
 } from "./offline-vault-utils";
+import { recordFirestoreOp } from "./dev-telemetry";
 
 // --- Offline Cache & Sync Queue Engine ---
 
@@ -942,18 +949,54 @@ function startCollectionNetworkFetch<T extends { id: string }>(
 
     let fetchPromise = inFlightColFetches.get(collectionName) as Promise<T[]> | undefined;
     if (!fetchPromise) {
+        const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
         fetchPromise = getDocs(collection(db, collectionName)).then(querySnapshot => {
             deniedCollectionsCache.delete(collectionName);
             const items = querySnapshot.docs.map(d => ({ id: d.id, ...d.data() } as T));
+            const durationMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+            recordFirestoreOp({
+                kind: 'network_read',
+                collection: collectionName,
+                source: 'getAllFromCollection',
+                docCount: querySnapshot.docs.length,
+                durationMs,
+                forceRefresh,
+            });
             const merged = mergeWithOfflineQueue(collectionName, items);
             memoryColCache.set(collectionName, { data: merged, timestamp: Date.now() });
             setCachedCollection(collectionName, merged);
-            if (isStaffOfflineVaultActiveSync()) {
-                void vaultSetCollection(collectionName, merged);
+            const staff = isStaffSession();
+            const vaultActive = isStaffOfflineVaultActiveSync();
+            if (canPersistCollectionToIndexedDb(collectionName, staff, vaultActive)) {
+                const shouldPersistToIdb =
+                    vaultActive ||
+                    oversizedLocalStorageCollections.has(collectionName) ||
+                    collectionName === 'tours' ||
+                    collectionName === 'reservations' ||
+                    collectionName === 'passengers';
+                if (shouldPersistToIdb) {
+                    if (staff || vaultActive) {
+                        void vaultSetCollection(collectionName, merged);
+                    } else {
+                        // Public/client cache uses a separate namespace so staff never receive client-filtered rows
+                        const publicFiltered = filterItemsForActiveCache(collectionName, merged);
+                        void vaultSetCollection(`${collectionName}__public`, publicFiltered);
+                    }
+                }
             }
             return merged;
         }).catch(err => {
             const code = err?.code || err?.message || String(err);
+            const durationMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+            recordFirestoreOp({
+                kind: 'error',
+                collection: collectionName,
+                source: 'getAllFromCollection',
+                docCount: 0,
+                durationMs,
+                forceRefresh,
+                errorMessage: String(code),
+            });
             if (code === 'permission-denied') {
                 deniedCollectionsCache.set(collectionName, Date.now());
                 return [] as T[];
@@ -988,8 +1031,19 @@ function startDocNetworkFetch<T>(
     let fetchPromise = inFlightDocFetches.get(cacheKey) as Promise<T | null> | undefined;
     if (!fetchPromise) {
         const docRef = doc(db, collectionName, id);
+        const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
         fetchPromise = getDoc(docRef).then(docSnap => {
             deniedDocsCache.delete(cacheKey);
+            const durationMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+            recordFirestoreOp({
+                kind: 'network_read',
+                collection: collectionName,
+                docId: id,
+                source: 'getDocumentById',
+                docCount: docSnap.exists() ? 1 : 0,
+                durationMs,
+                forceRefresh,
+            });
             if (docSnap.exists()) {
                 const data = { id: docSnap.id, ...docSnap.data() } as T;
                 memoryDocCache.set(cacheKey, { data, timestamp: Date.now() });
@@ -1014,6 +1068,17 @@ function startDocNetworkFetch<T>(
             return null;
         }).catch(err => {
             const code = err?.code || err?.message || String(err);
+            const durationMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+            recordFirestoreOp({
+                kind: 'error',
+                collection: collectionName,
+                docId: id,
+                source: 'getDocumentById',
+                docCount: 0,
+                durationMs,
+                forceRefresh,
+                errorMessage: String(code),
+            });
             if (code === 'permission-denied') {
                 deniedDocsCache.set(cacheKey, Date.now());
                 return null;
@@ -1059,8 +1124,11 @@ export async function getAllFromCollection<T extends { id: string }>(
         if (mem) return mem.data as T[];
         const lsData = cached || getCachedCollection<T>(collectionName);
         if (lsData && lsData.length > 0) return lsData;
-        if (isStaffOfflineVaultActiveSync()) {
-            const idbData = await vaultGetCollection<T>(collectionName);
+        const staff = isStaffSession();
+        const vaultActive = isStaffOfflineVaultActiveSync();
+        if (canPersistCollectionToIndexedDb(collectionName, staff, vaultActive)) {
+            const idbKey = staff || vaultActive ? collectionName : `${collectionName}__public`;
+            const idbData = await vaultGetCollection<T>(idbKey);
             if (idbData && idbData.length > 0) {
                 const merged = mergeWithOfflineQueue(collectionName, idbData);
                 memoryColCache.set(collectionName, { data: merged, timestamp: Date.now() });
@@ -1071,6 +1139,12 @@ export async function getAllFromCollection<T extends { id: string }>(
     }
 
     if (strategy === 'memory_fresh' && mem) {
+        recordFirestoreOp({
+            kind: 'cache_hit_ram',
+            collection: collectionName,
+            source: 'getAllFromCollection',
+            docCount: mem.data.length,
+        });
         return mem.data as T[];
     }
 
@@ -1079,6 +1153,12 @@ export async function getAllFromCollection<T extends { id: string }>(
         memoryColCache.set(collectionName, {
             data: cached,
             timestamp: Date.now() - (localStorageAgeMs ?? 0),
+        });
+        recordFirestoreOp({
+            kind: 'cache_hit_ls',
+            collection: collectionName,
+            source: 'getAllFromCollection',
+            docCount: cached.length,
         });
         return cached;
     }
@@ -1096,8 +1176,66 @@ export async function getAllFromCollection<T extends { id: string }>(
         return cached;
     }
 
+    // Check IndexedDB persistent cache before going to Firestore (critical for >650KB collections
+    // like `tours`, `reservations`, and `passengers` that exceed localStorage limits)
+    let idbFallbackItems: T[] | null = null;
+    if (!forceRefresh && isBrowser()) {
+        const staff = isStaffSession();
+        const vaultActive = isStaffOfflineVaultActiveSync();
+        if (canPersistCollectionToIndexedDb(collectionName, staff, vaultActive)) {
+            const idbKey = staff || vaultActive ? collectionName : `${collectionName}__public`;
+            const idbRec = await vaultGetCollectionWithMeta<T>(idbKey);
+            if (idbRec && idbRec.items.length > 0) {
+                const ageMs = Math.max(0, Date.now() - idbRec.updatedAt);
+                const idbDecision = evaluateIndexedDbCacheDecision({
+                    forceRefresh,
+                    isOfflineOrUnavailable,
+                    hasValue: true,
+                    ageMs,
+                    freshTtlMs: FRESH_IDB_TTL_MS,
+                    staleTtlMs: STALE_IDB_TTL_MS,
+                });
+                const mergedIdb = mergeWithOfflineQueue(collectionName, idbRec.items);
+                const finalIdb =
+                    !staff && collectionName === 'tours'
+                        ? (mergedIdb.filter(isTourAvailableForClient) as T[])
+                        : mergedIdb;
+                idbFallbackItems = finalIdb;
+
+                if (idbDecision === 'idb_fresh' && finalIdb.length > 0) {
+                    memoryColCache.set(collectionName, {
+                        data: finalIdb,
+                        timestamp: idbRec.updatedAt,
+                    });
+                    recordFirestoreOp({
+                        kind: 'cache_hit_vault',
+                        collection: collectionName,
+                        source: 'getAllFromCollection',
+                        docCount: finalIdb.length,
+                    });
+                    return finalIdb;
+                }
+
+                if (idbDecision === 'swr_idb' && finalIdb.length > 0) {
+                    memoryColCache.set(collectionName, {
+                        data: finalIdb,
+                        timestamp: Date.now() - MEMORY_CACHE_TTL_MS,
+                    });
+                    recordFirestoreOp({
+                        kind: 'cache_hit_vault',
+                        collection: collectionName,
+                        source: 'getAllFromCollection',
+                        docCount: finalIdb.length,
+                    });
+                    startCollectionNetworkFetch<T>(collectionName, false);
+                    return finalIdb;
+                }
+            }
+        }
+    }
+
     const fetchPromise = startCollectionNetworkFetch<T>(collectionName, forceRefresh);
-    const fallbackData = mem?.data || cached || null;
+    const fallbackData = mem?.data || cached || idbFallbackItems || null;
     const timeoutMs = !forceRefresh && fallbackData && fallbackData.length > 0 ? 2500 : 12000;
     const result = await raceTimeout(fetchPromise, timeoutMs);
     if (result === TIMEOUT_SYMBOL) {
@@ -1145,9 +1283,19 @@ export async function getReservationsByTripId(
     }
 
     try {
+        const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const q = query(collection(db, 'reservations'), where('tripId', '==', tripId));
         const snap = await getDocs(q);
         const rows = snap.docs.map(d => ({ id: d.id, ...d.data() } as Reservation));
+        recordFirestoreOp({
+            kind: 'network_read',
+            collection: 'reservations',
+            docId: `tripId=${tripId}`,
+            source: 'getReservationsByTripId',
+            docCount: snap.docs.length,
+            durationMs: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+            forceRefresh: force,
+        });
         targetedTripReservationsCache.set(tripId, { data: rows, ts: Date.now() });
         return rows;
     } catch {
@@ -1218,12 +1366,22 @@ export async function getReservationsForPassenger(
     }
 
     try {
+        const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const q = query(
             collection(db, 'reservations'),
             where('passengerIds', 'array-contains', passengerId)
         );
         const snap = await getDocs(q);
         const rows = snap.docs.map(d => ({ id: d.id, ...d.data() } as Reservation));
+        recordFirestoreOp({
+            kind: 'network_read',
+            collection: 'reservations',
+            docId: `passenger=${passengerId}`,
+            source: 'getReservationsForPassenger',
+            docCount: snap.docs.length,
+            durationMs: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+            forceRefresh: force,
+        });
         targetedPassengerReservationsCache.set(passengerId, { data: rows, ts: Date.now() });
         return rows;
     } catch {
@@ -1305,6 +1463,13 @@ export async function getDocumentById<T>(
     }
 
     if (strategy === 'memory_fresh' && mem) {
+        recordFirestoreOp({
+            kind: 'cache_hit_ram',
+            collection: collectionName,
+            docId: id,
+            source: 'getDocumentById',
+            docCount: 1,
+        });
         return mem.data as T | null;
     }
 
@@ -1312,6 +1477,13 @@ export async function getDocumentById<T>(
         memoryDocCache.set(cacheKey, {
             data: cached,
             timestamp: Date.now() - (localStorageAgeMs ?? 0),
+        });
+        recordFirestoreOp({
+            kind: 'cache_hit_ls',
+            collection: collectionName,
+            docId: id,
+            source: 'getDocumentById',
+            docCount: 1,
         });
         return cached;
     }
@@ -1361,11 +1533,12 @@ export async function saveDocument<T extends object>(collectionName: string, dat
     const cleanedData = removeUndefined(dataWithoutId);
     const finalId = docId || (data as any)?.id || generateDocumentId(collectionName);
 
-    // 1. Optimistically update RAM, localStorage & IndexedDB staff vault immediately so subsequent reads are 0ms
+    // 1. Optimistically update RAM, localStorage & IndexedDB immediately so subsequent reads are 0ms
     upsertMemoryCacheEntry(collectionName, finalId, cleanedData);
     upsertCachedDoc(collectionName, finalId, cleanedData);
-    if (isStaffOfflineVaultActiveSync()) {
-        void vaultUpsertDocInCollection(collectionName, finalId, cleanedData);
+    void vaultUpsertDocInCollection(collectionName, finalId, cleanedData);
+    if (collectionName === 'tours' || collectionName === 'flyers') {
+        void vaultDeleteCollection(`${collectionName}__public`);
     }
 
     // 2. If offline or no valid Firebase config, queue for sync and return immediately without blocking
@@ -1380,10 +1553,20 @@ export async function saveDocument<T extends object>(collectionName: string, dat
 
     // 3. Online: try to persist to Firestore with a fast timeout so flaky connections never hang the UI
     const docRef = doc(db, collectionName, finalId);
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const writePromise = setDoc(docRef, cleanedData, { merge: true });
     writePromise.catch(() => {});
 
     const result = await raceTimeout(writePromise, NETWORK_TIMEOUT_MS);
+    const durationMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+    recordFirestoreOp({
+        kind: 'write',
+        collection: collectionName,
+        docId: finalId,
+        source: 'saveDocument',
+        docCount: 1,
+        durationMs,
+    });
     if (result === TIMEOUT_SYMBOL) {
         enqueueOfflineMutation('save', collectionName, finalId, cleanedData);
     } else {
@@ -1432,6 +1615,23 @@ export function clearCachedUserProfiles(userId?: string): void {
         }
         for (const k of toRemove) {
             localStorage.removeItem(k);
+        }
+        // On full logout (no specific userId), wipe cached staff PII collections from IndexedDB
+        // unless this device explicitly has an authorized Staff Offline Vault active.
+        if (!userId && !isStaffOfflineVaultActiveSync()) {
+            const piiCols = [
+                'reservations',
+                'passengers',
+                'employees',
+                'admin',
+                'sellers',
+                'custom_expenses',
+                'external_commissions',
+                'excursion_incomes',
+            ];
+            for (const col of piiCols) {
+                void vaultDeleteCollection(col);
+            }
         }
     } catch {
         // Ignore storage access errors
@@ -1515,11 +1715,12 @@ export async function saveAccountTwoFactorConfig(params: {
 export async function deleteDocument(collectionName: string, id: string): Promise<void> {
     if (!id) return;
 
-    // 1. Optimistically remove from RAM, localStorage and IndexedDB staff vault immediately
+    // 1. Optimistically remove from RAM, localStorage and IndexedDB immediately
     removeMemoryCacheEntry(collectionName, id);
     removeCachedDoc(collectionName, id);
-    if (isStaffOfflineVaultActiveSync()) {
-        void vaultRemoveDocFromCollection(collectionName, id);
+    void vaultRemoveDocFromCollection(collectionName, id);
+    if (collectionName === 'tours' || collectionName === 'flyers') {
+        void vaultDeleteCollection(`${collectionName}__public`);
     }
 
     // 2. If offline, enqueue deletion and return immediately
@@ -1534,15 +1735,126 @@ export async function deleteDocument(collectionName: string, id: string): Promis
 
     // 3. Online: attempt delete with fast timeout
     const docRef = doc(db, collectionName, id);
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const delPromise = deleteDoc(docRef);
     delPromise.catch(() => {});
 
     const result = await raceTimeout(delPromise, NETWORK_TIMEOUT_MS);
+    const durationMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+    recordFirestoreOp({
+        kind: 'delete',
+        collection: collectionName,
+        docId: id,
+        source: 'deleteDocument',
+        docCount: 1,
+        durationMs,
+    });
     if (result === TIMEOUT_SYMBOL) {
         enqueueOfflineMutation('delete', collectionName, id);
     } else {
         removeOfflineQueueItem(collectionName, id);
     }
+}
+
+export interface RamCacheEntryInfo {
+    key: string;
+    type: 'collection' | 'document';
+    itemCount: number;
+    ageSeconds: number;
+    status: 'fresh' | 'stale' | 'expired';
+    oversizedForLocalStorage: boolean;
+}
+
+export function getFirestoreCacheDiagnostics(): {
+    entries: RamCacheEntryInfo[];
+    inFlightRequests: number;
+    deniedCollections: string[];
+} {
+    const now = Date.now();
+    const entries: RamCacheEntryInfo[] = [];
+
+    for (const [col, val] of memoryColCache.entries()) {
+        const ageMs = Math.max(0, now - val.timestamp);
+        entries.push({
+            key: col,
+            type: 'collection',
+            itemCount: Array.isArray(val.data) ? val.data.length : 0,
+            ageSeconds: Math.round(ageMs / 1000),
+            status: ageMs < MEMORY_CACHE_TTL_MS ? 'fresh' : ageMs < STALE_MEMORY_TTL_MS ? 'stale' : 'expired',
+            oversizedForLocalStorage: oversizedLocalStorageCollections.has(col),
+        });
+    }
+
+    for (const [docKey, val] of memoryDocCache.entries()) {
+        const ageMs = Math.max(0, now - val.timestamp);
+        entries.push({
+            key: docKey,
+            type: 'document',
+            itemCount: val.data ? 1 : 0,
+            ageSeconds: Math.round(ageMs / 1000),
+            status: ageMs < MEMORY_CACHE_TTL_MS ? 'fresh' : ageMs < STALE_MEMORY_TTL_MS ? 'stale' : 'expired',
+            oversizedForLocalStorage: false,
+        });
+    }
+
+    entries.sort((a, b) => a.ageSeconds - b.ageSeconds);
+    return {
+        entries,
+        inFlightRequests: inFlightColFetches.size + inFlightDocFetches.size,
+        deniedCollections: Array.from(deniedCollectionsCache.keys()),
+    };
+}
+
+export function clearFirestoreRamAndLocalCache(): number {
+    memoryColCache.clear();
+    memoryDocCache.clear();
+    inFlightColFetches.clear();
+    inFlightDocFetches.clear();
+    deniedCollectionsCache.clear();
+    deniedDocsCache.clear();
+    targetedTripReservationsCache.clear();
+    targetedUserPassengersCache.clear();
+    targetedPassengerReservationsCache.clear();
+
+    let removedLsKeys = 0;
+    if (isBrowser()) {
+        try {
+            const toRemove: string[] = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (
+                    k &&
+                    (k.startsWith(COL_CACHE_PREFIX) ||
+                        k.startsWith(DOC_CACHE_PREFIX) ||
+                        k.startsWith(COL_TS_PREFIX) ||
+                        k.startsWith(DOC_TS_PREFIX))
+                ) {
+                    toRemove.push(k);
+                }
+            }
+            toRemove.forEach((k) => {
+                localStorage.removeItem(k);
+                removedLsKeys++;
+            });
+            // Also clear transient IndexedDB collection cache when Staff Offline Vault is not active
+            if (!isStaffOfflineVaultActiveSync()) {
+                const transientIdbCols = [
+                    'tours',
+                    'tours__public',
+                    'flyers',
+                    'flyers__public',
+                    'reservations',
+                    'passengers',
+                    'employees',
+                    'sellers',
+                ];
+                for (const col of transientIdbCols) {
+                    void vaultDeleteCollection(col);
+                }
+            }
+        } catch {}
+    }
+    return removedLsKeys;
 }
 
 

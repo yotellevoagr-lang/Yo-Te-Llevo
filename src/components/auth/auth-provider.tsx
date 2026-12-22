@@ -267,11 +267,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const isDeviceOffline = typeof navigator !== 'undefined' && !navigator.onLine;
           let userData = null;
           if (!isDeviceOffline) {
-            if (role === 'admin') userData = await getDocumentById<Employee>('admin', userId, { forceRefresh: true });
+            if (role === 'admin') userData = await getDocumentById<Employee>('admin', userId);
             else if (role === 'employee')
-              userData = await getDocumentById<Employee>('employees', userId, { forceRefresh: true });
+              userData = await getDocumentById<Employee>('employees', userId);
             else if (role === 'client')
-              userData = await getDocumentById<Passenger>('passengers', userId, { forceRefresh: true });
+              userData = await getDocumentById<Passenger>('passengers', userId);
           } else {
             userData = cachedUser || (await vaultGetDoc<Passenger | Employee>(colName, userId));
           }

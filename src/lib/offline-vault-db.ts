@@ -282,7 +282,9 @@ export async function vaultSetMeta(key: string, value: any): Promise<void> {
 
 // --- Collections Store Operations ---
 
-export async function vaultGetCollection<T = any>(collectionName: string): Promise<T[] | null> {
+export async function vaultGetCollectionWithMeta<T = any>(
+  collectionName: string
+): Promise<{ items: T[]; updatedAt: number } | null> {
   const db = await openVaultDb();
   if (!db) return null;
   return new Promise((resolve) => {
@@ -295,11 +297,34 @@ export async function vaultGetCollection<T = any>(collectionName: string): Promi
           resolve(null);
           return;
         }
-        resolve(deserializeFromVault(rec.items) as T[]);
+        resolve({
+          items: deserializeFromVault(rec.items) as T[],
+          updatedAt: typeof rec.updatedAt === "number" ? rec.updatedAt : 0,
+        });
       };
       req.onerror = () => resolve(null);
     } catch {
       resolve(null);
+    }
+  });
+}
+
+export async function vaultGetCollection<T = any>(collectionName: string): Promise<T[] | null> {
+  const rec = await vaultGetCollectionWithMeta<T>(collectionName);
+  return rec ? rec.items : null;
+}
+
+export async function vaultDeleteCollection(collectionName: string): Promise<void> {
+  const db = await openVaultDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_COLLECTIONS, "readwrite");
+      tx.objectStore(STORE_COLLECTIONS).delete(collectionName);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
     }
   });
 }
@@ -387,11 +412,13 @@ export async function vaultUpsertDocInCollection(
   docId: string,
   partialData: Record<string, any>
 ): Promise<void> {
-  if (!isStaffOfflineVaultActiveSync()) return;
+  const vaultActive = isStaffOfflineVaultActiveSync();
   try {
-    const existingDoc = await vaultGetDoc<Record<string, any>>(collectionName, docId);
-    const mergedDoc = { ...(existingDoc || {}), ...partialData, id: docId };
-    await vaultSetDoc(collectionName, docId, mergedDoc);
+    if (vaultActive) {
+      const existingDoc = await vaultGetDoc<Record<string, any>>(collectionName, docId);
+      const mergedDoc = { ...(existingDoc || {}), ...partialData, id: docId };
+      await vaultSetDoc(collectionName, docId, mergedDoc);
+    }
 
     const existingCol = await vaultGetCollection<any>(collectionName);
     if (existingCol) {
@@ -399,7 +426,7 @@ export async function vaultUpsertDocInCollection(
       if (idx >= 0) {
         existingCol[idx] = { ...existingCol[idx], ...partialData, id: docId };
       } else {
-        existingCol.push(mergedDoc);
+        existingCol.push({ ...partialData, id: docId });
       }
       await vaultSetCollection(collectionName, existingCol);
     }
@@ -412,21 +439,23 @@ export async function vaultRemoveDocFromCollection(
   collectionName: string,
   docId: string
 ): Promise<void> {
-  if (!isStaffOfflineVaultActiveSync()) return;
+  const vaultActive = isStaffOfflineVaultActiveSync();
   const db = await openVaultDb();
   if (!db) return;
   try {
-    const key = `${collectionName}__${docId}`;
-    await new Promise<void>((resolve) => {
-      try {
-        const tx = db.transaction(STORE_DOCS, "readwrite");
-        tx.objectStore(STORE_DOCS).delete(key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
+    if (vaultActive) {
+      const key = `${collectionName}__${docId}`;
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = db.transaction(STORE_DOCS, "readwrite");
+          tx.objectStore(STORE_DOCS).delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
 
     const existingCol = await vaultGetCollection<any>(collectionName);
     if (existingCol) {

@@ -9,10 +9,10 @@
  * - Does not conflict with /firebase-messaging-sw.js (FCM uses its own push scope).
  */
 
-const SW_VERSION = "v3";
-const ASSETS_CACHE = "ytl-pwa-assets-v3";
-const STAFF_PAGES_CACHE = "ytl-pwa-staff-pages-v3";
-const SHELL_CACHE = "ytl-pwa-shell-v3";
+const SW_VERSION = "v4";
+const ASSETS_CACHE = "ytl-pwa-assets-v4";
+const STAFF_PAGES_CACHE = "ytl-pwa-staff-pages-v4";
+const SHELL_CACHE = "ytl-pwa-shell-v4";
 
 const ACTIVE_CACHES = new Set([ASSETS_CACHE, STAFF_PAGES_CACHE, SHELL_CACHE]);
 
@@ -188,7 +188,9 @@ self.addEventListener("fetch", (event) => {
   // 1. Next.js static chunks, CSS, media, and PWA icons:
   //    Try cache immediately when offline; online use NetworkFirst for dev-mutable paths or StaleWhileRevalidate for hashed chunks.
   if (isStaticAsset(pathname)) {
+    const isTurbopackDevChunk = pathname.includes("._.");
     const isHashedProdChunk =
+      !isTurbopackDevChunk &&
       pathname.startsWith("/_next/static/") &&
       /[-.][a-f0-9]{8,}\.(?:js|css|woff2?|png|svg|webp)$/i.test(pathname);
 
@@ -214,11 +216,21 @@ self.addEventListener("fetch", (event) => {
       return;
     }
 
-    // Non-hashed static assets (including Next.js dev chunks): NetworkFirst (3s timeout) -> Cache fallback
+    // Non-hashed static assets (including Next.js / Turbopack dev chunks):
+    // Offline -> instant cache hit; Online -> NetworkFirst (12s timeout to allow fresh compiles) -> Cache fallback
     event.respondWith(
       caches.open(ASSETS_CACHE).then(async (cache) => {
+        if (self.navigator && self.navigator.onLine === false) {
+          const exact = await cache.match(request);
+          if (exact) return exact;
+          const byPath = await cache.match(pathname);
+          if (byPath) return byPath;
+          const fromShell = await caches.match(request);
+          if (fromShell) return fromShell;
+          return new Response("", { status: 504, statusText: "Offline" });
+        }
         try {
-          const networkRes = await fetchWithTimeout(request, 3500);
+          const networkRes = await fetchWithTimeout(request, 12000);
           if (networkRes && networkRes.ok) {
             cache.put(request, networkRes.clone()).catch(() => {});
             // Also index by pathname without query string so ?v=... cache-busters still resolve offline
@@ -250,7 +262,11 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.open(STAFF_PAGES_CACHE).then(async (cache) => {
         try {
-          const networkRes = await fetchWithTimeout(request, 3000);
+          if (self.navigator && self.navigator.onLine === false) {
+            throw new Error("sw-offline");
+          }
+          // Generous 10s online timeout prevents serving stale HTML while Next.js compiles fresh chunks
+          const networkRes = await fetchWithTimeout(request, 10000);
           if (networkRes && networkRes.ok) {
             // Only overwrite HTML cache with real HTML responses (never overwrite HTML with RSC text/x-component!)
             const contentType = networkRes.headers.get("content-type") || "";
