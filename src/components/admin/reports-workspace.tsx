@@ -366,7 +366,7 @@ export function ReportsWorkspace({ initialData, initialDateRange }: ReportsWorks
         setIsLoading(true);
       }
       try {
-        const refreshOpts = { forceRefresh: true };
+        const refreshOpts = options?.manual ? { forceRefresh: true } : undefined;
         const canReadAdminCollections = Boolean(firebaseUser) || (typeof navigator !== "undefined" && !navigator.onLine);
         const [
           toursRes,
@@ -453,10 +453,20 @@ export function ReportsWorkspace({ initialData, initialDateRange }: ReportsWorks
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialData, authLoading, firebaseUid]);
 
-  // Keep reports fresh if reservations/tours/settings are updated in another admin tab
+  // Keep reports fresh if report-related collections are updated in another admin tab (uses cache, 0 extra reads)
   useEffect(() => {
     if (initialData) return;
-    const onStorageChange = () => {
+    const REPORT_STORAGE_KEYS = new Set([
+      "ytl_cache_col_tours",
+      "ytl_cache_col_reservations",
+      "ytl_cache_col_sellers",
+      "ytl_cache_col_custom_expenses",
+      "ytl_cache_col_external_commissions",
+      "ytl_cache_col_excursion_incomes",
+      "ytl_cache_doc_settings_commissions",
+    ]);
+    const onStorageChange = (event: StorageEvent) => {
+      if (event.key && !REPORT_STORAGE_KEYS.has(event.key)) return;
       fetchData({ background: true });
     };
     window.addEventListener("storage", onStorageChange);
