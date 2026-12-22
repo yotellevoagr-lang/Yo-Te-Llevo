@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IsoDatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -1711,30 +1712,27 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
                                                 <Label className="text-xs flex items-center gap-1">
                                                     <Calendar className="w-3 h-3" /> Servicio Desde
                                                 </Label>
-                                                <Input
-                                                    type="date"
+                                                <IsoDatePicker
                                                     value={serviceFrom}
-                                                    onChange={(e) => setServiceFrom(e.target.value)}
+                                                    onChange={setServiceFrom}
                                                 />
                                             </div>
                                             <div className="space-y-1">
                                                 <Label className="text-xs flex items-center gap-1">
                                                     <Calendar className="w-3 h-3" /> Servicio Hasta
                                                 </Label>
-                                                <Input
-                                                    type="date"
+                                                <IsoDatePicker
                                                     value={serviceTo}
-                                                    onChange={(e) => setServiceTo(e.target.value)}
+                                                    onChange={setServiceTo}
                                                 />
                                             </div>
                                             <div className="space-y-1">
                                                 <Label className="text-xs flex items-center gap-1">
                                                     <Calendar className="w-3 h-3" /> Vto. para el Pago
                                                 </Label>
-                                                <Input
-                                                    type="date"
+                                                <IsoDatePicker
                                                     value={paymentDueDate}
-                                                    onChange={(e) => setPaymentDueDate(e.target.value)}
+                                                    onChange={setPaymentDueDate}
                                                 />
                                             </div>
                                         </div>

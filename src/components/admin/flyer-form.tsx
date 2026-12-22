@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IsoDatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -668,11 +669,10 @@ export function FlyerForm({
                     <CalendarClock className="w-3.5 h-3.5 text-muted-foreground" />
                     Válido hasta (Opcional)
                   </Label>
-                  <Input
+                  <IsoDatePicker
                     id="flyer-valid-until"
-                    type="date"
                     value={formData.validUntil}
-                    onChange={(e) => handleFieldChange("validUntil", e.target.value)}
+                    onChange={(iso) => handleFieldChange("validUntil", iso)}
                   />
                 </div>
                 <div className="space-y-1.5">

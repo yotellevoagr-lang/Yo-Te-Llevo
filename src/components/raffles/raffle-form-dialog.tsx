@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IsoDatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -1123,29 +1124,26 @@ export function RaffleFormDialog({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="raffle-starts">Inicio inscripciones</Label>
-                <Input
+                <IsoDatePicker
                   id="raffle-starts"
-                  type="date"
                   value={startsAt}
-                  onChange={(e) => setStartsAt(e.target.value)}
+                  onChange={setStartsAt}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="raffle-ends">Cierre inscripciones</Label>
-                <Input
+                <IsoDatePicker
                   id="raffle-ends"
-                  type="date"
                   value={endsAt}
-                  onChange={(e) => setEndsAt(e.target.value)}
+                  onChange={setEndsAt}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="raffle-draw-date">Fecha del sorteo</Label>
-                <Input
+                <IsoDatePicker
                   id="raffle-draw-date"
-                  type="date"
                   value={drawScheduledAt}
-                  onChange={(e) => setDrawScheduledAt(e.target.value)}
+                  onChange={setDrawScheduledAt}
                 />
               </div>
             </div>

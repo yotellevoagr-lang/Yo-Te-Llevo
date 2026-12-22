@@ -42,8 +42,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Plus,
   Trash2,
@@ -1417,41 +1416,17 @@ export default function AdminBenefitsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>Válido desde</Label>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button variant="outline" className="w-full justify-start font-normal">
-                        <CalendarIcon className="mr-2 h-4 w-4" />
-                        {format(formData.validFrom, "dd/MM/yyyy", { locale: es })}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0">
-                      <Calendar
-                        mode="single"
-                        selected={formData.validFrom}
-                        onSelect={(d) => d && setFormData((p) => ({ ...p, validFrom: d }))}
-                        locale={es}
-                      />
-                    </PopoverContent>
-                  </Popover>
+                  <DatePicker
+                    date={formData.validFrom}
+                    setDate={(d) => d && setFormData((p) => ({ ...p, validFrom: d }))}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Válido hasta</Label>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button variant="outline" className="w-full justify-start font-normal">
-                        <CalendarIcon className="mr-2 h-4 w-4" />
-                        {format(formData.validUntil, "dd/MM/yyyy", { locale: es })}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0">
-                      <Calendar
-                        mode="single"
-                        selected={formData.validUntil}
-                        onSelect={(d) => d && setFormData((p) => ({ ...p, validUntil: d }))}
-                        locale={es}
-                      />
-                    </PopoverContent>
-                  </Popover>
+                  <DatePicker
+                    date={formData.validUntil}
+                    setDate={(d) => d && setFormData((p) => ({ ...p, validUntil: d }))}
+                  />
                 </div>
               </div>
 
