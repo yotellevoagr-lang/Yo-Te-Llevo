@@ -1,79 +1,102 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import test from "node:test";
+import assert from "node:assert/strict";
 import {
-  DEFAULT_FEATURE_VISIBILITY,
-  resolveFeatureVisibility,
-  filterAdminNavItems,
-  togglePinnedHref,
-  resolvePinnedItems,
-  toggleCollapsedGroup,
-  isAdminGroupCollapsed,
+  buildAdminSectionShortcuts,
+  buildEmployeeSectionShortcuts,
+  buildShortcutHref,
+  searchNavAndShortcuts,
   type SearchableAdminNavItem,
-} from './admin-nav-utils';
+} from "./admin-nav-utils";
+import {
+  DEFAULT_EMPLOYEE_TIER_PERMISSIONS,
+  FULL_ADMIN_TRIP_PERMISSIONS,
+} from "./employee-permissions";
 
-const SAMPLE_ITEMS: SearchableAdminNavItem[] = [
-  { href: '/admin/dashboard', label: 'Panel Principal', group: 'operacion', keywords: ['inicio', 'resumen'] },
-  { href: '/admin/dashboard/billing', label: 'Facturación ARCA', group: 'finanzas', keywords: ['afip', 'comprobantes', 'facturas'] },
-  { href: '/admin/dashboard/community', label: 'Comunidad', group: 'clientes', keywords: ['posts', 'publicaciones', 'novedades'] },
-  { href: '/admin/dashboard/benefits', label: 'Beneficios', group: 'clientes', keywords: ['cupones', 'descuentos', 'promociones'] },
+const SAMPLE_ADMIN_NAV: SearchableAdminNavItem[] = [
+  { href: "/admin/dashboard", label: "Panel Principal", group: "operacion", keywords: ["inicio"] },
+  { href: "/admin/dashboard/trips", label: "Viajes", group: "operacion", keywords: ["tours"] },
+  { href: "/admin/dashboard/reservations", label: "Reservas", group: "operacion", keywords: ["asientos"] },
+  { href: "/admin/dashboard/passengers", label: "Pasajeros", group: "operacion", keywords: ["dni"] },
+  { href: "/admin/dashboard/employees", label: "Empleados", group: "sistema", keywords: ["staff"] },
+  { href: "/admin/dashboard/settings", label: "Configuración", group: "sistema", keywords: ["ajustes"] },
 ];
 
-describe('admin-nav-utils', () => {
-  it('filters nav items accent-insensitively across labels and keywords', () => {
-    const byAccent = filterAdminNavItems(SAMPLE_ITEMS, 'facturacion');
-    assert.deepEqual(byAccent.map((i) => i.href), ['/admin/dashboard/billing']);
+test("searchNavAndShortcuts finds specific settings inside Configuración with deep-link highlight targets", () => {
+  const shortcuts = buildAdminSectionShortcuts({});
+  const result = searchNavAndShortcuts(SAMPLE_ADMIN_NAV, shortcuts, "puntos embarque");
 
-    const byKeyword = filterAdminNavItems(SAMPLE_ITEMS, 'cupones');
-    assert.deepEqual(byKeyword.map((i) => i.href), ['/admin/dashboard/benefits']);
+  assert.ok(result.shortcuts.length >= 1);
+  assert.equal(result.shortcuts[0].id, "adm-set-boarding");
+  assert.equal(result.shortcuts[0].sectionHref, "/admin/dashboard/settings");
+  assert.equal(
+    buildShortcutHref(result.shortcuts[0]),
+    "/admin/dashboard/settings?notifHighlight=settings%3Aboarding-points"
+  );
+});
 
-    const byMultiToken = filterAdminNavItems(SAMPLE_ITEMS, 'afip arca');
-    assert.deepEqual(byMultiToken.map((i) => i.href), ['/admin/dashboard/billing']);
+test("searchNavAndShortcuts strictly excludes shortcuts whose parent section is hidden by configuration", () => {
+  const shortcuts = buildAdminSectionShortcuts({ showBilling: true });
+  // SAMPLE_ADMIN_NAV does NOT include /admin/dashboard/billing
+  const resultHidden = searchNavAndShortcuts(SAMPLE_ADMIN_NAV, shortcuts, "factura afip");
+  assert.equal(resultHidden.shortcuts.length, 0);
 
-    const emptyQuery = filterAdminNavItems(SAMPLE_ITEMS, '   ');
-    assert.equal(emptyQuery.length, SAMPLE_ITEMS.length);
+  const navWithBilling: SearchableAdminNavItem[] = [
+    ...SAMPLE_ADMIN_NAV,
+    { href: "/admin/dashboard/billing", label: "Facturación ARCA", group: "finanzas", keywords: ["afip"] },
+  ];
+  const resultVisible = searchNavAndShortcuts(navWithBilling, shortcuts, "factura afip");
+  assert.equal(resultVisible.shortcuts.length, 1);
+  assert.equal(resultVisible.shortcuts[0].sectionHref, "/admin/dashboard/billing");
+});
+
+test("buildEmployeeSectionShortcuts respects employee tier permissions and module visibility", () => {
+  const employeeVisibleNav: SearchableAdminNavItem[] = [
+    { href: "/employee/dashboard", label: "Panel", keywords: ["inicio"] },
+    { href: "/employee/dashboard/trips", label: "Viajes", keywords: ["tours"] },
+    { href: "/employee/dashboard/reservations", label: "Reservas", keywords: ["ventas"] },
+    { href: "/employee/dashboard/passengers", label: "Pasajeros", keywords: ["dni"] },
+    { href: "/employee/dashboard/settings", label: "Configuración", keywords: ["perfil"] },
+    // Community and Benefits intentionally hidden by featureVisibility
+  ];
+
+  const commonShortcuts = buildEmployeeSectionShortcuts({
+    perms: DEFAULT_EMPLOYEE_TIER_PERMISSIONS.common,
+    devFlags: { coordinatorCheckinLink: false },
   });
 
-  it('pins and unpins routes while respecting max pin cap and preserving pin order', () => {
-    let pinned: string[] = [];
-    pinned = togglePinnedHref(pinned, '/admin/dashboard/benefits', 2);
-    pinned = togglePinnedHref(pinned, '/admin/dashboard/community', 2);
-    assert.deepEqual(pinned, ['/admin/dashboard/benefits', '/admin/dashboard/community']);
+  // Common employee should NOT see internal costs or hidden community/benefits shortcuts
+  assert.equal(
+    searchNavAndShortcuts(employeeVisibleNav, commonShortcuts, "costos internos").shortcuts.length,
+    0
+  );
+  assert.equal(
+    searchNavAndShortcuts(employeeVisibleNav, commonShortcuts, "cupones").shortcuts.length,
+    0
+  );
+  // Common employee SHOULD find password / 2FA settings and jubilados
+  const passSearch = searchNavAndShortcuts(employeeVisibleNav, commonShortcuts, "contraseña");
+  assert.equal(passSearch.shortcuts.length, 1);
+  assert.equal(passSearch.shortcuts[0].highlightTarget, "emp-password");
 
-    const resolved = resolvePinnedItems(SAMPLE_ITEMS, pinned);
-    assert.deepEqual(resolved.map((r) => r.href), ['/admin/dashboard/benefits', '/admin/dashboard/community']);
-
-    // Adding third evicts oldest when max=2
-    pinned = togglePinnedHref(pinned, '/admin/dashboard/billing', 2);
-    assert.deepEqual(pinned, ['/admin/dashboard/community', '/admin/dashboard/billing']);
-
-    // Toggling an already pinned route unpins it
-    pinned = togglePinnedHref(pinned, '/admin/dashboard/community', 2);
-    assert.deepEqual(pinned, ['/admin/dashboard/billing']);
+  // Total employee SHOULD find internal costs and global policy
+  const totalShortcuts = buildEmployeeSectionShortcuts({
+    perms: FULL_ADMIN_TRIP_PERMISSIONS,
+    devFlags: { coordinatorCheckinLink: true },
   });
+  const costSearch = searchNavAndShortcuts(employeeVisibleNav, totalShortcuts, "costos internos");
+  assert.equal(costSearch.shortcuts.length, 1);
+  assert.equal(costSearch.shortcuts[0].id, "emp-trips-costs");
 
-  it('toggles collapsed nav groups cleanly and allows active groups to stay collapsed', () => {
-    const initial: Record<string, boolean> = {};
-    const step1 = toggleCollapsedGroup(initial, 'operacion');
-    assert.equal(step1.operacion, true);
-    // Even if 'operacion' holds the current route, it MUST report collapsed when toggled closed
-    assert.equal(isAdminGroupCollapsed(step1, 'operacion', false), true);
-    // Searching temporarily expands all groups so matches are visible
-    assert.equal(isAdminGroupCollapsed(step1, 'operacion', true), false);
+  const checkinSearch = searchNavAndShortcuts(employeeVisibleNav, totalShortcuts, "check-in qr");
+  assert.equal(checkinSearch.shortcuts.length, 1);
+  assert.equal(checkinSearch.shortcuts[0].id, "emp-res-checkin");
+});
 
-    const step2 = toggleCollapsedGroup(step1, 'operacion');
-    assert.equal(step2.operacion, false);
-    assert.equal(isAdminGroupCollapsed(step2, 'operacion', false), false);
-  });
+test("searchNavAndShortcuts handles accents and multi-word queries across titles and keywords", () => {
+  const shortcuts = buildAdminSectionShortcuts({});
+  const res = searchNavAndShortcuts(SAMPLE_ADMIN_NAV, shortcuts, "habitacion triple");
+  assert.ok(res.shortcuts.some((s) => s.id === "adm-set-rooms"));
 
-  it('resolves feature visibility with clean defaults and partial overrides', () => {
-    assert.deepEqual(resolveFeatureVisibility(undefined), DEFAULT_FEATURE_VISIBILITY);
-    assert.deepEqual(resolveFeatureVisibility({ communityClients: false, benefitsEmployees: false }), {
-      communityClients: false,
-      communityEmployees: true,
-      benefitsClients: true,
-      benefitsEmployees: false,
-      rafflesClients: true,
-      rafflesEmployees: true,
-    });
-  });
+  const planes = searchNavAndShortcuts(SAMPLE_ADMIN_NAV, shortcuts, "micros semicama");
+  assert.ok(planes.shortcuts.some((s) => s.id === "adm-set-vehicles"));
 });

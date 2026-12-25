@@ -37,12 +37,23 @@ import type { GeneralSettings } from "@/lib/types";
 import { getDocumentById } from "@/lib/firestore-services";
 import {
   ADMIN_NAV_GROUPS,
-  filterAdminNavItems,
+  buildAdminSectionShortcuts,
+  buildShortcutHref,
+  normalizeSearchText,
   resolvePinnedItems,
+  searchNavAndShortcuts,
   toggleCollapsedGroup,
   togglePinnedHref,
   type AdminNavGroupId,
+  type SearchableSectionShortcut,
 } from "@/lib/admin-nav-utils";
+import { resolveFeatureFlags } from "@/lib/dev-feature-flags";
+import { dispatchNotificationHighlightEvent } from "@/hooks/use-notification-highlight";
+import {
+  SidebarAutoHideBridge,
+  SidebarShortcutSearchList,
+  type SidebarControllerHandle,
+} from "@/components/admin/sidebar-nav-controls";
 
 import {
   SidebarProvider,
@@ -96,6 +107,7 @@ export default function DashboardLayout({
   const { userRole, loading } = useAuth();
   const { t } = useTranslation();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const sidebarControllerRef = useRef<SidebarControllerHandle | null>(null);
   const {
     effectivePathname,
     offlinePath,
@@ -158,18 +170,7 @@ export default function DashboardLayout({
     }
   }, []);
 
-  // Global Ctrl+K / Cmd+K shortcut to focus sidebar quick search
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  // Ctrl+K / Cmd+K shortcut is handled inside SidebarAutoHideBridge so it opens the sidebar first
 
   const baseNavItems: AdminNavItem[] = useMemo(
     () => [
@@ -262,6 +263,7 @@ export default function DashboardLayout({
         icon: MessageCircle,
         group: "clientes",
         keywords: ["publicaciones", "posts", "novedades", "comentarios", "reacciones"],
+        devKey: "showCommunity",
       },
       {
         href: "/admin/dashboard/benefits",
@@ -269,6 +271,7 @@ export default function DashboardLayout({
         icon: Gift,
         group: "clientes",
         keywords: ["cupones", "descuentos", "promociones", "codigos", "canjes"],
+        devKey: "showBenefits",
       },
       {
         href: "/admin/dashboard/raffles",
@@ -329,19 +332,48 @@ export default function DashboardLayout({
     () =>
       baseNavItems.filter((item) => {
         if (!item.devKey) return true;
-        return (
-          devFeatures?.[item.devKey] === true ||
-          (Array.isArray(devFeatures?.graduatedFlags) &&
-            devFeatures.graduatedFlags.includes(item.devKey))
-        );
+        const isGraduated =
+          Array.isArray(devFeatures?.graduatedFlags) &&
+          devFeatures.graduatedFlags.includes(item.devKey);
+        if (isGraduated) return true;
+        if (item.devKey === "showBilling") {
+          return devFeatures?.showBilling === true;
+        }
+        return devFeatures?.[item.devKey] !== false;
       }),
     [baseNavItems, devFeatures]
   );
 
-  const filteredItems = useMemo(
-    () => filterAdminNavItems(visibleNavItems, navSearch),
-    [visibleNavItems, navSearch]
+  const resolvedDevFlags = useMemo(
+    () => resolveFeatureFlags(devFeatures),
+    [devFeatures]
   );
+
+  const isBillingVisible = useMemo(
+    () => visibleNavItems.some((item) => item.href === "/admin/dashboard/billing"),
+    [visibleNavItems]
+  );
+
+  const adminShortcuts = useMemo(
+    () =>
+      buildAdminSectionShortcuts({
+        realtimeSeatSelection: resolvedDevFlags.realtimeSeatSelection,
+        onlinePaymentGateway: resolvedDevFlags.onlinePaymentGateway,
+        coordinatorCheckinLink: resolvedDevFlags.coordinatorCheckinLink,
+        proTripManifest: resolvedDevFlags.proTripManifest,
+        passenger360Drawer: resolvedDevFlags.passenger360Drawer,
+        showBilling: isBillingVisible,
+      }),
+    [resolvedDevFlags, isBillingVisible]
+  );
+
+  const searchResults = useMemo(
+    () => searchNavAndShortcuts(visibleNavItems, adminShortcuts, navSearch),
+    [visibleNavItems, adminShortcuts, navSearch]
+  );
+
+  const filteredItems = searchResults.sections;
+  const filteredShortcuts = searchResults.shortcuts;
 
   const pinnedItems = useMemo(
     () => resolvePinnedItems(visibleNavItems, pinnedHrefs),
@@ -349,6 +381,21 @@ export default function DashboardLayout({
   );
 
   const isSearching = navSearch.trim().length > 0;
+  const totalSearchHits = filteredItems.length + filteredShortcuts.length;
+
+  const handleSelectShortcut = (shortcut: SearchableSectionShortcut) => {
+    setNavSearch("");
+    sidebarControllerRef.current?.closeSidebar();
+    if (effectivePathname === shortcut.sectionHref && shortcut.highlightTarget) {
+      dispatchNotificationHighlightEvent({
+        highlight: shortcut.highlightTarget,
+        tripId: null,
+        resId: null,
+      });
+      return;
+    }
+    navigateOfflineSection(buildShortcutHref(shortcut));
+  };
 
   const handleTogglePin = (e: React.MouseEvent, href: string) => {
     e.preventDefault();
@@ -406,7 +453,13 @@ export default function DashboardLayout({
           tooltip={item.label}
           className="h-8 pr-8 text-[13px]"
         >
-          <Link href={item.href}>
+          <Link
+            href={item.href}
+            onClick={() => {
+              setNavSearch("");
+              sidebarControllerRef.current?.closeSidebar();
+            }}
+          >
             <item.icon className="h-4 w-4 shrink-0" />
             <span className="truncate">{item.label}</span>
           </Link>
@@ -436,7 +489,12 @@ export default function DashboardLayout({
       defaultTheme="light"
       enableSystem={false}
     >
-      <SidebarProvider>
+      <SidebarProvider defaultOpen={pathname === "/admin/dashboard"}>
+        <SidebarAutoHideBridge
+          effectivePathname={effectivePathname}
+          controllerRef={sidebarControllerRef}
+          searchInputRef={searchInputRef}
+        />
         <div
           className="flex min-h-screen w-full"
           onClickCapture={handleDashboardClickCapture}
@@ -453,16 +511,30 @@ export default function DashboardLayout({
                     value={navSearch}
                     onChange={(e) => setNavSearch(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && filteredItems.length > 0) {
+                      if (e.key === "Enter" && totalSearchHits > 0) {
                         e.preventDefault();
-                        navigateOfflineSection(filteredItems[0].href);
-                        setNavSearch("");
+                        const q = normalizeSearchText(navSearch);
+                        const topSection = filteredItems[0];
+                        const topShortcut = filteredShortcuts[0];
+                        const preferShortcut =
+                          Boolean(topShortcut) &&
+                          (!topSection ||
+                            (normalizeSearchText(topShortcut.title).includes(q) &&
+                              !normalizeSearchText(topSection.label).includes(q)));
+
+                        if (preferShortcut && topShortcut) {
+                          handleSelectShortcut(topShortcut);
+                        } else if (topSection) {
+                          setNavSearch("");
+                          sidebarControllerRef.current?.closeSidebar();
+                          navigateOfflineSection(topSection.href);
+                        }
                       } else if (e.key === "Escape") {
                         setNavSearch("");
                         searchInputRef.current?.blur();
                       }
                     }}
-                    placeholder="Buscar sección..."
+                    placeholder="Buscar sección o función..."
                     className="h-8 pl-8 pr-12 text-xs bg-muted/40 border-border/70 focus-visible:ring-1"
                   />
                   {navSearch ? (
@@ -492,7 +564,11 @@ export default function DashboardLayout({
                         tooltip={t("admin_nav.view_site")}
                         className="h-8 text-[13px] text-muted-foreground hover:text-foreground"
                       >
-                        <Link href="/" target="_blank">
+                        <Link
+                          href="/"
+                          target="_blank"
+                          onClick={() => sidebarControllerRef.current?.closeSidebar()}
+                        >
                           <Globe className="h-4 w-4 shrink-0" />
                           <span>{t("admin_nav.view_site")}</span>
                         </Link>
@@ -503,18 +579,28 @@ export default function DashboardLayout({
 
                 {/* Search Results Mode */}
                 {isSearching ? (
-                  <div className="space-y-1">
-                    <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Resultados ({filteredItems.length})
-                    </p>
-                    {filteredItems.length === 0 ? (
+                  <div className="space-y-2">
+                    {totalSearchHits === 0 ? (
                       <p className="px-2 py-4 text-xs text-muted-foreground text-center">
-                        No se encontró ninguna sección para &ldquo;{navSearch}&rdquo;
+                        No se encontró ninguna sección ni función para &ldquo;{navSearch}&rdquo;
                       </p>
                     ) : (
-                      <SidebarMenu>
-                        {filteredItems.map((item) => renderNavRow(item, "search"))}
-                      </SidebarMenu>
+                      <>
+                        {filteredItems.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                              Secciones ({filteredItems.length})
+                            </p>
+                            <SidebarMenu>
+                              {filteredItems.map((item) => renderNavRow(item, "search"))}
+                            </SidebarMenu>
+                          </div>
+                        )}
+                        <SidebarShortcutSearchList
+                          shortcuts={filteredShortcuts}
+                          onSelectShortcut={handleSelectShortcut}
+                        />
+                      </>
                     )}
                   </div>
                 ) : (
@@ -598,8 +684,11 @@ export default function DashboardLayout({
           <div className="flex-1 min-w-0">
             <SidebarInset>
               <header className="flex items-center justify-between h-16 px-6 border-b bg-card ytl-wco-panel-header">
-                <div className="flex items-center gap-4">
-                  <SidebarTrigger className="md:hidden" />
+                <div className="flex items-center gap-3">
+                  <SidebarTrigger
+                    className="h-9 w-9 border border-border/70 bg-background/80 hover:bg-muted"
+                    title="Mostrar / ocultar menú lateral (Ctrl+B)"
+                  />
                   <h1 className="text-xl font-semibold">{t("admin_panel")}</h1>
                 </div>
                 <div className="flex items-center gap-2">

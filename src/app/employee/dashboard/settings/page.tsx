@@ -147,7 +147,7 @@ export default function EmployeeSettingsPage() {
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="space-y-4 p-4 border rounded-lg">
+            <div data-notif-target="emp-profile" className="space-y-4 p-4 border rounded-lg">
               <h3 className="font-semibold text-lg">Información Personal</h3>
               <div className="space-y-2">
                 <Label htmlFor="name">Nombre Completo</Label>
@@ -181,7 +181,7 @@ export default function EmployeeSettingsPage() {
               </Button>
             </div>
 
-            <div className="space-y-4 p-4 border rounded-lg">
+            <div data-notif-target="emp-password" className="space-y-4 p-4 border rounded-lg">
               <div className="flex justify-between items-center">
                 <h3 className="font-semibold text-lg">Cambiar Contraseña</h3>
                 <Button

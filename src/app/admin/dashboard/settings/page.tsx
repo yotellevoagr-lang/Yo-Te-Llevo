@@ -248,6 +248,14 @@ export default function SettingsPage() {
         if (params.highlight === "sec-admin-2fa" || params.highlight === "sec-audit") {
             setSectionFilter("");
             setOpenAccordions((prev) => (prev.includes("security") ? prev : [...prev, "security"]));
+            return;
+        }
+        if (params.highlight?.startsWith("settings:")) {
+            const sectionKey = params.highlight.slice("settings:".length);
+            if (sectionKey) {
+                setSectionFilter("");
+                setOpenAccordions((prev) => (prev.includes(sectionKey) ? prev : [...prev, sectionKey]));
+            }
         }
     }, []);
 
@@ -262,6 +270,7 @@ export default function SettingsPage() {
         "main-settings",
         "contact",
         "security",
+        "offline-devices",
         "geo",
         "tags",
         "domains",
@@ -1273,7 +1282,7 @@ export default function SettingsPage() {
 
         <Accordion type="multiple" value={openAccordions} onValueChange={setOpenAccordions} className="w-full space-y-4">
             {matchesSection("branding apariencia logo pwa sobre nosotros colores banner seo slogan") && (
-            <AccordionItem value="branding" className="border-b-0">
+            <AccordionItem value="branding" data-notif-target="settings:branding" className="border-b-0">
                 <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -1804,7 +1813,7 @@ export default function SettingsPage() {
             )}
 
             {matchesSection("ruleta imagenes carrusel viajes portada respaldo fotos sin viajes slideshow") && (
-            <AccordionItem value="trips-carousel" className="border-b-0">
+            <AccordionItem value="trips-carousel" data-notif-target="settings:trips-carousel" className="border-b-0">
                 <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -1834,7 +1843,7 @@ export default function SettingsPage() {
             )}
             
             {matchesSection("ajustes generales whatsapp carpetas reservas cuotas sena mantenimiento politicas cancelacion") && (
-            <AccordionItem value="main-settings" className="border-b-0">
+            <AccordionItem value="main-settings" data-notif-target="settings:main-settings" className="border-b-0">
                 <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2102,7 +2111,7 @@ export default function SettingsPage() {
             )}
             
             {matchesSection("contacto telefono direccion email instagram facebook tiktok youtube emergencias legajo evyt redes") && (
-            <AccordionItem value="contact" className="border-b-0">
+            <AccordionItem value="contact" data-notif-target="settings:contact" className="border-b-0">
                 <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2141,7 +2150,7 @@ export default function SettingsPage() {
             )}
             
             {matchesSection("seguridad cuenta credenciales password contrasena sesion auditoria permisos 2fa empleados clientes pin bloqueo") && (
-            <AccordionItem value="security" className="border-b-0">
+            <AccordionItem value="security" data-notif-target="settings:security" className="border-b-0">
                  <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2177,7 +2186,7 @@ export default function SettingsPage() {
             )}
 
             {matchesSection("offline descargas dispositivos pc empresa empleados sincronizacion local respaldo sin internet") && (
-            <AccordionItem value="offline-devices" className="border-b-0">
+            <AccordionItem value="offline-devices" data-notif-target="settings:offline-devices" className="border-b-0">
                  <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2204,7 +2213,7 @@ export default function SettingsPage() {
             )}
             
             {matchesSection("zona geografica mapa cobertura radio provincias ubicacion") && (
-            <AccordionItem value="geo" className="border-b-0">
+            <AccordionItem value="geo" data-notif-target="settings:geo" className="border-b-0">
                  <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2323,7 +2332,7 @@ export default function SettingsPage() {
             )}
 
             {matchesSection("etiquetas viajes tags categorias chips filtros") && (
-            <AccordionItem value="tags" className="border-b-0">
+            <AccordionItem value="tags" data-notif-target="settings:tags" className="border-b-0">
                 <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2418,7 +2427,7 @@ export default function SettingsPage() {
             )}
 
             {matchesSection("dominios personalizados dns https ssl web url") && (
-            <AccordionItem value="domains" className="border-b-0">
+            <AccordionItem value="domains" data-notif-target="settings:domains" className="border-b-0">
                 <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2498,7 +2507,7 @@ export default function SettingsPage() {
             )}
             
             {matchesSection("puntos embarque paradas ascenso salida terminal horarios") && (
-            <AccordionItem value="boarding-points" className="border-b-0">
+            <AccordionItem value="boarding-points" data-notif-target="settings:boarding-points" className="border-b-0">
                 <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2601,7 +2610,7 @@ export default function SettingsPage() {
             )}
 
             {matchesSection("pensiones comidas desayuno almuerzo cena all inclusive media pension") && (
-            <AccordionItem value="pensions" className="border-b-0">
+            <AccordionItem value="pensions" data-notif-target="settings:pensions" className="border-b-0">
                 <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2713,7 +2722,7 @@ export default function SettingsPage() {
             )}
 
             {matchesSection("habitaciones hotel camas doble triple suite single capacidad") && (
-            <AccordionItem value="room-types" className="border-b-0">
+            <AccordionItem value="room-types" data-notif-target="settings:room-types" className="border-b-0">
                 <Card>
                     <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                         <div className="flex items-center justify-between w-full pr-4 gap-2">
@@ -2826,7 +2835,7 @@ export default function SettingsPage() {
                     return null;
                 }
                 return (
-                     <AccordionItem key={category} value={`layout-${category}`} className="border-b-0">
+                     <AccordionItem key={category} value={`layout-${category}`} data-notif-target={`settings:layout-${category}`} className="border-b-0">
                          <Card>
                              <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
                                 <div className="flex items-center justify-between w-full pr-4 gap-2">
