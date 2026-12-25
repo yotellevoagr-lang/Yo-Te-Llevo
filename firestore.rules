@@ -31,13 +31,28 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function employeeHasTripPerm(permKey, defaultForCommon, defaultForTotal) {
+      let empData = get(/databases/$(database)/documents/employees/$(request.auth.uid)).data;
+      let tier = ('accessLevel' in empData && empData.accessLevel == 'total') ? 'total' : 'common';
+      let defaultVal = tier == 'total' ? defaultForTotal : defaultForCommon;
+      let hasSettings = exists(/databases/$(database)/documents/settings/general);
+      let settingsData = hasSettings ? get(/databases/$(database)/documents/settings/general).data : {};
+      let hasPerms = ('employeeTierPermissions' in settingsData)
+        && (tier in settingsData.employeeTierPermissions)
+        && (permKey in settingsData.employeeTierPermissions[tier]);
+      return hasPerms
+        ? settingsData.employeeTierPermissions[tier][permKey] == true
+        : defaultVal;
+    }
+
     // ==========================================
     // PUBLIC DATA (lectura pública)
     // ==========================================
     
     match /tours/{tourId} {
       allow read: if true;
-      allow write: if isAdminOrEmployee();
+      allow create, update: if isAdminOrEmployee();
+      allow delete: if isAdmin() || (isEmployee() && employeeHasTripPerm('canDeleteTrips', false, true));
     }
 
     match /flyers/{flyerId} {
@@ -47,7 +62,13 @@ service cloud.firestore {
 
     match /settings/{settingId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        settingId == 'general' &&
+        isEmployee() &&
+        employeeHasTripPerm('canEditGlobalTripTexts', false, true) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['observations', 'cancellationPolicy'])
+      );
     }
 
     match /boarding_points/{bpId} {
@@ -83,8 +104,14 @@ service cloud.firestore {
 
     match /employees/{employeeId} {
       allow read: if true;
-      allow create: if isAdmin() || isOwner(employeeId);
-      allow update: if isOwner(employeeId) || isAdmin();
+      allow create: if isAdmin() || (
+        isOwner(employeeId) &&
+        (!('accessLevel' in request.resource.data) || request.resource.data.accessLevel == 'common')
+      );
+      allow update: if isAdmin() || (
+        isOwner(employeeId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accessLevel', 'suspended', 'suspendedReason', 'fixedSalary'])
+      );
       allow delete: if isAdmin() || (isSignedIn() && (!('email' in resource.data) || resource.data.email == ''));
     }
 
@@ -322,6 +349,33 @@ service cloud.firestore {
         request.resource.data.hash is string &&
         request.resource.data.hash.size() == 128;
       allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // LINKS TEMPORALES DE CHECK-IN PARA COORDINADOR
+    // ==========================================
+
+    function isValidCoordinatorToken(token) {
+      return token is string &&
+        token.size() >= 24 &&
+        token.size() <= 64 &&
+        token.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    match /coordinator_links/{token} {
+      // Single-doc get allowed only with unguessable token (no collection listing by public)
+      allow get: if isValidCoordinatorToken(token);
+      allow list: if isAdminOrEmployee();
+      allow create, delete: if isAdminOrEmployee() && isValidCoordinatorToken(token);
+      allow update: if isAdminOrEmployee() || (
+        isValidCoordinatorToken(token) &&
+        resource.data.active == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rounds', 'updatedAt']) &&
+        request.resource.data.rounds is list &&
+        request.resource.data.rounds.size() <= 20 &&
+        request.resource.data.updatedAt is string &&
+        request.resource.data.updatedAt.size() <= 64
+      );
     }
   }
 }

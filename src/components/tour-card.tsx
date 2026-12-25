@@ -13,6 +13,11 @@ import { getDisplayUrl, CURATED_TRAVEL_FALLBACKS } from "@/lib/utils"
 interface TourCardProps {
   tour: Tour
   canPurchase?: boolean
+  availability?: {
+    available: number
+    capacity: number
+    allowSeatSelection?: boolean
+  }
 }
 
 function getDurationLabel(tour: Tour): string {
@@ -37,7 +42,7 @@ function getDurationLabel(tour: Tour): string {
   return "Salida grupal"
 }
 
-export function TourCard({ tour, canPurchase = true }: TourCardProps) {
+export function TourCard({ tour, canPurchase = true, availability }: TourCardProps) {
   const imageUrl = tour.backgroundImage || "https://placehold.co/400x300.png"
   const [src, setSrc] = useState(() => getDisplayUrl(imageUrl))
   const currencySymbol = tour.currency === 'USD' ? 'U$S' : '$'
@@ -99,15 +104,34 @@ export function TourCard({ tour, canPurchase = true }: TourCardProps) {
 
         <div className="p-5 flex flex-col flex-1 justify-between gap-4 bg-card">
           <div className="space-y-3">
-            <div className="flex items-center gap-2 text-foreground text-sm font-medium">
-              <CalendarIcon className="w-4 h-4 text-primary shrink-0" />
-              <span>
-                {new Date(tour.date).toLocaleDateString('es-AR', {
-                  year: 'numeric',
-                  month: 'long',
-                  day: 'numeric',
-                })}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-foreground text-sm font-medium">
+              <div className="flex items-center gap-2">
+                <CalendarIcon className="w-4 h-4 text-primary shrink-0" />
+                <span>
+                  {new Date(tour.date).toLocaleDateString('es-AR', {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                  })}
+                </span>
+              </div>
+              {availability && availability.capacity > 0 && (
+                <span
+                  className={
+                    availability.available <= 0
+                      ? "text-xs font-semibold text-destructive tabular-nums"
+                      : availability.available <= 5
+                      ? "text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums"
+                      : "text-xs font-medium text-emerald-600 dark:text-emerald-400 tabular-nums"
+                  }
+                >
+                  {availability.available <= 0
+                    ? "Completo"
+                    : availability.available <= 5
+                    ? `¡Últimos ${availability.available} ${availability.available === 1 ? "lugar" : "lugares"}!`
+                    : `${availability.available} lugares disponibles`}
+                </span>
+              )}
             </div>
 
             {/* Clean unboxed metadata with typographic separators */}

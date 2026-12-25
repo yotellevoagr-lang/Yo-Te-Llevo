@@ -26,7 +26,9 @@ import {
 import { SearchableSelect } from "../searchable-select";
 import { getAllFromCollection_client } from "@/lib/firestore-services";
 import { normalizeDigits, toSafeDob } from "@/lib/people-utils";
-import { Loader2 } from "lucide-react";
+import { validatePassengerRequiredFields } from "@/lib/employee-permissions";
+import { Switch } from "@/components/ui/switch";
+import { Loader2, Award } from "lucide-react";
 
 interface PassengerFormProps {
   isOpen: boolean;
@@ -53,6 +55,7 @@ interface PassengerFormState {
   boardingPointId: string | undefined;
   city: string;
   province: string;
+  isRetired: boolean;
   emergencyContactName: string;
   emergencyContactPhone: string;
   dietaryOrMedicalNotes: string;
@@ -70,6 +73,7 @@ const defaultPassengerState: PassengerFormState = {
   boardingPointId: undefined,
   city: "",
   province: "",
+  isRetired: false,
   emergencyContactName: "",
   emergencyContactPhone: "",
   dietaryOrMedicalNotes: "",
@@ -143,6 +147,7 @@ export function PassengerForm({
         boardingPointId: passenger.boardingPointId || undefined,
         city: passenger.city || "",
         province: passenger.province || "",
+        isRetired: Boolean(passenger.isRetired),
         emergencyContactName: passenger.emergencyContactName || "",
         emergencyContactPhone: passenger.emergencyContactPhone || "",
         dietaryOrMedicalNotes: passenger.dietaryOrMedicalNotes || "",
@@ -172,11 +177,21 @@ export function PassengerForm({
     const firstName = formData.firstName.trim();
     const lastName = formData.lastName.trim();
     const dni = formData.dni.trim();
+    const nationality = formData.nationality.trim();
+    const province = formData.province.trim();
 
-    if (!firstName || !lastName || !dni) {
+    const validation = validatePassengerRequiredFields({
+      firstName,
+      lastName,
+      dni,
+      nationality,
+      province,
+    });
+
+    if (!validation.valid) {
       toast({
         title: "Faltan datos obligatorios",
-        description: "Completá nombre, apellido y DNI para continuar.",
+        description: `Completá: ${validation.missingFields.join(", ")}. El resto se puede editar en cualquier momento.`,
         variant: "destructive",
       });
       return;
@@ -209,11 +224,16 @@ export function PassengerForm({
         dob: dobValue,
         phone: formData.phone.trim(),
         email: formData.email.trim() || passenger?.email || "",
-        nationality: formData.nationality.trim() || "Argentina",
+        nationality,
         family: familyName,
-        boardingPointId: formData.boardingPointId || undefined,
+        boardingPointId: formData.boardingPointId
+          ? formData.boardingPointId
+          : passenger?.boardingPointId
+          ? (null as unknown as string)
+          : undefined,
         city: formData.city.trim(),
-        province: formData.province.trim(),
+        province,
+        isRetired: Boolean(formData.isRetired),
         emergencyContactName: formData.emergencyContactName.trim(),
         emergencyContactPhone: formData.emergencyContactPhone.trim(),
         dietaryOrMedicalNotes: formData.dietaryOrMedicalNotes.trim(),
@@ -246,147 +266,191 @@ export function PassengerForm({
           </DialogTitle>
           <DialogDescription>
             {passenger
-              ? "Actualizá los datos personales, contacto de emergencia y grupo familiar."
-              : "Completá los datos del pasajero. Los campos marcados con * son obligatorios."}
+              ? "Actualizá los datos del pasajero. Nombre, apellido, DNI, nacionalidad y provincia son obligatorios; el resto se puede editar en cualquier momento."
+              : "Solo Nombre, Apellido, DNI, Nacionalidad y Provincia son obligatorios. Embarque y demás datos se pueden completar luego."}
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex-grow overflow-y-auto pr-2">
           <div className="py-4 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="pax-firstName">Nombre *</Label>
-                <Input
-                  id="pax-firstName"
-                  value={formData.firstName}
-                  onChange={(e) => handleFormChange("firstName", e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pax-lastName">Apellido *</Label>
-                <Input
-                  id="pax-lastName"
-                  value={formData.lastName}
-                  onChange={(e) => handleFormChange("lastName", e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="pax-dni">DNI *</Label>
-                <Input
-                  id="pax-dni"
-                  value={formData.dni}
-                  onChange={(e) => handleFormChange("dni", e.target.value)}
-                  placeholder="Sin puntos ni espacios"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pax-dob">Fecha de Nacimiento</Label>
-                <DatePicker
-                  id="pax-dob"
-                  date={formData.dob}
-                  setDate={(d) => handleFormChange("dob", d)}
-                  className="h-10 w-full"
-                  placeholder="Seleccionar fecha..."
-                  captionLayout="dropdown-buttons"
-                  fromYear={new Date().getFullYear() - 100}
-                  toYear={new Date().getFullYear()}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="pax-phone">Teléfono</Label>
-                <Input
-                  id="pax-phone"
-                  value={formData.phone}
-                  onChange={(e) => handleFormChange("phone", e.target.value)}
-                  placeholder="Ej: 11 5555-1234"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pax-email">Email</Label>
-                <Input
-                  id="pax-email"
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) => handleFormChange("email", e.target.value)}
-                  placeholder="correo@ejemplo.com"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {showFamilyInput && (
+            <div className="space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Datos obligatorios
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="pax-family">Grupo Familiar</Label>
-                  <SearchableSelect
-                    options={existingFamiliesOptions}
-                    value={formData.family}
-                    onChange={(value) => handleFormChange("family", value)}
-                    placeholder="Elegir o escribir familia..."
-                    allowCustomValue
+                  <Label htmlFor="pax-firstName">Nombre *</Label>
+                  <Input
+                    id="pax-firstName"
+                    value={formData.firstName}
+                    onChange={(e) => handleFormChange("firstName", e.target.value)}
                   />
                 </div>
-              )}
-
-              {!hideBoardingPoint && (
                 <div className="space-y-1.5">
-                  <Label htmlFor="pax-boardingPoint">Punto de Embarque</Label>
-                  <Select
-                    value={formData.boardingPointId || "none"}
-                    onValueChange={(val) =>
-                      handleFormChange(
-                        "boardingPointId",
-                        val === "none" ? undefined : val
-                      )
-                    }
-                  >
-                    <SelectTrigger id="pax-boardingPoint">
-                      <SelectValue placeholder="Seleccionar embarque..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Sin asignar</SelectItem>
-                      {boardingPoints.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Label htmlFor="pax-lastName">Apellido *</Label>
+                  <Input
+                    id="pax-lastName"
+                    value={formData.lastName}
+                    onChange={(e) => handleFormChange("lastName", e.target.value)}
+                  />
                 </div>
-              )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="pax-dni">DNI *</Label>
+                  <Input
+                    id="pax-dni"
+                    value={formData.dni}
+                    onChange={(e) => handleFormChange("dni", e.target.value)}
+                    placeholder="Sin puntos ni espacios"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="pax-nationality">Nacionalidad *</Label>
+                  <Input
+                    id="pax-nationality"
+                    value={formData.nationality}
+                    onChange={(e) =>
+                      handleFormChange("nationality", e.target.value)
+                    }
+                    placeholder="Ej: Argentina"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="pax-province">Provincia *</Label>
+                  <Input
+                    id="pax-province"
+                    value={formData.province}
+                    onChange={(e) => handleFormChange("province", e.target.value)}
+                    placeholder="Ej: Buenos Aires"
+                  />
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="pax-nationality">Nacionalidad</Label>
-                <Input
-                  id="pax-nationality"
-                  value={formData.nationality}
-                  onChange={(e) =>
-                    handleFormChange("nationality", e.target.value)
-                  }
-                />
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border/80 bg-muted/25 px-3.5 py-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Award className="w-4 h-4 text-primary shrink-0" />
+                <div>
+                  <Label
+                    htmlFor="pax-isRetired"
+                    className="text-sm font-medium cursor-pointer"
+                  >
+                    Pasajero jubilado/a
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    Identifica al pasajero como jubilado/a en reservas, fichas y listados.
+                  </p>
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pax-city">Ciudad</Label>
-                <Input
-                  id="pax-city"
-                  value={formData.city}
-                  onChange={(e) => handleFormChange("city", e.target.value)}
-                />
+              <Switch
+                id="pax-isRetired"
+                checked={formData.isRetired}
+                onCheckedChange={(checked) =>
+                  handleFormChange("isRetired", checked)
+                }
+              />
+            </div>
+
+            <div className="pt-2 border-t space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Datos opcionales (se pueden completar después)
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="pax-dob">Fecha de Nacimiento</Label>
+                  <DatePicker
+                    id="pax-dob"
+                    date={formData.dob}
+                    setDate={(d) => handleFormChange("dob", d)}
+                    className="h-10 w-full"
+                    placeholder="Seleccionar fecha..."
+                    captionLayout="dropdown-buttons"
+                    fromYear={new Date().getFullYear() - 100}
+                    toYear={new Date().getFullYear()}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="pax-city">Ciudad</Label>
+                  <Input
+                    id="pax-city"
+                    value={formData.city}
+                    onChange={(e) => handleFormChange("city", e.target.value)}
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pax-province">Provincia</Label>
-                <Input
-                  id="pax-province"
-                  value={formData.province}
-                  onChange={(e) => handleFormChange("province", e.target.value)}
-                />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="pax-phone">Teléfono</Label>
+                  <Input
+                    id="pax-phone"
+                    value={formData.phone}
+                    onChange={(e) => handleFormChange("phone", e.target.value)}
+                    placeholder="Ej: 11 5555-1234"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="pax-email">Email</Label>
+                  <Input
+                    id="pax-email"
+                    type="email"
+                    value={formData.email}
+                    onChange={(e) => handleFormChange("email", e.target.value)}
+                    placeholder="correo@ejemplo.com"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {showFamilyInput && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="pax-family">Grupo Familiar</Label>
+                    <SearchableSelect
+                      options={existingFamiliesOptions}
+                      value={formData.family}
+                      onChange={(value) => handleFormChange("family", value)}
+                      placeholder="Elegir o escribir familia..."
+                      allowCustomValue
+                    />
+                  </div>
+                )}
+
+                {!hideBoardingPoint && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="pax-boardingPoint">
+                      Punto de Embarque{" "}
+                      <span className="text-muted-foreground font-normal">
+                        (opcional)
+                      </span>
+                    </Label>
+                    <Select
+                      value={formData.boardingPointId || "none"}
+                      onValueChange={(val) =>
+                        handleFormChange(
+                          "boardingPointId",
+                          val === "none" ? undefined : val
+                        )
+                      }
+                    >
+                      <SelectTrigger id="pax-boardingPoint">
+                        <SelectValue placeholder="Sin asignar (opcional)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">
+                          Sin asignar (se puede completar luego)
+                        </SelectItem>
+                        {boardingPoints.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
             </div>
 

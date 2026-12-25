@@ -15,9 +15,14 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { DatePicker } from "@/components/ui/date-picker"
 import { useToast } from "@/hooks/use-toast"
-import type { Tour, TourCategory, LayoutItemType, LayoutCategory, Insurance, Pension, PricingTier, TourCosts, ExtraCost, TransportUnit, BoardingPoint, CustomLayoutConfig, GalleryItem, GeneralSettings } from "@/lib/types"
+import type { Tour, TourCategory, LayoutItemType, LayoutCategory, Insurance, Pension, PricingTier, TourCosts, ExtraCost, TransportUnit, BoardingPoint, CustomLayoutConfig, GalleryItem, GeneralSettings, EmployeeTierPermissions } from "@/lib/types"
 import { TOUR_CATEGORY_LABELS } from "@/lib/types"
-import { PlusCircle, Trash2, Upload, Star, Video, Image as ImageIcon, Loader2, Compass, MapPin, Globe } from "lucide-react"
+import { PlusCircle, Trash2, Upload, Star, Video, Image as ImageIcon, Loader2, Compass, MapPin, Globe, Lock } from "lucide-react"
+import {
+  FULL_ADMIN_TRIP_PERMISSIONS,
+  applyTripPermissionsOnSave,
+  hasAnyRestrictedTripFormPermission,
+} from "@/lib/employee-permissions"
 import {
   Select,
   SelectContent,
@@ -33,7 +38,9 @@ import {
 } from "@/components/ui/accordion"
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "../ui/checkbox"
+import { Switch } from "@/components/ui/switch"
 import { getDocumentById } from "@/lib/firestore-services"
+import { useDevFeatureFlags } from "@/lib/dev-feature-flags"
 import { cn } from "@/lib/utils"
 import Image from "next/image"
 import { getDisplayUrl } from "@/lib/utils"
@@ -45,6 +52,7 @@ interface TripFormProps {
   onSave: (tour: Tour) => void
   tour: Tour | null
   boardingPoints: BoardingPoint[];
+  permissions?: EmployeeTierPermissions;
 }
 
 const defaultCosts: TourCosts = { transport: [], hotel: { amount: 0, currency: 'ARS' }, extras: [] };
@@ -66,6 +74,10 @@ const defaultTourData: Omit<Tour, 'id' | 'destination' | 'date' | 'price' | 'tra
     tags: [],
     description: "",
     gallery: [],
+    allowClientSeatSelection: false,
+    enableOnlinePayment: false,
+    onlineDepositPercent: 100,
+    onlinePaymentLink: "",
 }
 
 type GalleryFile = {
@@ -84,7 +96,9 @@ const fileToDataUrl = (file: File): Promise<string> => {
     });
 };
 
-export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }: TripFormProps) {
+export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints, permissions }: TripFormProps) {
+  const perms = permissions || FULL_ADMIN_TRIP_PERMISSIONS;
+  const hasRestrictions = hasAnyRestrictedTripFormPermission(perms);
   const [formData, setFormData] = useState<Omit<Tour, 'id'>>({
       destination: "", date: new Date(), price: 0, ...defaultTourData
   });
@@ -99,6 +113,7 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
   const [backgroundImagePreview, setBackgroundImagePreview] = useState<string | null>(null);
   const [deletedStorageUrls, setDeletedStorageUrls] = useState<string[]>([]);
 
+  const { flags: devFlags } = useDevFeatureFlags();
   const { toast } = useToast();
 
   const categoryNames: Record<LayoutCategory, string> = {
@@ -161,6 +176,10 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
               description: tour.description || "",
               observations: tour.observations,
               cancellationPolicy: tour.cancellationPolicy,
+              allowClientSeatSelection: tour.allowClientSeatSelection || false,
+              enableOnlinePayment: tour.enableOnlinePayment || false,
+              onlineDepositPercent: tour.onlineDepositPercent ?? 100,
+              onlinePaymentLink: tour.onlinePaymentLink || "",
             });
             setBackgroundImagePreview(tour.backgroundImage || null);
             setTransportUnits(tour.transportUnits || []);
@@ -222,6 +241,7 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
   }
 
   useEffect(() => {
+    if (!perms.canEditTripCosts) return;
     const transportCosts = transportUnits.map(unit => {
         const existing = formData.costs?.transport?.find(c => c.unitId === unit.id);
         return {
@@ -232,7 +252,7 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
         };
     });
     setFormData(prev => ({ ...prev, costs: { ...prev.costs!, transport: transportCosts } }));
-  }, [transportUnits, formData.currency]);
+  }, [transportUnits, formData.currency, perms.canEditTripCosts]);
 
   const handleAddTier = () => {
       setFormData(prev => ({...prev, pricingTiers: [...(prev.pricingTiers || []), { id: `T-${Math.random().toString(36).substring(2, 9)}`, name: '', price: 0, currency: formData.currency || 'ARS' }]}))
@@ -395,8 +415,14 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
 
   const handleSubmit = async () => {
     const { destination, date, price, category } = formData;
-    if (!destination || !date || price === null || Number(price) <= 0) {
-      toast({ title: "Faltan datos", description: "Por favor, completa destino, fecha y un precio válido.", variant: "destructive" });
+    if (!destination || !date || (perms.canEditTripPrices && (price === null || Number(price) <= 0))) {
+      toast({
+        title: "Faltan datos",
+        description: perms.canEditTripPrices
+          ? "Por favor, completa destino, fecha y un precio válido."
+          : "Por favor, completa destino y fecha del viaje.",
+        variant: "destructive",
+      });
       return;
     }
 
@@ -409,51 +435,50 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
       return;
     }
 
-    if (transportUnits.length === 0 || transportUnits.some(u => !u.type)) {
+    if (perms.canEditTripTransport && (transportUnits.length === 0 || transportUnits.some(u => !u.type))) {
         toast({ title: "Transporte incompleto", description: "Debes agregar al menos una unidad de transporte y seleccionar su tipo.", variant: "destructive" });
         return;
     }
     
     setIsLoading(true);
-    const urlsToDelete = [...deletedStorageUrls];
+    const urlsToDelete = perms.canEditTripGallery ? [...deletedStorageUrls] : [];
 
     try {
-        let finalBackgroundImageUrl = formData.backgroundImage; 
-        if (backgroundImageFile && backgroundImagePreview?.startsWith('blob:')) {
-            finalBackgroundImageUrl = await uploadFileToStorage(backgroundImageFile, 'trips');
-        } else if (backgroundImagePreview !== formData.backgroundImage) {
-            finalBackgroundImageUrl = backgroundImagePreview ?? undefined;
-        }
-        
-        // Usamos el id original del GalleryFile para poder matchear después del upload
-        const filesToUpload = newGalleryFiles.map(gf => ({
-            file: gf.file,
-            id: gf.id,
-            type: gf.type
-        }));
-        
-        const uploadedGalleryItems = await uploadMultipleFilesToStorage(filesToUpload, 'gallery');
-        
-        // CORRECCIÓN CRÍTICA: Si el background image quedó como blob: URL 
-        // (ocurre cuando se elimina la imagen principal y hay otra imagen pendiente de subir),
-        // buscamos el item subido correspondiente y usamos su URL de Storage real.
-        if (finalBackgroundImageUrl?.startsWith('blob:')) {
-            const matchingGalleryFile = newGalleryFiles.find(gf => gf.previewUrl === finalBackgroundImageUrl);
-            if (matchingGalleryFile) {
-                const matchingUploaded = uploadedGalleryItems.find(item => item.id === matchingGalleryFile.id);
-                if (matchingUploaded) {
-                    finalBackgroundImageUrl = matchingUploaded.url;
+        let finalBackgroundImageUrl = formData.backgroundImage;
+        let combinedGallery = formData.gallery || [];
+
+        if (perms.canEditTripGallery) {
+            if (backgroundImageFile && backgroundImagePreview?.startsWith('blob:')) {
+                finalBackgroundImageUrl = await uploadFileToStorage(backgroundImageFile, 'trips');
+            } else if (backgroundImagePreview !== formData.backgroundImage) {
+                finalBackgroundImageUrl = backgroundImagePreview ?? undefined;
+            }
+            
+            const filesToUpload = newGalleryFiles.map(gf => ({
+                file: gf.file,
+                id: gf.id,
+                type: gf.type
+            }));
+            
+            const uploadedGalleryItems = await uploadMultipleFilesToStorage(filesToUpload, 'gallery');
+            
+            if (finalBackgroundImageUrl?.startsWith('blob:')) {
+                const matchingGalleryFile = newGalleryFiles.find(gf => gf.previewUrl === finalBackgroundImageUrl);
+                if (matchingGalleryFile) {
+                    const matchingUploaded = uploadedGalleryItems.find(item => item.id === matchingGalleryFile.id);
+                    if (matchingUploaded) {
+                        finalBackgroundImageUrl = matchingUploaded.url;
+                    }
+                }
+                if (finalBackgroundImageUrl?.startsWith('blob:')) {
+                    finalBackgroundImageUrl = uploadedGalleryItems.find(u => u.type === 'image')?.url ?? undefined;
                 }
             }
-            // Si no se pudo resolver, dejarlo como undefined para no guardar una URL rota
-            if (finalBackgroundImageUrl?.startsWith('blob:')) {
-                finalBackgroundImageUrl = uploadedGalleryItems.find(u => u.type === 'image')?.url ?? undefined;
-            }
+            
+            combinedGallery = [...(formData.gallery || []), ...uploadedGalleryItems];
         }
         
-        const combinedGallery = [...(formData.gallery || []), ...uploadedGalleryItems];
-        
-        const tourDataToSave: Tour = {
+        const rawTourData: Tour = {
             id: tour?.id || '',
             ...formData,
             backgroundImage: finalBackgroundImageUrl,
@@ -477,6 +502,8 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
             transportUnits,
             gallery: combinedGallery,
         };
+
+        const tourDataToSave = applyTripPermissionsOnSave(rawTourData, tour, perms);
   
         onSave(tourDataToSave);
         
@@ -515,6 +542,14 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
         
         <div className="flex-1 overflow-y-auto pr-6 -mr-6">
             <div className="py-4 space-y-4">
+                {hasRestrictions && (
+                    <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                        <Lock className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                        <span>
+                            Algunos campos o secciones están bloqueados según tu nivel de empleado (configurado por administración).
+                        </span>
+                    </div>
+                )}
                 <div className="space-y-2">
                     <Label htmlFor="destination">Destino</Label>
                     <Input id="destination" value={formData.destination} onChange={(e) => handleFormChange('destination', e.target.value)} />
@@ -595,10 +630,17 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
                     />
                 </div>
                  <div className="space-y-2">
-                    <Label>Precio Base (Adulto)</Label>
+                    <div className="flex items-center justify-between gap-2">
+                        <Label>Precio Base (Adulto)</Label>
+                        {!perms.canEditTripPrices && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                                <Lock className="w-3 h-3" /> Solo lectura
+                            </span>
+                        )}
+                    </div>
                     <div className="flex gap-2">
-                        <Input id="price" type="number" value={formData.price} onChange={(e) => handleFormChange('price', e.target.value)} placeholder="0"/>
-                        <Select value={formData.currency} onValueChange={(value) => handleFormChange('currency', value)}>
+                        <Input id="price" type="number" disabled={!perms.canEditTripPrices} value={formData.price} onChange={(e) => handleFormChange('price', e.target.value)} placeholder="0"/>
+                        <Select value={formData.currency} disabled={!perms.canEditTripPrices} onValueChange={(value) => handleFormChange('currency', value)}>
                             <SelectTrigger className="w-[100px]">
                                 <SelectValue />
                             </SelectTrigger>
@@ -608,17 +650,36 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
                             </SelectContent>
                         </Select>
                     </div>
+                    {!perms.canEditTripPrices && !tour && (
+                        <p className="text-[11px] text-muted-foreground">
+                            Podés guardar el viaje igual; un usuario habilitado definirá el precio antes de publicarlo.
+                        </p>
+                    )}
                 </div>
-                <div className="flex items-center space-x-2 pt-2">
-                    <Checkbox id="isFeatured" checked={formData.isFeatured} onCheckedChange={(checked) => handleFormChange('isFeatured', !!checked)} />
-                    <Label htmlFor="isFeatured" className="font-normal">Marcar como Viaje Destacado en la página de inicio</Label>
-                </div>
-                {formData.isFeatured && (
-                    <div className="flex items-center space-x-2 pl-6">
-                        <Checkbox id="showAsPopup" checked={formData.showAsPopup} onCheckedChange={(checked) => handleFormChange('showAsPopup', !!checked)} />
-                        <Label htmlFor="showAsPopup" className="font-normal">Mostrar como Popup en la página de inicio</Label>
+                <div className="space-y-2 pt-2">
+                    <div className="flex items-center space-x-2">
+                        <Checkbox id="isFeatured" disabled={!perms.canEditTripVisibility} checked={formData.isFeatured} onCheckedChange={(checked) => handleFormChange('isFeatured', !!checked)} />
+                        <Label htmlFor="isFeatured" className={cn("font-normal", !perms.canEditTripVisibility && "text-muted-foreground")}>
+                            Marcar como Viaje Destacado en la página de inicio
+                        </Label>
                     </div>
-                )}
+                    {formData.isFeatured && (
+                        <div className="flex items-center space-x-2 pl-6">
+                            <Checkbox id="showAsPopup" disabled={!perms.canEditTripVisibility} checked={formData.showAsPopup} onCheckedChange={(checked) => handleFormChange('showAsPopup', !!checked)} />
+                            <Label htmlFor="showAsPopup" className={cn("font-normal", !perms.canEditTripVisibility && "text-muted-foreground")}>
+                                Mostrar como Popup en la página de inicio
+                            </Label>
+                        </div>
+                    )}
+                    {!perms.canEditTripVisibility && (
+                        <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                            <Lock className="w-3 h-3" />
+                            {tour
+                              ? "Publicar, destacar o mostrar en popup está reservado a usuarios habilitados."
+                              : "El viaje se guardará como borrador privado hasta que un usuario habilitado lo publique."}
+                        </p>
+                    )}
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="description">Descripción del Viaje (Opcional)</Label>
                   <Textarea id="description" value={formData.description || ''} onChange={(e) => handleFormChange('description', e.target.value)} placeholder="Describe el itinerario, qué incluye, etc." className="h-32"/>
@@ -626,84 +687,119 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
 
                 <div className="space-y-4 pt-2">
                     <Accordion type="multiple" className="w-full" defaultValue={['gallery', 'general', 'transport', 'costs']}>
-                         <AccordionItem value="gallery">
-                            <AccordionTrigger className="text-base font-medium">Galería Multimedia</AccordionTrigger>
-                            <AccordionContent className="pt-4 space-y-4">
-                               <div className="space-y-2">
-                                  <Label htmlFor="gallery-files">Añadir Imágenes y Videos a la Galería</Label>
-                                  <Input id="gallery-files" type="file" accept="image/*,video/*" multiple onChange={handleGalleryFilesChange} />
-                                </div>
-                                
-                                {allMediaItems.length > 0 && (
-                                  <div>
-                                    <h4 className="font-semibold mb-2">Galería Actual</h4>
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                                      {allMediaItems.map(item => {
-                                        const url = 'previewUrl' in item ? item.previewUrl : getDisplayUrl(item.url);
-                                        const isMain = backgroundImagePreview === url;
-                                        return (
-                                          <div key={item.id} className="relative group aspect-square">
-                                              {item.type === 'image' ? (
-                                                  <Image src={url} alt="Galería" fill className={cn("object-cover rounded-md transition-all", isMain && "ring-2 ring-offset-2 ring-primary")} />
-                                              ) : (
-                                                  <video src={url} className="w-full h-full object-cover rounded-md"/>
-                                              )}
-                                              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-2">
-                                                  {item.type === 'image' && (
-                                                      <Button size="icon" variant="ghost" className="h-8 w-8 text-white hover:text-yellow-400" onClick={() => setAsBackgroundImage(item)} title="Usar como imagen principal">
-                                                          <Star className={cn(isMain && "fill-yellow-400 text-yellow-400")}/>
-                                                      </Button>
-                                                  )}
-                                                  <Button size="icon" variant="destructive" className="h-8 w-8" onClick={() => removeGalleryItem(item)}>
-                                                      <Trash2 className="w-4 h-4"/>
-                                                  </Button>
-                                              </div>
-                                          </div>
-                                        )
-                                      })}
+                         {(perms.canEditTripGallery || allMediaItems.length > 0) && (
+                           <AccordionItem value="gallery">
+                              <AccordionTrigger className="text-base font-medium">
+                                <span className="inline-flex items-center gap-1.5">
+                                  Galería Multimedia
+                                  {!perms.canEditTripGallery && <Lock className="w-3.5 h-3.5 text-muted-foreground" />}
+                                </span>
+                              </AccordionTrigger>
+                              <AccordionContent className="pt-4 space-y-4">
+                                 {perms.canEditTripGallery ? (
+                                   <div className="space-y-2">
+                                      <Label htmlFor="gallery-files">Añadir Imágenes y Videos a la Galería</Label>
+                                      <Input id="gallery-files" type="file" accept="image/*,video/*" multiple onChange={handleGalleryFilesChange} />
                                     </div>
-                                  </div>
-                                )}
+                                 ) : (
+                                   <p className="text-xs text-muted-foreground flex items-center gap-1">
+                                     <Lock className="w-3 h-3" /> Solo lectura según tu nivel de empleado.
+                                   </p>
+                                 )}
+                                  
+                                  {allMediaItems.length > 0 && (
+                                    <div>
+                                      <h4 className="font-semibold mb-2">Galería Actual</h4>
+                                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                                        {allMediaItems.map(item => {
+                                          const url = 'previewUrl' in item ? item.previewUrl : getDisplayUrl(item.url);
+                                          const isMain = backgroundImagePreview === url;
+                                          return (
+                                            <div key={item.id} className="relative group aspect-square">
+                                                {item.type === 'image' ? (
+                                                    <Image src={url} alt="Galería" fill className={cn("object-cover rounded-md transition-all", isMain && "ring-2 ring-offset-2 ring-primary")} />
+                                                ) : (
+                                                    <video src={url} className="w-full h-full object-cover rounded-md"/>
+                                                )}
+                                                {perms.canEditTripGallery && (
+                                                  <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-2">
+                                                      {item.type === 'image' && (
+                                                          <Button size="icon" variant="ghost" className="h-8 w-8 text-white hover:text-yellow-400" onClick={() => setAsBackgroundImage(item)} title="Usar como imagen principal">
+                                                              <Star className={cn(isMain && "fill-yellow-400 text-yellow-400")}/>
+                                                          </Button>
+                                                      )}
+                                                      <Button size="icon" variant="destructive" className="h-8 w-8" onClick={() => removeGalleryItem(item)}>
+                                                          <Trash2 className="w-4 h-4"/>
+                                                      </Button>
+                                                  </div>
+                                                )}
+                                            </div>
+                                          )
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
 
-                            </AccordionContent>
-                        </AccordionItem>
+                              </AccordionContent>
+                          </AccordionItem>
+                         )}
                          <AccordionItem value="general">
-                            <AccordionTrigger className="text-base font-medium">Información para Tickets</AccordionTrigger>
+                            <AccordionTrigger className="text-base font-medium">
+                              <span className="inline-flex items-center gap-1.5">
+                                Información para Tickets
+                                {!perms.canEditTripTicketInfo && <Lock className="w-3.5 h-3.5 text-muted-foreground" />}
+                              </span>
+                            </AccordionTrigger>
                             <AccordionContent className="pt-4 space-y-4">
+                               {!perms.canEditTripTicketInfo && (
+                                 <p className="text-xs text-muted-foreground flex items-center gap-1">
+                                   <Lock className="w-3 h-3" /> Solo lectura según tu nivel de empleado.
+                                 </p>
+                               )}
                                <div className="grid grid-cols-2 gap-4">
-                                  <div className="space-y-2"><Label>Origen</Label><Input value={formData.origin} onChange={(e) => handleFormChange('origin', e.target.value)} /></div>
-                                  <div className="space-y-2"><Label>Días</Label><Input type="number" value={formData.days === 0 ? '' : formData.days} onChange={(e) => handleFormChange('days', e.target.value === '' ? '' : parseInt(e.target.value) || 0)} /></div>
-                                  <div className="space-y-2"><Label>Noches</Label><Input type="number" value={formData.nights === 0 ? '' : formData.nights} onChange={(e) => handleFormChange('nights', e.target.value === '' ? '' : parseInt(e.target.value) || 0)} /></div>
-                                  <div className="space-y-2"><Label>Empresa de Transporte</Label><Input value={formData.bus} onChange={(e) => handleFormChange('bus', e.target.value)} /></div>
+                                  <div className="space-y-2"><Label>Origen</Label><Input disabled={!perms.canEditTripTicketInfo} value={formData.origin} onChange={(e) => handleFormChange('origin', e.target.value)} /></div>
+                                  <div className="space-y-2"><Label>Días</Label><Input disabled={!perms.canEditTripTicketInfo} type="number" value={formData.days === 0 ? '' : formData.days} onChange={(e) => handleFormChange('days', e.target.value === '' ? '' : parseInt(e.target.value) || 0)} /></div>
+                                  <div className="space-y-2"><Label>Noches</Label><Input disabled={!perms.canEditTripTicketInfo} type="number" value={formData.nights === 0 ? '' : formData.nights} onChange={(e) => handleFormChange('nights', e.target.value === '' ? '' : parseInt(e.target.value) || 0)} /></div>
+                                  <div className="space-y-2"><Label>Empresa de Transporte</Label><Input disabled={!perms.canEditTripTicketInfo} value={formData.bus} onChange={(e) => handleFormChange('bus', e.target.value)} /></div>
                                   <div className="space-y-2">
                                       <Label>Punto de Embarque</Label>
-                                      <Select value={formData.departurePoint} onValueChange={(val) => handleFormChange('departurePoint', val)}>
+                                      <Select disabled={!perms.canEditTripTicketInfo} value={formData.departurePoint} onValueChange={(val) => handleFormChange('departurePoint', val)}>
                                           <SelectTrigger><SelectValue placeholder="Seleccionar..."/></SelectTrigger>
                                           <SelectContent>
                                             {boardingPoints.map(bp => <SelectItem key={bp.id} value={bp.name}>{bp.name}</SelectItem>)}
                                           </SelectContent>
                                       </Select>
                                   </div>
-                                  <div className="space-y-2"><Label>Plataforma</Label><Input value={formData.platform} onChange={(e) => handleFormChange('platform', e.target.value)} /></div>
-                                  <div className="space-y-2"><Label>Hora Presentación</Label><Input value={formData.presentationTime} onChange={(e) => handleFormChange('presentationTime', e.target.value)} placeholder="HH:MM"/></div>
-                                  <div className="space-y-2"><Label>Hora Salida</Label><Input value={formData.departureTime} onChange={(e) => handleFormChange('departureTime', e.target.value)} placeholder="HH:MM"/></div>
+                                  <div className="space-y-2"><Label>Plataforma</Label><Input disabled={!perms.canEditTripTicketInfo} value={formData.platform} onChange={(e) => handleFormChange('platform', e.target.value)} /></div>
+                                  <div className="space-y-2"><Label>Hora Presentación</Label><Input disabled={!perms.canEditTripTicketInfo} value={formData.presentationTime} onChange={(e) => handleFormChange('presentationTime', e.target.value)} placeholder="HH:MM"/></div>
+                                  <div className="space-y-2"><Label>Hora Salida</Label><Input disabled={!perms.canEditTripTicketInfo} value={formData.departureTime} onChange={(e) => handleFormChange('departureTime', e.target.value)} placeholder="HH:MM"/></div>
                                </div>
                             </AccordionContent>
                          </AccordionItem>
                         
                          <AccordionItem value="transport">
-                            <AccordionTrigger className="text-base font-medium">Configuración de Transporte</AccordionTrigger>
+                            <AccordionTrigger className="text-base font-medium">
+                              <span className="inline-flex items-center gap-1.5">
+                                Configuración de Transporte
+                                {!perms.canEditTripTransport && <Lock className="w-3.5 h-3.5 text-muted-foreground" />}
+                              </span>
+                            </AccordionTrigger>
                             <AccordionContent className="pt-4 space-y-3">
+                                {!perms.canEditTripTransport && (
+                                  <p className="text-xs text-muted-foreground flex items-center gap-1">
+                                    <Lock className="w-3 h-3" /> Solo usuarios habilitados pueden modificar las unidades de transporte.
+                                  </p>
+                                )}
                                 {transportUnits.map((unit) => (
                                 <div key={unit.id} className="p-4 border rounded-lg space-y-3">
                                     <div className="flex items-center gap-2">
-                                        <Select value={unit.category} onValueChange={(value: LayoutCategory) => handleUnitChange(unit.id, 'category', value)}>
+                                        <Select disabled={!perms.canEditTripTransport} value={unit.category} onValueChange={(value: LayoutCategory) => handleUnitChange(unit.id, 'category', value)}>
                                             <SelectTrigger><SelectValue placeholder="Categoría..." /></SelectTrigger>
                                             <SelectContent>
                                                 {(Object.keys(layoutConfig) as LayoutCategory[]).map(cat => <SelectItem key={cat} value={cat}>{categoryNames[cat]}</SelectItem>)}
                                             </SelectContent>
                                         </Select>
-                                        <Select value={unit.type} onValueChange={(value) => handleUnitChange(unit.id, 'type', value)}>
+                                        <Select disabled={!perms.canEditTripTransport} value={unit.type} onValueChange={(value) => handleUnitChange(unit.id, 'type', value)}>
                                             <SelectTrigger><SelectValue placeholder="Tipo..." /></SelectTrigger>
                                             <SelectContent>
                                                 {Object.entries(layoutConfig[unit.category] || {}).map(([key, config]) => (
@@ -711,119 +807,227 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints }:
                                                 ))}
                                             </SelectContent>
                                         </Select>
-                                        <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleRemoveUnit(unit.id)}>
-                                            <Trash2 className="w-4 h-4"/>
-                                        </Button>
+                                        {perms.canEditTripTransport && (
+                                          <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleRemoveUnit(unit.id)}>
+                                              <Trash2 className="w-4 h-4"/>
+                                          </Button>
+                                        )}
                                     </div>
                                     <div className="grid grid-cols-2 gap-2">
-                                        <Input placeholder="Coordinador/a" value={unit.coordinator || ''} onChange={(e) => handleUnitChange(unit.id, 'coordinator', e.target.value)} />
-                                        <Input placeholder="Tel. Coordinador/a" value={unit.coordinatorPhone || ''} onChange={(e) => handleUnitChange(unit.id, 'coordinatorPhone', e.target.value)} />
+                                        <Input disabled={!perms.canEditTripTransport} placeholder="Coordinador/a" value={unit.coordinator || ''} onChange={(e) => handleUnitChange(unit.id, 'coordinator', e.target.value)} />
+                                        <Input disabled={!perms.canEditTripTransport} placeholder="Tel. Coordinador/a" value={unit.coordinatorPhone || ''} onChange={(e) => handleUnitChange(unit.id, 'coordinatorPhone', e.target.value)} />
                                     </div>
                                 </div>
                                 ))}
-                                <Button variant="outline" size="sm" className="mt-2" onClick={handleAddUnit}>
-                                <PlusCircle className="mr-2 h-4 w-4"/> Añadir Unidad
-                                </Button>
+                                {perms.canEditTripTransport && (
+                                  <Button variant="outline" size="sm" className="mt-2" onClick={handleAddUnit}>
+                                  <PlusCircle className="mr-2 h-4 w-4"/> Añadir Unidad
+                                  </Button>
+                                )}
                             </AccordionContent>
                         </AccordionItem>
                         
-                         <AccordionItem value="costs">
-                            <AccordionTrigger className="text-base font-medium">Costos del Viaje</AccordionTrigger>
-                            <AccordionContent className="pt-4 space-y-4">
-                               <div className="space-y-2">
-                                  <Label>Costo Hotel</Label>
-                                   <div className="flex gap-2">
-                                        <Input type="number" value={formData.costs?.hotel?.amount || ''} onChange={(e) => handleHotelCostChange('amount', e.target.value)} placeholder="0"/>
-                                        <Select value={formData.costs?.hotel?.currency || formData.currency} onValueChange={(value) => handleHotelCostChange('currency', value)}>
-                                            <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
-                                            <SelectContent><SelectItem value="ARS">ARS</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
-                                        </Select>
-                                   </div>
-                               </div>
-                               <div className="space-y-2">
-                                    <Label>Costos de Transporte</Label>
-                                    {(formData.costs?.transport || []).map((cost, index) => {
-                                        const unit = transportUnits.find(u => u.id === cost.unitId);
-                                        if (!unit) return null;
-                                        const unitName = layoutConfig[unit.category]?.[unit.type]?.name || `Unidad ${unit.id}`;
-                                        return (
-                                            <div key={cost.unitId} className="flex items-center gap-2">
-                                                <Label className="flex-1">Costo para: {unitName}</Label>
-                                                <Input type="number" value={cost.amount || ''} onChange={e => handleCostChange(index, 'amount', e.target.value)} className="w-28"/>
-                                                <Select value={cost.currency || formData.currency} onValueChange={(value) => handleCostChange(index, 'currency', value)}>
-                                                    <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
-                                                    <SelectContent><SelectItem value="ARS">ARS</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
-                                                </Select>
-                                            </div>
-                                        )
-                                    })}
-                               </div>
-                               <div className="space-y-4 p-4 border rounded-lg">
-                                  <Label className="text-lg font-medium">Gastos Extras</Label>
-                                  <div className="space-y-3">
-                                    {(formData.costs?.extras || []).map(cost => (
-                                       <div key={cost.id} className="flex items-center gap-2">
-                                        <Input 
-                                          placeholder="Descripción del gasto" 
-                                          value={cost.description}
-                                          onChange={e => handleExtraCostChange(cost.id, 'description', e.target.value)}
-                                        />
-                                        <Input 
-                                          type="number" 
-                                          placeholder="Monto" 
-                                          value={cost.amount || ''}
-                                          onChange={e => handleExtraCostChange(cost.id, 'amount', e.target.value)}
-                                          className="w-28"
-                                        />
-                                        <Select value={cost.currency || formData.currency} onValueChange={(value) => handleExtraCostChange(cost.id, 'currency', value)}>
-                                            <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
-                                            <SelectContent><SelectItem value="ARS">ARS</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
-                                        </Select>
-                                        <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleRemoveExtraCost(cost.id)}>
-                                          <Trash2 className="w-4 h-4"/>
-                                        </Button>
-                                      </div>
-                                    ))}
-                                  </div>
-                                   <Button variant="outline" size="sm" className="mt-2" onClick={handleAddExtraCost}>
-                                    <PlusCircle className="mr-2 h-4 w-4"/> Añadir Gasto
-                                  </Button>
-                               </div>
-                            </AccordionContent>
-                        </AccordionItem>
+                         {perms.canEditTripCosts && (
+                           <AccordionItem value="costs">
+                              <AccordionTrigger className="text-base font-medium">Costos del Viaje</AccordionTrigger>
+                              <AccordionContent className="pt-4 space-y-4">
+                                 <div className="space-y-2">
+                                    <Label>Costo Hotel</Label>
+                                     <div className="flex gap-2">
+                                          <Input type="number" value={formData.costs?.hotel?.amount || ''} onChange={(e) => handleHotelCostChange('amount', e.target.value)} placeholder="0"/>
+                                          <Select value={formData.costs?.hotel?.currency || formData.currency} onValueChange={(value) => handleHotelCostChange('currency', value)}>
+                                              <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
+                                              <SelectContent><SelectItem value="ARS">ARS</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
+                                          </Select>
+                                     </div>
+                                 </div>
+                                 <div className="space-y-2">
+                                      <Label>Costos de Transporte</Label>
+                                      {(formData.costs?.transport || []).map((cost, index) => {
+                                          const unit = transportUnits.find(u => u.id === cost.unitId);
+                                          if (!unit) return null;
+                                          const unitName = layoutConfig[unit.category]?.[unit.type]?.name || `Unidad ${unit.id}`;
+                                          return (
+                                              <div key={cost.unitId} className="flex items-center gap-2">
+                                                  <Label className="flex-1">Costo para: {unitName}</Label>
+                                                  <Input type="number" value={cost.amount || ''} onChange={e => handleCostChange(index, 'amount', e.target.value)} className="w-28"/>
+                                                  <Select value={cost.currency || formData.currency} onValueChange={(value) => handleCostChange(index, 'currency', value)}>
+                                                      <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
+                                                      <SelectContent><SelectItem value="ARS">ARS</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
+                                                  </Select>
+                                              </div>
+                                          )
+                                      })}
+                                 </div>
+                                 <div className="space-y-4 p-4 border rounded-lg">
+                                    <Label className="text-lg font-medium">Gastos Extras</Label>
+                                    <div className="space-y-3">
+                                      {(formData.costs?.extras || []).map(cost => (
+                                         <div key={cost.id} className="flex items-center gap-2">
+                                          <Input 
+                                            placeholder="Descripción del gasto" 
+                                            value={cost.description}
+                                            onChange={e => handleExtraCostChange(cost.id, 'description', e.target.value)}
+                                          />
+                                          <Input 
+                                            type="number" 
+                                            placeholder="Monto" 
+                                            value={cost.amount || ''}
+                                            onChange={e => handleExtraCostChange(cost.id, 'amount', e.target.value)}
+                                            className="w-28"
+                                          />
+                                          <Select value={cost.currency || formData.currency} onValueChange={(value) => handleExtraCostChange(cost.id, 'currency', value)}>
+                                              <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
+                                              <SelectContent><SelectItem value="ARS">ARS</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
+                                          </Select>
+                                          <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleRemoveExtraCost(cost.id)}>
+                                            <Trash2 className="w-4 h-4"/>
+                                          </Button>
+                                        </div>
+                                      ))}
+                                    </div>
+                                     <Button variant="outline" size="sm" className="mt-2" onClick={handleAddExtraCost}>
+                                      <PlusCircle className="mr-2 h-4 w-4"/> Añadir Gasto
+                                    </Button>
+                                 </div>
+                              </AccordionContent>
+                          </AccordionItem>
+                         )}
 
-                        <AccordionItem value="pricing">
-                            <AccordionTrigger className="text-base font-medium">Tarifas Diferenciales</AccordionTrigger>
-                            <AccordionContent className="pt-4">
-                                <div className="space-y-4 p-4 border rounded-lg">
-                                  <Label className="text-lg font-medium">Tarifas por Pasajero</Label>
-                                  <div className="space-y-3">
-                                    {(formData.pricingTiers || []).map(tier => (
-                                      <div key={tier.id} className="grid grid-cols-1 sm:grid-cols-5 items-center gap-2">
-                                        <Input className="sm:col-span-2" placeholder="Nombre (Ej: Niño)" value={tier.name} onChange={e => handleTierChange(tier.id, 'name', e.target.value)} />
-                                        <Input type="number" placeholder="Precio" value={tier.price || ''} onChange={e => handleTierChange(tier.id, 'price', e.target.value)} />
-                                        <div className="flex gap-1">
-                                          <Input type="number" placeholder="Edad Mín." value={tier.minAge ?? ''} onChange={e => handleTierChange(tier.id, 'minAge', e.target.value)} />
-                                          <Input type="number" placeholder="Edad Máx." value={tier.maxAge ?? ''} onChange={e => handleTierChange(tier.id, 'maxAge', e.target.value)} />
+                        {(perms.canEditTripPrices || (formData.pricingTiers && formData.pricingTiers.length > 0)) && (
+                          <AccordionItem value="pricing">
+                              <AccordionTrigger className="text-base font-medium">
+                                <span className="inline-flex items-center gap-1.5">
+                                  Tarifas Diferenciales
+                                  {!perms.canEditTripPrices && <Lock className="w-3.5 h-3.5 text-muted-foreground" />}
+                                </span>
+                              </AccordionTrigger>
+                              <AccordionContent className="pt-4">
+                                  <div className="space-y-4 p-4 border rounded-lg">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <Label className="text-lg font-medium">Tarifas por Pasajero</Label>
+                                      {!perms.canEditTripPrices && (
+                                        <span className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
+                                          <Lock className="w-3 h-3" /> Solo lectura
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="space-y-3">
+                                      {(formData.pricingTiers || []).map(tier => (
+                                        <div key={tier.id} className="grid grid-cols-1 sm:grid-cols-5 items-center gap-2">
+                                          <Input disabled={!perms.canEditTripPrices} className="sm:col-span-2" placeholder="Nombre (Ej: Niño)" value={tier.name} onChange={e => handleTierChange(tier.id, 'name', e.target.value)} />
+                                          <Input disabled={!perms.canEditTripPrices} type="number" placeholder="Precio" value={tier.price || ''} onChange={e => handleTierChange(tier.id, 'price', e.target.value)} />
+                                          <div className="flex gap-1">
+                                            <Input disabled={!perms.canEditTripPrices} type="number" placeholder="Edad Mín." value={tier.minAge ?? ''} onChange={e => handleTierChange(tier.id, 'minAge', e.target.value)} />
+                                            <Input disabled={!perms.canEditTripPrices} type="number" placeholder="Edad Máx." value={tier.maxAge ?? ''} onChange={e => handleTierChange(tier.id, 'maxAge', e.target.value)} />
+                                          </div>
+                                          <div className="flex items-center gap-1">
+                                              <Select disabled={!perms.canEditTripPrices} value={tier.currency || formData.currency} onValueChange={(value) => handleTierChange(tier.id, 'currency', value)}>
+                                                  <SelectTrigger><SelectValue /></SelectTrigger>
+                                                  <SelectContent><SelectItem value="ARS">ARS</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
+                                              </Select>
+                                              {perms.canEditTripPrices && (
+                                                <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleRemoveTier(tier.id)}>
+                                                    <Trash2 className="w-4 h-4"/>
+                                                </Button>
+                                              )}
+                                          </div>
                                         </div>
-                                        <div className="flex items-center gap-1">
-                                            <Select value={tier.currency || formData.currency} onValueChange={(value) => handleTierChange(tier.id, 'currency', value)}>
-                                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                                <SelectContent><SelectItem value="ARS">ARS</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
-                                            </Select>
-                                            <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleRemoveTier(tier.id)}>
-                                                <Trash2 className="w-4 h-4"/>
-                                            </Button>
-                                        </div>
-                                      </div>
-                                    ))}
+                                      ))}
+                                    </div>
+                                    {perms.canEditTripPrices && (
+                                      <Button variant="outline" size="sm" className="mt-2" onClick={handleAddTier}>
+                                        <PlusCircle className="mr-2 h-4 w-4"/> Añadir Tarifa
+                                      </Button>
+                                    )}
                                   </div>
-                                  <Button variant="outline" size="sm" className="mt-2" onClick={handleAddTier}>
-                                    <PlusCircle className="mr-2 h-4 w-4"/> Añadir Tarifa
-                                  </Button>
+                              </AccordionContent>
+                          </AccordionItem>
+                        )}
+
+                        {perms.canEditTripOnlineBooking && (devFlags.realtimeSeatSelection || devFlags.onlinePaymentGateway) && (
+                          <AccordionItem value="online-booking-options">
+                            <AccordionTrigger className="text-base font-medium">
+                              Opciones de Reserva Online (Butacas y Pagos)
+                            </AccordionTrigger>
+                            <AccordionContent className="pt-4 space-y-4">
+                              {devFlags.realtimeSeatSelection && (
+                                <div className="flex items-center justify-between gap-4 rounded-lg border p-3.5">
+                                  <div>
+                                    <Label className="text-sm font-semibold">
+                                      Permitir al cliente elegir sus butacas
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                      Muestra el plano del micro en tiempo real al momento de reservar este viaje.
+                                    </p>
+                                  </div>
+                                  <Switch
+                                    checked={Boolean(formData.allowClientSeatSelection)}
+                                    onCheckedChange={(v) =>
+                                      handleFormChange("allowClientSeatSelection", v)
+                                    }
+                                  />
                                 </div>
+                              )}
+
+                              {devFlags.onlinePaymentGateway && (
+                                <div className="space-y-3 rounded-lg border p-3.5">
+                                  <div className="flex items-center justify-between gap-4">
+                                    <div>
+                                      <Label className="text-sm font-semibold">
+                                        Habilitar pasarela de pago online en este viaje
+                                      </Label>
+                                      <p className="text-xs text-muted-foreground mt-0.5">
+                                        Permite pagar directo desde la web además de mantener la opción por WhatsApp.
+                                      </p>
+                                    </div>
+                                    <Switch
+                                      checked={Boolean(formData.enableOnlinePayment)}
+                                      onCheckedChange={(v) =>
+                                        handleFormChange("enableOnlinePayment", v)
+                                      }
+                                    />
+                                  </div>
+
+                                  {formData.enableOnlinePayment && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60">
+                                      <div className="space-y-1">
+                                        <Label className="text-xs">
+                                          Porcentaje a cobrar online (seña o 100%)
+                                        </Label>
+                                        <Input
+                                          type="number"
+                                          min={10}
+                                          max={100}
+                                          value={formData.onlineDepositPercent ?? 100}
+                                          onChange={(e) =>
+                                            handleFormChange(
+                                              "onlineDepositPercent",
+                                              Math.max(10, Math.min(100, Number(e.target.value) || 100))
+                                            )
+                                          }
+                                        />
+                                      </div>
+                                      <div className="space-y-1">
+                                        <Label className="text-xs">
+                                          Link de cobro alternativo HTTPS (opcional)
+                                        </Label>
+                                        <Input
+                                          type="url"
+                                          placeholder="https://mpago.la/..."
+                                          value={formData.onlinePaymentLink || ""}
+                                          onChange={(e) =>
+                                            handleFormChange("onlinePaymentLink", e.target.value)
+                                          }
+                                        />
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </AccordionContent>
-                        </AccordionItem>
+                          </AccordionItem>
+                        )}
                     </Accordion>
                 </div>
             </div>

@@ -26,14 +26,20 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { Tour, Reservation, Passenger, Ticket, BoardingPoint } from "@/lib/types";
+import type { Tour, Reservation, Passenger, Ticket, BoardingPoint, Pension, RoomType } from "@/lib/types";
 import { Separator } from "@/components/ui/separator";
-import { Download, Copy, Users, GripVertical, Settings2 } from "lucide-react";
+import { Download, Copy, Users, GripVertical, Settings2, Bus, FileSpreadsheet, ClipboardList } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { getAllFromCollection_client } from "@/lib/firestore-services";
 import { generateDisplayID } from "@/lib/utils";
+import { useDevFeatureFlags } from "@/lib/dev-feature-flags";
+import {
+  exportCoordinatorManifestPdf,
+  exportDriverManifestPdf,
+  exportProManifestExcel,
+} from "@/lib/pro-manifest-export";
 
 interface DataExporterProps {
   isOpen: boolean;
@@ -86,10 +92,13 @@ function SortableItem({ id, name }: { id: string; name: string }) {
 
 export function DataExporter({ isOpen, onOpenChange }: DataExporterProps) {
   const { toast } = useToast();
+  const { flags: devFlags } = useDevFeatureFlags();
   const [tours, setTours] = useState<Tour[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [passengers, setPassengers] = useState<Passenger[]>([]);
   const [boardingPoints, setBoardingPoints] = useState<BoardingPoint[]>([]);
+  const [pensions, setPensions] = useState<Pension[]>([]);
+  const [roomTypes, setRoomTypes] = useState<RoomType[]>([]);
   
   const [selectedTripIds, setSelectedTripIds] = useState<string[]>([]);
   const [selectedColumns, setSelectedColumns] = useState<string[]>(["ticketId", "fullName", "dni", "assignedSeat"]);
@@ -109,11 +118,13 @@ export function DataExporter({ isOpen, onOpenChange }: DataExporterProps) {
   useEffect(() => {
     if (isOpen) {
         const fetchData = async () => {
-            const [toursData, reservationsData, passengersData, boardingPointsData] = await Promise.all([
+            const [toursData, reservationsData, passengersData, boardingPointsData, pensionsData, roomTypesData] = await Promise.all([
                 getAllFromCollection_client<Tour>('tours'),
                 getAllFromCollection_client<Reservation>('reservations'),
                 getAllFromCollection_client<Passenger>('passengers'),
                 getAllFromCollection_client<BoardingPoint>('boarding_points'),
+                getAllFromCollection_client<Pension>('pensions'),
+                getAllFromCollection_client<RoomType>('room_types'),
             ]);
             
             const now = new Date();
@@ -127,6 +138,8 @@ export function DataExporter({ isOpen, onOpenChange }: DataExporterProps) {
             setReservations(reservationsData);
             setPassengers(passengersData);
             setBoardingPoints(boardingPointsData);
+            setPensions(pensionsData);
+            setRoomTypes(roomTypesData);
         };
         fetchData();
     }
@@ -385,9 +398,91 @@ export function DataExporter({ isOpen, onOpenChange }: DataExporterProps) {
                             {trip.destination} 
                             <Badge variant="secondary" className="flex items-center gap-1.5"><Users className="h-3 w-3"/>{tripPassengers.length}</Badge>
                         </h3>
-                        <div className="flex gap-2 self-end sm:self-center">
-                          <Button size="sm" variant="outline" onClick={() => handleCopy(trip.id)}><Copy className="mr-2 h-4 w-4" /> Copiar</Button>
-                          <Button size="sm" variant="outline" onClick={() => handleExportPdf(trip.id)}><Download className="mr-2 h-4 w-4" /> PDF</Button>
+                        <div className="flex flex-wrap gap-1.5 self-end sm:self-center">
+                          <Button size="sm" variant="outline" onClick={() => handleCopy(trip.id)}><Copy className="mr-1.5 h-3.5 w-3.5" /> Copiar</Button>
+                          <Button size="sm" variant="outline" onClick={() => handleExportPdf(trip.id)}><Download className="mr-1.5 h-3.5 w-3.5" /> PDF</Button>
+                          {devFlags.proTripManifest && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="default"
+                                className="h-8 text-xs gap-1"
+                                onClick={() =>
+                                  exportDriverManifestPdf({
+                                    tour: trip,
+                                    reservations,
+                                    passengers,
+                                    boardingPoints,
+                                    pensions,
+                                    roomTypes,
+                                  })
+                                }
+                              >
+                                <Bus className="h-3.5 w-3.5" />
+                                Chofer PDF
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="h-8 text-xs gap-1"
+                                onClick={() =>
+                                  exportProManifestExcel(
+                                    {
+                                      tour: trip,
+                                      reservations,
+                                      passengers,
+                                      boardingPoints,
+                                      pensions,
+                                      roomTypes,
+                                    },
+                                    "chofer"
+                                  )
+                                }
+                              >
+                                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                                Chofer Excel
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="default"
+                                className="h-8 text-xs gap-1"
+                                onClick={() =>
+                                  exportCoordinatorManifestPdf({
+                                    tour: trip,
+                                    reservations,
+                                    passengers,
+                                    boardingPoints,
+                                    pensions,
+                                    roomTypes,
+                                  })
+                                }
+                              >
+                                <ClipboardList className="h-3.5 w-3.5" />
+                                Coord. PDF
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="h-8 text-xs gap-1"
+                                onClick={() =>
+                                  exportProManifestExcel(
+                                    {
+                                      tour: trip,
+                                      reservations,
+                                      passengers,
+                                      boardingPoints,
+                                      pensions,
+                                      roomTypes,
+                                    },
+                                    "coordinador"
+                                  )
+                                }
+                              >
+                                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                                Coord. Excel
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </div>
                       <div className="max-h-64 w-full overflow-x-auto">

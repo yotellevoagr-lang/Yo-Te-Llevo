@@ -23,10 +23,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { PlusCircle, MoreHorizontal, Edit, Trash2, FileText, ShieldAlert, Compass, MapPin, Globe, HelpCircle } from "lucide-react"
+import { PlusCircle, MoreHorizontal, Edit, Trash2, FileText, ShieldAlert, Compass, MapPin, Globe, HelpCircle, Archive, ArchiveRestore, ChevronLeft, ChevronRight } from "lucide-react"
 import type { Tour, TourCategory, Reservation, LayoutCategory, TransportUnit, BoardingPoint, GeneralSettings, CustomLayoutConfig } from "@/lib/types"
 import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { TripForm } from "@/components/admin/trip-form"
+import { isTourHistorical, paginateItems } from "@/lib/firestore-archive-utils"
 import {
   Dialog,
   DialogContent,
@@ -105,8 +106,10 @@ export default function TripsPage() {
     }
   }, [globalTextType, generalSettings]);
 
-  const [filterMode, setFilterMode] = useState<'active' | 'all' | 'past'>('active');
+  const [filterMode, setFilterMode] = useState<'active' | 'all' | 'past' | 'archived'>('active');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilterMode>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const handleNotifTarget = useCallback((params: NotificationTargetParams) => {
     setCategoryFilter('all');
@@ -125,12 +128,15 @@ export default function TripsPage() {
     startOfToday.setHours(0, 0, 0, 0);
 
     return tours.filter(tour => {
+      const historical = isTourHistorical(tour);
+      if (filterMode === 'archived') return historical;
+      if (historical) return false;
       if (!tour.date) return filterMode === 'all';
       const tourDate = (tour.date as any)?.toDate ? (tour.date as any).toDate() : new Date(tour.date);
       const isUpcoming = tourDate >= startOfToday;
       if (filterMode === 'active') return isUpcoming;
       if (filterMode === 'past') return !isUpcoming;
-      return true; // 'all'
+      return true; // 'all' (active + recent <= 6 months)
     });
   }, [tours, filterMode]);
 
@@ -160,18 +166,32 @@ export default function TripsPage() {
     return timeFilteredTours.filter(t => t.category === categoryFilter);
   }, [timeFilteredTours, categoryFilter]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [filterMode, categoryFilter, pageSize]);
+
+  const paginatedTours = useMemo(
+    () => paginateItems(activeTours, page, pageSize),
+    [activeTours, page, pageSize]
+  );
+
   const counts = useMemo(() => {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     let active = 0;
     let past = 0;
+    let archived = 0;
     tours.forEach(tour => {
+      if (isTourHistorical(tour)) {
+        archived++;
+        return;
+      }
       if (!tour.date) return;
       const tourDate = (tour.date as any)?.toDate ? (tour.date as any).toDate() : new Date(tour.date);
       if (tourDate >= startOfToday) active++;
       else past++;
     });
-    return { active, past, total: tours.length };
+    return { active, past, archived, total: active + past };
   }, [tours]);
   
   const getOccupiedCount = (tourId: string) => {
@@ -343,6 +363,20 @@ export default function TripsPage() {
 
     toast({ title: "Visibilidad actualizada", description: message });
   }
+
+  const handleToggleArchive = async (tour: Tour) => {
+    const nextArchived = !tour.isArchived;
+    const updatedTour: Tour = { ...tour, isArchived: nextArchived };
+    await saveTour(updatedTour, tour.id);
+    setTours(prev => prev.map(t => t.id === tour.id ? updatedTour : t));
+    window.dispatchEvent(new Event('storage'));
+    toast({
+      title: nextArchived ? "Viaje archivado" : "Viaje restaurado",
+      description: nextArchived
+        ? `"${tour.destination}" se movió al archivo histórico.`
+        : `"${tour.destination}" volvió al listado activo.`,
+    });
+  };
   
   const isDialogForObservations = globalTextType === 'observations';
 
@@ -406,7 +440,7 @@ export default function TripsPage() {
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant={filterMode === 'active' ? 'default' : 'outline'}
             size="sm"
@@ -419,14 +453,23 @@ export default function TripsPage() {
             size="sm"
             onClick={() => setFilterMode('all')}
           >
-            Todos ({counts.total})
+            Activos ({counts.total})
           </Button>
           <Button
             variant={filterMode === 'past' ? 'default' : 'outline'}
             size="sm"
             onClick={() => setFilterMode('past')}
           >
-            Pasados ({counts.past})
+            Recientes &lt;6m ({counts.past})
+          </Button>
+          <Button
+            variant={filterMode === 'archived' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setFilterMode('archived')}
+            className="gap-1.5"
+          >
+            <Archive className="w-3.5 h-3.5" />
+            Histórico &gt;6m ({counts.archived})
           </Button>
         </div>
 
@@ -504,19 +547,21 @@ export default function TripsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {activeTours.length === 0 ? (
+                {paginatedTours.items.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={11} className="h-24 text-center">
                       {categoryFilter !== 'all'
                         ? 'No hay viajes en esta categoría.'
                         : filterMode === 'active'
                         ? 'No hay viajes próximos.'
+                        : filterMode === 'archived'
+                        ? 'No hay viajes en el archivo histórico (>6 meses).'
                         : filterMode === 'past'
-                        ? 'No hay viajes pasados.'
+                        ? 'No hay viajes pasados recientes.'
                         : 'No hay viajes registrados.'}
                     </TableCell>
                   </TableRow>
-                ) : activeTours.map((tour) => {
+                ) : paginatedTours.items.map((tour) => {
                   const occupiedCount = getOccupiedCount(tour.id);
                   const capacity = getTourCapacity(tour);
                   const availableSeats = capacity - occupiedCount;
@@ -606,6 +651,19 @@ export default function TripsPage() {
                               <Edit className="mr-2 h-4 w-4" />
                               Editar
                             </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleToggleArchive(tour)}>
+                              {tour.isArchived ? (
+                                <>
+                                  <ArchiveRestore className="mr-2 h-4 w-4" />
+                                  Restaurar de histórico
+                                </>
+                              ) : (
+                                <>
+                                  <Archive className="mr-2 h-4 w-4" />
+                                  Archivar en histórico
+                                </>
+                              )}
+                            </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleDelete(tour.id)} className="text-destructive">
                               <Trash2 className="mr-2 h-4 w-4" />
                               Eliminar
@@ -619,6 +677,50 @@ export default function TripsPage() {
               </TableBody>
             </Table>
           </div>
+          {paginatedTours.totalItems > pageSize && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 mt-4 border-t border-border/60 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2 tabular-nums">
+                <span>
+                  Mostrando {paginatedTours.startIndex + 1}–{paginatedTours.endIndex} de {paginatedTours.totalItems} viajes
+                </span>
+                <Select value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))}>
+                  <SelectTrigger className="h-7 w-[88px] text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="20">20 / pág</SelectItem>
+                    <SelectItem value="50">50 / pág</SelectItem>
+                    <SelectItem value="100">100 / pág</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={!paginatedTours.hasPrev}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                  Anterior
+                </Button>
+                <span className="px-2 font-medium text-foreground tabular-nums">
+                  {paginatedTours.page} / {paginatedTours.totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={!paginatedTours.hasNext}
+                  onClick={() => setPage((p) => Math.min(paginatedTours.totalPages, p + 1))}
+                >
+                  Siguiente
+                  <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

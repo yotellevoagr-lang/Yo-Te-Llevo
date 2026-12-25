@@ -45,6 +45,11 @@ import {
   useOfflineDashboardNavigation,
 } from "@/components/admin/offline-section-shell";
 import { useFeatureVisibility } from "@/hooks/use-feature-visibility";
+import type { Employee } from "@/lib/types";
+import {
+  getEmployeeAccessLevel,
+  getEmployeeAccessLevelLabel,
+} from "@/lib/employee-permissions";
 
 export default function EmployeeDashboardLayout({
   children,
@@ -53,9 +58,12 @@ export default function EmployeeDashboardLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { userRole, loading } = useAuth();
+  const { user, userRole, loading } = useAuth();
   const { visibility } = useFeatureVisibility();
   const { t } = useTranslation();
+
+  const employeeTier = getEmployeeAccessLevel(user as Employee | null);
+
   const {
     effectivePathname,
     offlinePath,
@@ -88,7 +96,12 @@ export default function EmployeeDashboardLayout({
       { href: "/employee/dashboard/receipts", label: t("admin_nav.receipts"), icon: Receipt },
       { href: "/employee/dashboard/settings", label: t("employee_nav.settings"), icon: Settings },
     ],
-    [t, visibility.communityEmployees, visibility.benefitsEmployees, visibility.rafflesEmployees]
+    [
+      t,
+      visibility.communityEmployees,
+      visibility.benefitsEmployees,
+      visibility.rafflesEmployees,
+    ]
   );
 
   useEffect(() => {
@@ -158,9 +171,14 @@ export default function EmployeeDashboardLayout({
           </Sidebar>
           <SidebarInset>
             <header className="flex items-center justify-between h-16 px-6 border-b bg-card ytl-wco-panel-header">
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3">
                 <SidebarTrigger className="md:hidden" />
                 <h1 className="text-xl font-semibold">{t("employee_panel")}</h1>
+                {userRole === "employee" && (
+                  <span className="hidden sm:inline-flex items-center rounded px-2 py-0.5 text-[11px] font-semibold border bg-muted text-muted-foreground">
+                    {getEmployeeAccessLevelLabel(employeeTier)}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <OfflineStatusBar role="employee" />

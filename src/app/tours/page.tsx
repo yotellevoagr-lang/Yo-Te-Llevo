@@ -3,10 +3,11 @@ import { useMemo, useState, useEffect } from 'react';
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { TourCard, TourCardSkeleton } from "@/components/tour-card"
-import type { Tour, TourCategory } from '@/lib/types';
+import type { Tour, TourCategory, Reservation, CustomLayoutConfig, LayoutCategory } from '@/lib/types';
 import { Card } from '@/components/ui/card';
 import { Filter, X, Search, Calendar, Compass, Sparkles, MapPin, Globe, LayoutGrid, SlidersHorizontal } from 'lucide-react';
-import { getAllFromCollection_client, getCachedCollectionSync } from '@/lib/firestore-services';
+import { getAllFromCollection_client, getCachedCollectionSync, getDocumentById } from '@/lib/firestore-services';
+import { useDevFeatureFlags } from '@/lib/dev-feature-flags';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,6 +23,25 @@ export default function ToursPage() {
   const [selectedTab, setSelectedTab] = useState<string>("all");
   const [sortOrder, setSortOrder] = useState<"default" | "price-asc" | "price-desc">("default");
   const [exchangeRate, setExchangeRate] = useState<number | null>(null);
+  const { flags: devFlags } = useDevFeatureFlags();
+  const [reservationsForAvailability, setReservationsForAvailability] = useState<Reservation[]>([]);
+  const [layoutConfig, setLayoutConfig] = useState<Record<LayoutCategory, Record<string, CustomLayoutConfig>> | null>(null);
+
+  useEffect(() => {
+    if (!devFlags.realtimeSeatSelection) return;
+    let mounted = true;
+    Promise.all([
+      getAllFromCollection_client<Reservation>('reservations').catch(() => [] as Reservation[]),
+      getDocumentById<Record<LayoutCategory, Record<string, CustomLayoutConfig>>>('settings', 'layouts').catch(() => null),
+    ]).then(([resData, layoutsData]) => {
+      if (!mounted) return;
+      setReservationsForAvailability(resData);
+      if (layoutsData) setLayoutConfig(layoutsData);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [devFlags.realtimeSeatSelection]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -234,8 +254,27 @@ export default function ToursPage() {
       );
     }
 
+    const getAvailabilityForTour = (tour: Tour) => {
+      if (!devFlags.realtimeSeatSelection || !layoutConfig || !tour.transportUnits?.length) {
+        return undefined;
+      }
+      const capacity = tour.transportUnits.reduce((acc, unit) => {
+        const cfg = layoutConfig[unit.category]?.[unit.type];
+        return acc + (cfg?.capacity || 0);
+      }, 0);
+      if (capacity <= 0) return undefined;
+      const occupied = reservationsForAvailability
+        .filter((r) => r.tripId === tour.id)
+        .reduce((sum, r) => sum + (r.paxCount || 0), 0);
+      return {
+        available: Math.max(0, capacity - occupied),
+        capacity,
+        allowSeatSelection: Boolean(tour.allowClientSeatSelection),
+      };
+    };
+
     return filteredAndSortedTours.map((tour) => (
-      <TourCard key={tour.id} tour={tour} />
+      <TourCard key={tour.id} tour={tour} availability={getAvailabilityForTour(tour)} />
     ));
   }
 

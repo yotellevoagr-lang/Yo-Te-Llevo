@@ -66,21 +66,7 @@ import {
   DashboardTeamAndActivity,
 } from "@/components/admin/dashboard/dashboard-operations-panels";
 
-const DashboardCharts = dynamic(
-  () =>
-    import("@/components/admin/dashboard/dashboard-charts").then(
-      (m) => m.DashboardCharts
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <Skeleton className="xl:col-span-8 h-[410px] rounded-xl" />
-        <Skeleton className="xl:col-span-4 h-[410px] rounded-xl" />
-      </div>
-    ),
-  }
-);
+import { DashboardCharts } from "@/components/admin/dashboard/dashboard-charts";
 
 const TemplateImporter = dynamic(
   () =>

@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   Armchair,
+  Award,
   BadgePercent,
   BedDouble,
   Calendar,
@@ -52,6 +53,7 @@ export interface ReservationDetailPanelProps {
   roomTypes: RoomType[];
   onManage: () => void;
   onAssignTier: () => void;
+  onTogglePassengerRetired?: (passengerId: string, isRetired: boolean) => void | Promise<void>;
   canEdit?: boolean;
   readOnlyReason?: string;
 }
@@ -66,6 +68,7 @@ export function ReservationDetailPanel({
   roomTypes,
   onManage,
   onAssignTier,
+  onTogglePassengerRetired,
   canEdit = true,
   readOnlyReason = "No puedes editar esta reserva porque te pertenece a ti o a un familiar.",
 }: ReservationDetailPanelProps) {
@@ -332,6 +335,28 @@ export function ReservationDetailPanel({
                                 <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
                                   Titular
                                 </span>
+                              )}
+                              {info.isRetired && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 border border-indigo-500/25 rounded px-1.5 py-0.5">
+                                  <Award className="w-3 h-3" />
+                                  Jubilado
+                                </span>
+                              )}
+                              {canEdit && onTogglePassengerRetired && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onTogglePassengerRetired(info.passenger.id, !info.isRetired)
+                                  }
+                                  className="text-[11px] text-primary hover:underline font-medium"
+                                  title={
+                                    info.isRetired
+                                      ? "Quitar marca de jubilado"
+                                      : "Marcar este pasajero como jubilado"
+                                  }
+                                >
+                                  {info.isRetired ? "(quitar)" : "· Marcar jubilado"}
+                                </button>
                               )}
                             </div>
                             <p className="text-xs text-muted-foreground mt-0.5 tabular-nums break-words">

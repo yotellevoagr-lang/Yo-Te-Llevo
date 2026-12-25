@@ -1,5 +1,5 @@
 import { db, auth, hasValidFirebaseConfig } from './firebase';
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, writeBatch, addDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, writeBatch, addDoc, limit, startAfter, orderBy, documentId, getCountFromServer, type QueryDocumentSnapshot, type DocumentData } from 'firebase/firestore';
 import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, User as FirebaseAuthUser } from 'firebase/auth';
 import type { Tour, Passenger, Reservation, Seller, Employee, CommissionSettings, GeneralSettings, ChatbotNode, AccountTwoFactorConfig } from "./types";
 import { normalizeTwoFactorConfigForSave } from "./two-factor-shared";
@@ -2434,3 +2434,80 @@ export const savePassenger = async (passengerData: Partial<Passenger>, id?: stri
 };
 
 export const saveCommissionSettings = (settings: CommissionSettings): Promise<string> => saveDocument<CommissionSettings>('settings', settings, 'commissions');
+
+// --- Cursor-Based Firestore Pagination & Aggregation Helpers ---
+
+export interface PaginatedFirestoreResult<T> {
+    items: T[];
+    lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+    hasMore: boolean;
+}
+
+export async function getPaginatedCollection<T extends { id: string }>(
+    collectionName: string,
+    options?: {
+        pageSize?: number;
+        cursor?: QueryDocumentSnapshot<DocumentData> | null;
+        orderByField?: string;
+        direction?: 'asc' | 'desc';
+    }
+): Promise<PaginatedFirestoreResult<T>> {
+    const pageSize = Math.max(1, Math.min(options?.pageSize ?? 25, 100));
+    if (!hasValidFirebaseConfig || !db || isOffline()) {
+        const cached = getCachedCollectionSync<T>(collectionName) || [];
+        return {
+            items: cached.slice(0, pageSize),
+            lastDoc: null,
+            hasMore: cached.length > pageSize,
+        };
+    }
+
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const orderConstraint = options?.orderByField
+        ? orderBy(options.orderByField, options.direction ?? 'desc')
+        : orderBy(documentId(), options?.direction ?? 'asc');
+
+    const constraints = options?.cursor
+        ? [orderConstraint, startAfter(options.cursor), limit(pageSize + 1)]
+        : [orderConstraint, limit(pageSize + 1)];
+
+    const snap = await getDocs(query(collection(db, collectionName), ...constraints));
+    const hasMore = snap.docs.length > pageSize;
+    const docs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+    const items = docs.map((d) => ({ id: d.id, ...d.data() } as T));
+    const durationMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt);
+
+    recordFirestoreOp({
+        kind: 'network_read',
+        collection: collectionName,
+        source: 'getPaginatedCollection',
+        docCount: snap.docs.length,
+        durationMs,
+    });
+
+    return {
+        items,
+        lastDoc: docs.length > 0 ? docs[docs.length - 1] : null,
+        hasMore,
+    };
+}
+
+export async function getCollectionCount(collectionName: string): Promise<number> {
+    if (!hasValidFirebaseConfig || !db || isOffline()) {
+        return getCachedCollectionSync(collectionName)?.length ?? 0;
+    }
+    try {
+        const snap = await getCountFromServer(collection(db, collectionName));
+        recordFirestoreOp({
+            kind: 'network_read',
+            collection: collectionName,
+            source: 'getCollectionCount',
+            docCount: 1,
+            durationMs: 0,
+        });
+        return snap.data().count;
+    } catch {
+        return getCachedCollectionSync(collectionName)?.length ?? 0;
+    }
+}
+

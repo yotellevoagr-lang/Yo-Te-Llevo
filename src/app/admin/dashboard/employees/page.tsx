@@ -43,6 +43,13 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   MoreHorizontal,
   Edit,
   Redo,
@@ -58,8 +65,18 @@ import {
   Search,
   MessageCircle,
   X,
+  Sliders,
+  Crown,
+  UserCheck,
+  Save,
 } from "lucide-react";
-import type { Employee, Passenger } from "@/lib/types";
+import type {
+  Employee,
+  EmployeeAccessLevel,
+  EmployeeTierPermissions,
+  GeneralSettings,
+  Passenger,
+} from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import {
   getAllFromCollection_client,
@@ -76,6 +93,12 @@ import {
   formatDobSafe,
   normalizeDigits,
 } from "@/lib/people-utils";
+import {
+  EMPLOYEE_TRIP_PERMISSION_ITEMS,
+  getEmployeeAccessLevel,
+  getEmployeeAccessLevelLabel,
+  resolveEmployeeTierPermissions,
+} from "@/lib/employee-permissions";
 import { openExternalSafely } from "@/lib/flyers-utils";
 
 type WarningState = {
@@ -99,6 +122,8 @@ type ConfirmActionState = {
 const STATUS_TABS: Array<{ key: EmployeeStatusFilter; label: string }> = [
   { key: "all", label: "Todos" },
   { key: "active", label: "Activos" },
+  { key: "total", label: "Empleado Total" },
+  { key: "common", label: "Empleado Común" },
   { key: "suspended", label: "Suspendidos" },
   { key: "with_2fa", label: "Con 2FA" },
   { key: "no_account", label: "Sin cuenta web" },
@@ -113,7 +138,11 @@ function AddEmployeeDialog({
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  onPromote: (passenger: Passenger, fixedSalary: number) => Promise<void>;
+  onPromote: (
+    passenger: Passenger,
+    fixedSalary: number,
+    accessLevel: EmployeeAccessLevel
+  ) => Promise<void>;
   onCreateManual: (data: Omit<Employee, "id">) => Promise<void>;
   employees: Employee[];
 }) {
@@ -125,12 +154,15 @@ function AddEmployeeDialog({
 
   const [selectedPassengerId, setSelectedPassengerId] = useState("");
   const [promoteSalary, setPromoteSalary] = useState("");
+  const [promoteAccessLevel, setPromoteAccessLevel] =
+    useState<EmployeeAccessLevel>("common");
   const [manualForm, setManualForm] = useState({
     name: "",
     dni: "",
     phone: "",
     email: "",
     fixedSalary: "",
+    accessLevel: "common" as EmployeeAccessLevel,
   });
   const [isSaving, setIsSaving] = useState(false);
 
@@ -139,7 +171,15 @@ function AddEmployeeDialog({
     if (!isOpen) return;
     setSelectedPassengerId("");
     setPromoteSalary("");
-    setManualForm({ name: "", dni: "", phone: "", email: "", fixedSalary: "" });
+    setPromoteAccessLevel("common");
+    setManualForm({
+      name: "",
+      dni: "",
+      phone: "",
+      email: "",
+      fixedSalary: "",
+      accessLevel: "common",
+    });
     if (!passengersLoaded) {
       setLoadingPassengers(true);
       getAllFromCollection_client<Passenger>("passengers")
@@ -187,7 +227,7 @@ function AddEmployeeDialog({
     if (!target) return;
     setIsSaving(true);
     try {
-      await onPromote(target, Number(promoteSalary) || 0);
+      await onPromote(target, Number(promoteSalary) || 0, promoteAccessLevel);
       onOpenChange(false);
     } finally {
       setIsSaving(false);
@@ -211,6 +251,7 @@ function AddEmployeeDialog({
         phone: manualForm.phone.trim(),
         email: manualForm.email.trim() || undefined,
         fixedSalary: Number(manualForm.fixedSalary) || 0,
+        accessLevel: manualForm.accessLevel,
       });
       onOpenChange(false);
     } finally {
@@ -255,16 +296,35 @@ function AddEmployeeDialog({
                 />
               )}
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="promote-salary">Sueldo fijo mensual (Opcional)</Label>
-              <Input
-                id="promote-salary"
-                type="number"
-                min={0}
-                placeholder="Ej: 450000"
-                value={promoteSalary}
-                onChange={(e) => setPromoteSalary(e.target.value)}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="promote-tier">Tipo de empleado</Label>
+                <Select
+                  value={promoteAccessLevel}
+                  onValueChange={(v) =>
+                    setPromoteAccessLevel(v as EmployeeAccessLevel)
+                  }
+                >
+                  <SelectTrigger id="promote-tier">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="common">Empleado Común</SelectItem>
+                    <SelectItem value="total">Empleado Total</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="promote-salary">Sueldo fijo mensual (Opcional)</Label>
+                <Input
+                  id="promote-salary"
+                  type="number"
+                  min={0}
+                  placeholder="Ej: 450000"
+                  value={promoteSalary}
+                  onChange={(e) => setPromoteSalary(e.target.value)}
+                />
+              </div>
             </div>
             <DialogFooter className="pt-2">
               <Button
@@ -342,6 +402,26 @@ function AddEmployeeDialog({
                 />
               </div>
             </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="emp-manual-tier">Tipo de empleado</Label>
+              <Select
+                value={manualForm.accessLevel}
+                onValueChange={(v) =>
+                  setManualForm((p) => ({
+                    ...p,
+                    accessLevel: v as EmployeeAccessLevel,
+                  }))
+                }
+              >
+                <SelectTrigger id="emp-manual-tier">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="common">Empleado Común</SelectItem>
+                  <SelectItem value="total">Empleado Total</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <DialogFooter className="pt-2">
               <Button
                 variant="outline"
@@ -391,14 +471,25 @@ export default function EmployeesPage() {
     employee: null,
   });
 
+  const [isPermissionsOpen, setIsPermissionsOpen] = useState(false);
+  const [savingPermissions, setSavingPermissions] = useState(false);
+  const [tierPermissions, setTierPermissions] = useState<{
+    common: EmployeeTierPermissions;
+    total: EmployeeTierPermissions;
+  }>(() => resolveEmployeeTierPermissions(null));
+
   const fetchData = useCallback(async () => {
     try {
-      const [employeesData, exEmployeesData] = await Promise.all([
+      const [employeesData, exEmployeesData, generalSettings] = await Promise.all([
         getAllFromCollection_client<Employee>("employees"),
         getAllFromCollection_client<Employee>("ex_employees"),
+        getDocumentById<GeneralSettings>("settings", "general"),
       ]);
       setEmployees(employeesData);
       setExEmployees(exEmployeesData);
+      setTierPermissions(
+        resolveEmployeeTierPermissions(generalSettings?.employeeTierPermissions)
+      );
     } catch (error) {
       console.error("Error cargando empleados:", error);
       toast({
@@ -437,7 +528,8 @@ export default function EmployeesPage() {
 
   const handlePromotePassenger = async (
     passenger: Passenger,
-    fixedSalary: number
+    fixedSalary: number,
+    accessLevel: EmployeeAccessLevel
   ) => {
     try {
       const newEmployeeData: Omit<Employee, "id"> = {
@@ -447,13 +539,14 @@ export default function EmployeesPage() {
         email: passenger.email,
         username: passenger.username,
         fixedSalary,
+        accessLevel,
       };
       const employeeId = passenger.id.startsWith("P-") ? undefined : passenger.id;
       await saveDocument("employees", newEmployeeData, employeeId);
       await fetchData();
       toast({
         title: "Empleado creado",
-        description: `${passenger.fullName} ahora tiene rol de empleado.`,
+        description: `${passenger.fullName} ahora es ${getEmployeeAccessLevelLabel(accessLevel)}.`,
       });
     } catch (error) {
       console.error("Error promoting passenger:", error);
@@ -480,6 +573,74 @@ export default function EmployeesPage() {
         description: "No se pudo crear el perfil de empleado.",
         variant: "destructive",
       });
+    }
+  };
+
+  const handleToggleAccessLevel = async (employee: Employee) => {
+    const current = getEmployeeAccessLevel(employee);
+    const nextLevel: EmployeeAccessLevel = current === "total" ? "common" : "total";
+    try {
+      await saveDocument(
+        "employees",
+        {
+          ...employee,
+          accessLevel: nextLevel,
+        },
+        employee.id
+      );
+      setEmployees((prev) =>
+        prev.map((e) =>
+          e.id === employee.id ? { ...e, accessLevel: nextLevel } : e
+        )
+      );
+      toast({
+        title: `Nivel cambiado a ${getEmployeeAccessLevelLabel(nextLevel)}`,
+        description: `${employee.name} ahora tiene permisos de ${getEmployeeAccessLevelLabel(nextLevel)}.`,
+      });
+    } catch {
+      toast({
+        title: "No se pudo cambiar el tipo de empleado",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleSaveTierPermissions = async () => {
+    setSavingPermissions(true);
+    try {
+      const existing =
+        (await getDocumentById<GeneralSettings>("settings", "general")) || {};
+      const updatedSettings: GeneralSettings = {
+        ...existing,
+        employeeTierPermissions: {
+          common: tierPermissions.common,
+          total: tierPermissions.total,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      await saveDocument("settings", updatedSettings, "general");
+      try {
+        localStorage.setItem(
+          "ytl_general_settings",
+          JSON.stringify(updatedSettings)
+        );
+        window.dispatchEvent(new Event("storage"));
+      } catch {}
+      toast({
+        title: "Permisos guardados",
+        description:
+          "Las limitaciones para Empleado Común y Empleado Total ya están activas.",
+      });
+      setIsPermissionsOpen(false);
+    } catch (error) {
+      console.error("Error saving tier permissions:", error);
+      toast({
+        title: "Error al guardar permisos",
+        description: "No se pudieron guardar las limitaciones de empleados.",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingPermissions(false);
     }
   };
 
@@ -607,6 +768,7 @@ export default function EmployeesPage() {
         phone: String(editState.formData.phone || "").trim(),
         email: String(editState.formData.email || "").trim() || undefined,
         fixedSalary: Number(editState.formData.fixedSalary) || 0,
+        accessLevel: getEmployeeAccessLevel(editState.formData as Employee),
       };
       await saveDocument("employees", dataToSave, editState.employee.id);
       await fetchData();
@@ -941,6 +1103,33 @@ export default function EmployeesPage() {
               </div>
             </div>
 
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-emp-tier">Tipo de empleado</Label>
+              <Select
+                value={getEmployeeAccessLevel(editState.formData as Employee)}
+                onValueChange={(v) =>
+                  setEditState((p) => ({
+                    ...p,
+                    formData: {
+                      ...p.formData,
+                      accessLevel: v as EmployeeAccessLevel,
+                    },
+                  }))
+                }
+              >
+                <SelectTrigger id="edit-emp-tier">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="common">Empleado Común</SelectItem>
+                  <SelectItem value="total">Empleado Total</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Determina qué acciones de viajes puede realizar según las reglas configuradas.
+              </p>
+            </div>
+
             <div className="rounded-lg border bg-muted/30 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -993,6 +1182,121 @@ export default function EmployeesPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Employee Tier Permissions Dialog */}
+      <Dialog
+        open={isPermissionsOpen}
+        onOpenChange={(open) => !savingPermissions && setIsPermissionsOpen(open)}
+      >
+        <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Sliders className="w-5 h-5 text-primary" />
+              Limitaciones al Crear y Editar Viajes
+            </DialogTitle>
+            <DialogDescription>
+              Todos los empleados pueden ver, crear y editar viajes como siempre. Acá definís qué secciones u opciones dentro de cada viaje puede modificar un{" "}
+              <strong>Empleado Común</strong> y un{" "}
+              <strong>Empleado Total</strong>. Los cambios se aplican al instante.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="overflow-y-auto pr-1 py-2 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {(["common", "total"] as const).map((tier) => {
+                const isTotal = tier === "total";
+                const perms = tierPermissions[tier];
+                return (
+                  <div
+                    key={tier}
+                    className={cn(
+                      "rounded-xl border p-4 space-y-3",
+                      isTotal
+                        ? "border-primary/40 bg-primary/5"
+                        : "border-border bg-muted/20"
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/60">
+                      <div className="flex items-center gap-2">
+                        {isTotal ? (
+                          <Crown className="w-4 h-4 text-primary" />
+                        ) : (
+                          <UserCheck className="w-4 h-4 text-muted-foreground" />
+                        )}
+                        <div>
+                          <h4 className="text-sm font-bold text-foreground">
+                            {isTotal ? "Empleado Total" : "Empleado Común"}
+                          </h4>
+                          <p className="text-[11px] text-muted-foreground">
+                            {isTotal
+                              ? "Puede crear/editar viajes con los controles habilitados abajo"
+                              : "Puede crear/editar viajes con limitaciones en secciones sensibles"}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      {EMPLOYEE_TRIP_PERMISSION_ITEMS.map((item) => (
+                        <div
+                          key={`${tier}-${item.key}`}
+                          className="flex items-start justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <Label
+                              htmlFor={`perm-${tier}-${item.key}`}
+                              className="text-xs font-semibold text-foreground cursor-pointer block"
+                            >
+                              {item.label}
+                            </Label>
+                            <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                              {item.description}
+                            </p>
+                          </div>
+                          <Switch
+                            id={`perm-${tier}-${item.key}`}
+                            checked={Boolean(perms[item.key])}
+                            onCheckedChange={(checked) =>
+                              setTierPermissions((prev) => ({
+                                ...prev,
+                                [tier]: {
+                                  ...prev[tier],
+                                  [item.key]: checked,
+                                },
+                              }))
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <DialogFooter className="pt-3 border-t">
+            <Button
+              variant="outline"
+              onClick={() => setIsPermissionsOpen(false)}
+              disabled={savingPermissions}
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleSaveTierPermissions}
+              disabled={savingPermissions}
+            >
+              {savingPermissions ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="mr-2 h-4 w-4" />
+              )}
+              Guardar permisos
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
@@ -1000,10 +1304,17 @@ export default function EmployeesPage() {
             Gestión de Empleados
           </h2>
           <p className="text-sm text-muted-foreground">
-            Administrá el equipo activo, sueldos fijos, estado de seguridad y archivo histórico.
+            Administrá el equipo activo, tipos de empleado (Común / Total), permisos de viajes y sueldos.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            onClick={() => setIsPermissionsOpen(true)}
+          >
+            <Sliders className="mr-2 h-4 w-4 text-primary" />
+            Permisos (Común / Total)
+          </Button>
           <Button variant="outline" onClick={() => setIsArchiveOpen(true)}>
             <Archive className="mr-2 h-4 w-4" />
             Archivados ({exEmployees.length})
@@ -1139,51 +1450,72 @@ export default function EmployeesPage() {
             <div className="w-full overflow-x-auto">
               <Table>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead>Empleado</TableHead>
-                    <TableHead>DNI</TableHead>
-                    <TableHead>Teléfono</TableHead>
-                    <TableHead>Acceso y seguridad</TableHead>
-                    <TableHead className="text-right">Sueldo fijo</TableHead>
-                    <TableHead className="text-right">Acciones</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredEmployees.length === 0 ? (
                     <TableRow>
-                      <TableCell
-                        colSpan={6}
-                        className="h-24 text-center text-muted-foreground"
-                      >
-                        {employees.length === 0
-                          ? "No hay empleados registrados."
-                          : "Ningún empleado coincide con el filtro."}
-                      </TableCell>
+                      <TableHead>Empleado</TableHead>
+                      <TableHead>Tipo</TableHead>
+                      <TableHead>DNI</TableHead>
+                      <TableHead>Teléfono</TableHead>
+                      <TableHead>Acceso y seguridad</TableHead>
+                      <TableHead className="text-right">Sueldo fijo</TableHead>
+                      <TableHead className="text-right">Acciones</TableHead>
                     </TableRow>
-                  ) : (
-                    filteredEmployees.map((employee) => (
-                      <TableRow
-                        key={employee.id}
-                        className={cn(employee.suspended && "opacity-65")}
-                      >
-                        <TableCell className="py-3">
-                          <div className="min-w-0">
-                            <p className="font-medium text-foreground">
-                              {employee.name || "Sin nombre"}
-                            </p>
-                            {employee.suspended && (
-                              <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
-                                Acceso suspendido
-                                {employee.suspendedReason
-                                  ? ` · ${employee.suspendedReason}`
-                                  : ""}
+                  </TableHeader>
+                  <TableBody>
+                    {filteredEmployees.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={7}
+                          className="h-24 text-center text-muted-foreground"
+                        >
+                          {employees.length === 0
+                            ? "No hay empleados registrados."
+                            : "Ningún empleado coincide con el filtro."}
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredEmployees.map((employee) => {
+                        const tier = getEmployeeAccessLevel(employee);
+                        const isTotal = tier === "total";
+                        return (
+                        <TableRow
+                          key={employee.id}
+                          className={cn(employee.suspended && "opacity-65")}
+                        >
+                          <TableCell className="py-3">
+                            <div className="min-w-0">
+                              <p className="font-medium text-foreground">
+                                {employee.name || "Sin nombre"}
                               </p>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="tabular-nums font-mono text-xs">
-                          {employee.dni || "—"}
-                        </TableCell>
+                              {employee.suspended && (
+                                <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                                  Acceso suspendido
+                                  {employee.suspendedReason
+                                    ? ` · ${employee.suspendedReason}`
+                                    : ""}
+                                </p>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold border whitespace-nowrap",
+                                isTotal
+                                  ? "bg-primary/10 text-primary border-primary/30"
+                                  : "bg-muted text-muted-foreground border-border"
+                              )}
+                            >
+                              {isTotal ? (
+                                <Crown className="w-3 h-3" />
+                              ) : (
+                                <UserCheck className="w-3 h-3" />
+                              )}
+                              {isTotal ? "Total" : "Común"}
+                            </span>
+                          </TableCell>
+                          <TableCell className="tabular-nums font-mono text-xs">
+                            {employee.dni || "—"}
+                          </TableCell>
                         <TableCell className="tabular-nums text-xs">
                           {employee.phone || "—"}
                         </TableCell>
@@ -1250,6 +1582,21 @@ export default function EmployeesPage() {
                                   Editar datos
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
+                                  onClick={() => handleToggleAccessLevel(employee)}
+                                >
+                                  {isTotal ? (
+                                    <>
+                                      <UserCheck className="mr-2 h-4 w-4 text-muted-foreground" />
+                                      Cambiar a Empleado Común
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Crown className="mr-2 h-4 w-4 text-primary" />
+                                      Cambiar a Empleado Total
+                                    </>
+                                  )}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
                                   onClick={() => handleToggleSuspend(employee)}
                                 >
                                   {employee.suspended ? (
@@ -1296,8 +1643,9 @@ export default function EmployeesPage() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    ))
-                  )}
+                        );
+                      })
+                    )}
                 </TableBody>
               </Table>
             </div>

@@ -12,9 +12,9 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { useToast } from "@/hooks/use-toast"
 import { getTourById, savePassenger, saveReservation, getAllFromCollection_client, getDocumentById, getCachedDocSync, saveDocument, getReservationsByTripId, getPassengersForUser, getPassengersByDnis } from "@/lib/firestore-services"
-import type { Tour, TourCategory, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote } from "@/lib/types"
+import type { Tour, TourCategory, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote, AssignedSeat } from "@/lib/types"
 import { DatePicker } from "@/components/ui/date-picker"
-import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2 } from "lucide-react"
+import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2, CreditCard } from "lucide-react"
 import Link from "next/link"
 import { Checkbox } from "@/components/ui/checkbox"
 import { getDisplayUrl, cn } from "@/lib/utils"
@@ -27,6 +27,8 @@ import argentinaGeoData from '@/lib/argentina-geo.json'
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { useNotificationHighlight } from "@/hooks/use-notification-highlight"
 import { WhatsAppTripInfoButton } from "@/components/whatsapp-trip-info-button"
+import { useDevFeatureFlags } from "@/lib/dev-feature-flags"
+import { ClientSeatPicker } from "@/components/booking/client-seat-picker"
 
 const CATEGORY_META: Record<TourCategory, { label: string; sub: string; icon: typeof Compass }> = {
     miniturismo: { label: 'Miniturismo', sub: 'Escapadas y traslados del día', icon: Compass },
@@ -478,6 +480,16 @@ export default function BookingPage() {
   }, [tour, reservations, layoutConfig]);
 
   const [showPassengerTypeDialog, setShowPassengerTypeDialog] = useState(false);
+  const { flags: devFlags } = useDevFeatureFlags();
+  const [selectedSeats, setSelectedSeats] = useState<AssignedSeat[]>([]);
+  const [isStartingOnlinePay, setIsStartingOnlinePay] = useState(false);
+
+  // Trim selected seats automatically if user removes passengers
+  useEffect(() => {
+    setSelectedSeats((prev) =>
+      prev.length > bookingPassengers.length ? prev.slice(0, bookingPassengers.length) : prev
+    );
+  }, [bookingPassengers.length]);
 
   const handleAddGuestPassenger = useCallback((type: 'familiar' | 'acompanante') => {
     setShowPassengerTypeDialog(false);
@@ -850,13 +862,39 @@ export default function BookingPage() {
       role: userRole || 'client',
     };
 
+    const canSelectSeats = Boolean(devFlags.realtimeSeatSelection && tour?.allowClientSeatSelection);
+    let finalAssignedSeats: AssignedSeat[] = [];
+    if (canSelectSeats && selectedSeats.length > 0) {
+      // Fresh conflict check against latest reservations for this trip
+      const latestTripRes = await getReservationsByTripId(tour!.id).catch(() => reservations);
+      const taken = new Set<string>();
+      for (const r of latestTripRes) {
+        for (const s of r.assignedSeats || []) {
+          taken.add(`${s.unit || 1}:${String(s.seatId)}`);
+        }
+      }
+      const conflict = selectedSeats.find((s) => taken.has(`${s.unit}:${String(s.seatId)}`));
+      if (conflict) {
+        setReservations(latestTripRes);
+        setSelectedSeats((prev) => prev.filter((s) => !taken.has(`${s.unit}:${String(s.seatId)}`)));
+        toast({
+          title: "Butaca recién ocupada",
+          description: `La butaca ${conflict.seatId} acaba de ser reservada por otro viajero. Por favor elegí otra.`,
+          variant: "destructive",
+        });
+        setIsSubmitting(false);
+        return;
+      }
+      finalAssignedSeats = selectedSeats;
+    }
+
     const newReservation: Omit<Reservation, 'id'> = {
         tripId: tour!.id,
         passenger: finalMainPassenger.fullName!,
         passengerIds: passengerIdsToSave,
         insuredPassengerIds: insuredGuestIds,
         paxCount: passengerIdsToSave.length,
-        assignedSeats: [],
+        assignedSeats: finalAssignedSeats,
         assignedCabins: [],
         status: "Pendiente",
         paymentStatus: "Pendiente",
@@ -874,6 +912,167 @@ export default function BookingPage() {
     
     router.push('/booking/confirmation');
   }
+
+  const handleConfirmOnlinePayment = async () => {
+    if (!tour || !devFlags.onlinePaymentGateway || !tour.enableOnlinePayment) return;
+    if (bookingPassengers.length === 0 || !bookingPassengers.every(isProfileComplete)) {
+      toast({ title: "Faltan datos", description: "Completá los datos de todos los pasajeros antes de continuar.", variant: "destructive" });
+      return;
+    }
+    setIsStartingOnlinePay(true);
+    setIsSubmitting(true);
+    try {
+      // Reuse the exact same validation & seat conflict check before creating the reservation
+      const latestTripRes = await getReservationsByTripId(tour.id).catch(() => reservations);
+      let finalAssignedSeats: AssignedSeat[] = [];
+      if (devFlags.realtimeSeatSelection && tour.allowClientSeatSelection && selectedSeats.length > 0) {
+        const taken = new Set<string>();
+        for (const r of latestTripRes) {
+          for (const s of r.assignedSeats || []) {
+            taken.add(`${s.unit || 1}:${String(s.seatId)}`);
+          }
+        }
+        const conflict = selectedSeats.find((s) => taken.has(`${s.unit}:${String(s.seatId)}`));
+        if (conflict) {
+          setReservations(latestTripRes);
+          setSelectedSeats((prev) => prev.filter((s) => !taken.has(`${s.unit}:${String(s.seatId)}`)));
+          toast({
+            title: "Butaca recién ocupada",
+            description: `La butaca ${conflict.seatId} ya no está disponible. Elegí otra para continuar.`,
+            variant: "destructive",
+          });
+          return;
+        }
+        finalAssignedSeats = selectedSeats;
+      }
+
+      const dnisToLookup = bookingPassengers.map((bp) => (bp.dni ? String(bp.dni).trim() : "")).filter(Boolean);
+      const matchedByDni = await getPassengersByDnis(dnisToLookup);
+      const matchedByDniMap = new Map(matchedByDni.map((p) => [String(p.dni).trim(), p]));
+
+      const passengerIdsToSave: string[] = [];
+      const savedSnapshots = new Map<string, Passenger>();
+      const mainPassengerData = bookingPassengers[0];
+      const familyName = mainPassengerData.family || (mainPassengerData.fullName ? `Familia ${mainPassengerData.fullName.split(' ').pop()}` : '');
+
+      for (const bp of bookingPassengers) {
+        let pid: string;
+        if (bp.isNew) {
+          const cleanDni = bp.dni ? String(bp.dni).trim() : '';
+          const existing = cleanDni ? matchedByDniMap.get(cleanDni) : undefined;
+          if (existing) {
+            pid = existing.id;
+            savedSnapshots.set(existing.id, existing);
+          } else {
+            const newP: Omit<Passenger, 'id'> = {
+              fullName: bp.fullName.trim(),
+              dni: bp.dni,
+              phone: bp.phone,
+              dob: bp.dob,
+              family: bp.isCompanion ? '' : familyName,
+              ...((!bp.isCompanion && loggedInUser) ? { familyOwner: loggedInUser.id } : {}),
+              nationality: bp.nationality,
+              tierId: bp.tierId,
+            };
+            pid = await savePassenger(newP);
+            savedSnapshots.set(pid, { id: pid, ...newP } as Passenger);
+          }
+        } else {
+          pid = bp.id;
+          savedSnapshots.set(bp.id, bp as Passenger);
+        }
+        passengerIdsToSave.push(pid);
+      }
+
+      const finalMainPassenger = savedSnapshots.get(passengerIdsToSave[0]);
+      if (!finalMainPassenger) throw new Error("No se encontró al pasajero principal.");
+
+      const depositPercent = Math.max(10, Math.min(100, tour.onlineDepositPercent ?? 100));
+      const amountToPay = Math.round((totalPrice * depositPercent) / 100);
+
+      const newReservation: Omit<Reservation, 'id'> = {
+        tripId: tour.id,
+        passenger: finalMainPassenger.fullName!,
+        passengerIds: passengerIdsToSave,
+        insuredPassengerIds: insuredGuestIds,
+        paxCount: passengerIdsToSave.length,
+        assignedSeats: finalAssignedSeats,
+        assignedCabins: [],
+        status: "Pendiente",
+        paymentStatus: "Pendiente",
+        sellerId: loggedInSellerId || 'unassigned',
+        finalPrice: totalPrice,
+        onlinePayment: {
+          status: 'pending',
+          amount: amountToPay,
+          depositPercent,
+          createdAt: new Date().toISOString(),
+        },
+        createdBy: {
+          by: loggedInUser?.id || finalMainPassenger.id,
+          role: userRole || 'client',
+        },
+      };
+
+      const reservationId = await saveReservation(newReservation);
+
+      const res = await fetch('/api/payments/create-checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reservationId,
+          tripId: tour.id,
+          destination: tour.destination,
+          amount: amountToPay,
+          currency: tour.currency || 'ARS',
+          paxCount: passengerIdsToSave.length,
+          payerName: finalMainPassenger.fullName,
+          payerEmail: (finalMainPassenger as Passenger).email || '',
+          customPaymentLink: tour.onlinePaymentLink || '',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      const confirmationData = {
+        reservation: { id: reservationId, ...newReservation },
+        tour,
+        seller: sellers.find((s) => s.id === (loggedInSellerId || 'unassigned')),
+        mainPassenger: finalMainPassenger,
+      };
+      sessionStorage.setItem('ytl_last_reservation', JSON.stringify(confirmationData));
+
+      if (res.ok && data.checkoutUrl) {
+        await saveReservation(
+          {
+            onlinePayment: {
+              ...newReservation.onlinePayment,
+              provider: data.provider,
+              checkoutUrl: data.checkoutUrl,
+              externalRef: data.preferenceId || reservationId,
+            },
+          },
+          reservationId
+        ).catch(() => {});
+        window.location.assign(data.checkoutUrl);
+        return;
+      }
+
+      toast({
+        title: "Reserva guardada — continuá por WhatsApp",
+        description: data.error || "No se pudo abrir la pasarela ahora; tu reserva ya quedó registrada.",
+      });
+      router.push('/booking/confirmation');
+    } catch (err: any) {
+      toast({
+        title: "No se pudo iniciar el pago online",
+        description: err?.message || "Probá nuevamente o solicitá tu reserva por WhatsApp.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsStartingOnlinePay(false);
+      setIsSubmitting(false);
+    }
+  };
 
   const handleUpdateBookingPassenger = async (updatedData: Passenger) => {
     setBookingPassengers(prev =>
@@ -1324,6 +1523,18 @@ export default function BookingPage() {
                                   )}
                               </CardContent>
                           </Card>
+
+                          {devFlags.realtimeSeatSelection && tour.allowClientSeatSelection && (
+                            <ClientSeatPicker
+                              tour={tour}
+                              reservations={reservations}
+                              layoutConfig={layoutConfig}
+                              requiredCount={Math.max(1, bookingPassengers.length)}
+                              selectedSeats={selectedSeats}
+                              onChange={setSelectedSeats}
+                              disabled={isSubmitting || isSoldOut}
+                            />
+                          )}
                       </fieldset>
                   )}
                 </div>
@@ -1399,17 +1610,44 @@ export default function BookingPage() {
                       </Button>
                   ) : (
                       <div className="space-y-2.5">
+                          {devFlags.onlinePaymentGateway && tour.enableOnlinePayment && (
+                            <Button
+                              type="button"
+                              className="w-full text-base h-12 rounded-xl font-semibold shadow-md bg-emerald-600 hover:bg-emerald-700 text-white"
+                              size="lg"
+                              onClick={handleConfirmOnlinePayment}
+                              disabled={isBookingDisabled || totalPassengers === 0 || !allPassengersDataComplete || isStartingOnlinePay}
+                            >
+                              {isStartingOnlinePay ? (
+                                <Loader2 className="w-5 h-5 animate-spin" />
+                              ) : (
+                                <>
+                                  <CreditCard className="w-4 h-4 mr-2" />
+                                  {(tour.onlineDepositPercent ?? 100) < 100
+                                    ? `Pagar seña online (${tour.onlineDepositPercent}%)`
+                                    : "Pagar online ahora"}
+                                </>
+                              )}
+                            </Button>
+                          )}
                           <Button
+                            variant={devFlags.onlinePaymentGateway && tour.enableOnlinePayment ? "outline" : "default"}
                             className="w-full text-base h-12 rounded-xl font-semibold shadow-md group"
                             size="lg"
                             onClick={handleConfirmReservation}
                             disabled={isBookingDisabled || totalPassengers === 0 || !allPassengersDataComplete}
                           >
-                              {isSubmitting ? <Loader2 className="w-5 h-5 animate-spin"/> : 'Solicitar Reserva'}
+                              {isSubmitting && !isStartingOnlinePay ? <Loader2 className="w-5 h-5 animate-spin"/> : (
+                                devFlags.onlinePaymentGateway && tour.enableOnlinePayment
+                                  ? 'Reservar por WhatsApp (clásico)'
+                                  : 'Solicitar Reserva'
+                              )}
                               {!isSubmitting && <ArrowRight className="w-4 h-4 ml-2 transition-transform duration-300 group-hover:translate-x-1" />}
                           </Button>
                           <p className="text-xs text-muted-foreground text-center leading-relaxed">
-                            El pago y la seña se coordinan directamente por WhatsApp al confirmar tu solicitud.
+                            {devFlags.onlinePaymentGateway && tour.enableOnlinePayment
+                              ? "Podés abonar online al instante o coordinar el pago por WhatsApp como siempre."
+                              : "El pago y la seña se coordinan directamente por WhatsApp al confirmar tu solicitud."}
                           </p>
                       </div>
                   )}

@@ -195,6 +195,14 @@ export interface GeneralSettings {
         showCommunity?: boolean;
         showBenefits?: boolean;
         showBilling?: boolean;
+        // Modular Lab Switches (all default OFF until enabled or graduated in /dev/panel)
+        realtimeSeatSelection?: boolean;
+        onlinePaymentGateway?: boolean;
+        coordinatorCheckinLink?: boolean;
+        proTripManifest?: boolean;
+        compactAdminDensity?: boolean;
+        passenger360Drawer?: boolean;
+        graduatedFlags?: string[];
     };
     featureVisibility?: {
         communityClients?: boolean;
@@ -210,6 +218,27 @@ export interface GeneralSettings {
     };
     fallbackCarouselImages?: FallbackCarouselImage[];
     offlineConfig?: OfflineDevicePolicyConfig;
+    employeeTierPermissions?: EmployeeTierPermissionsConfig;
+}
+
+export type EmployeeAccessLevel = 'common' | 'total';
+
+export interface EmployeeTierPermissions {
+    canEditTripPrices: boolean;
+    canEditTripCosts: boolean;
+    canEditTripVisibility: boolean;
+    canEditTripTransport: boolean;
+    canEditTripGallery: boolean;
+    canEditTripTicketInfo: boolean;
+    canEditTripOnlineBooking: boolean;
+    canDeleteTrips: boolean;
+    canEditGlobalTripTexts: boolean;
+}
+
+export interface EmployeeTierPermissionsConfig {
+    common: EmployeeTierPermissions;
+    total: EmployeeTierPermissions;
+    updatedAt?: string;
 }
 
 export interface AuthorizedOfflineDevice {
@@ -452,6 +481,13 @@ export interface Tour {
   cancellationPolicy?: string;
   
   transportUnits?: TransportUnit[];
+
+  // Per-trip modular options (used when corresponding dev lab flags are active)
+  allowClientSeatSelection?: boolean;
+  enableOnlinePayment?: boolean;
+  onlineDepositPercent?: number;
+  onlinePaymentLink?: string;
+  isArchived?: boolean;
 }
 
 export type ReservationStatus = "Confirmado" | "Pendiente";
@@ -504,6 +540,7 @@ export interface Passenger {
   lastLoginAt?: string;
   passwordUpdatedAt?: string;
   // Traveler assistance & safety preferences
+  isRetired?: boolean;
   emergencyContactName?: string;
   emergencyContactPhone?: string;
   seatPreference?: 'sin_preferencia' | 'ventana' | 'pasillo' | 'planta_baja' | 'planta_alta';
@@ -558,7 +595,65 @@ export type Reservation = {
         details: Installment[];
     };
     boardingCheckins?: Record<string, BoardingCheckinRecord>;
+    onlinePayment?: {
+        provider?: 'mercadopago' | 'custom_link';
+        status?: 'pending' | 'approved' | 'rejected';
+        amount?: number;
+        depositPercent?: number;
+        checkoutUrl?: string;
+        externalRef?: string;
+        createdAt?: string;
+    };
     createdBy?: CreatorContext;
+}
+
+export interface CoordinatorCheckinEntry {
+    status: 'boarded' | 'absent';
+    checkedInAt: string;
+    method: 'qr' | 'manual';
+}
+
+export interface CoordinatorCheckinRound {
+    id: string;
+    label: string;
+    type: 'ida' | 'vuelta' | 'parada';
+    createdAt: string;
+    checkins: Record<string, CoordinatorCheckinEntry>;
+}
+
+export interface CoordinatorManifestSnapshotItem {
+    key: string; // `${reservationId}:${passengerId}`
+    reservationId: string;
+    passengerId: string;
+    fullName: string;
+    dni: string;
+    age: number | null;
+    isMinor: boolean;
+    phone: string;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    dietaryOrMedicalNotes?: string;
+    boardingPointName: string;
+    seatLabel: string;
+    unitLabel: string;
+    roomTypeName: string;
+    pensionName: string;
+}
+
+export interface CoordinatorCheckinLink {
+    id: string; // unguessable 32-char token
+    tripId: string;
+    tripDestination: string;
+    tripDateIso: string;
+    coordinatorName: string;
+    coordinatorPhone?: string;
+    active: boolean;
+    expiresAt: string; // ISO string
+    createdAt: string;
+    createdByUid: string;
+    updatedAt: string;
+    passengersSnapshot: CoordinatorManifestSnapshotItem[];
+    rounds: CoordinatorCheckinRound[];
 }
 
 export type Ticket = {
@@ -585,6 +680,7 @@ export interface Employee {
   password?: string;
   fixedSalary?: number;
   email?: string;
+  accessLevel?: EmployeeAccessLevel;
   warning?: string;
   twoFactor?: AccountTwoFactorConfig;
   suspended?: boolean;

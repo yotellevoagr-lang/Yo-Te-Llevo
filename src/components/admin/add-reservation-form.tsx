@@ -17,11 +17,12 @@ import { useToast } from "@/hooks/use-toast"
 import type { Passenger, Seller, Reservation, PaymentStatus, Tour, BoardingPoint, RoomType, CreatorContext, SeatLocationPreference } from "@/lib/types"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select"
 import { SearchableSelect } from "@/components/searchable-select"
-import { UserPlus, XCircle, Trash2, Users, Armchair } from "lucide-react"
+import { UserPlus, XCircle, Trash2, Users, Armchair, Award } from "lucide-react"
 import { Checkbox } from "../ui/checkbox"
 import { ScrollArea } from "../ui/scroll-area"
 import { DatePicker } from "../ui/date-picker"
 import { savePassenger, saveReservation, isDniUnique } from "@/lib/firestore-services"
+import { validatePassengerRequiredFields } from "@/lib/employee-permissions"
 import { useAuth } from "@/components/auth/auth-provider"
 import { cn } from "@/lib/utils"
 import { Card } from "@/components/ui/card"
@@ -34,6 +35,7 @@ interface AddReservationFormProps {
   passengers: Passenger[]
   allReservations: Reservation[]
   onPassengerCreated: (newPassenger: Passenger) => void
+  onPassengerUpdated?: (updatedPassenger: Passenger) => void
   sellers: Seller[]
   boardingPoints: BoardingPoint[]
   roomTypes: RoomType[]
@@ -49,12 +51,16 @@ type BookingPassenger = Partial<Omit<Passenger, 'id'>> & {
 const createNewBookingPassenger = (): BookingPassenger => ({
     tempId: `new-${Date.now()}-${Math.random()}`,
     isNew: true,
+    firstName: "",
+    lastName: "",
     fullName: "",
     dni: "",
     dob: null,
     phone: "",
     family: "",
     nationality: "Argentina",
+    province: "",
+    isRetired: false,
     tierId: "adult",
     seatLocationPreference: "sin_preferencia",
 });
@@ -62,7 +68,7 @@ const createNewBookingPassenger = (): BookingPassenger => ({
 
 export function AddReservationForm({ 
     isOpen, onOpenChange, onSave, tour, passengers, allReservations, 
-    onPassengerCreated, sellers, boardingPoints, roomTypes 
+    onPassengerCreated, onPassengerUpdated, sellers, boardingPoints, roomTypes 
 }: AddReservationFormProps) {
     const [bookingPassengers, setBookingPassengers] = useState<BookingPassenger[]>([createNewBookingPassenger()]);
     const [reservationDetails, setReservationDetails] = useState({
@@ -148,11 +154,20 @@ export function AddReservationForm({
              dobDate = dobFromDb.toDate ? dobFromDb.toDate() : new Date(dobFromDb);
          }
 
+         const parts = String(passenger.fullName || "").trim().split(/\s+/);
+         const fallbackFirst = parts[0] || "";
+         const fallbackLast = parts.slice(1).join(" ");
+
          setBookingPassengers(prev => prev.map(p => {
             if (p.tempId === tempId) {
                 return {
                     ...p,
                     ...passenger,
+                    firstName: passenger.firstName || fallbackFirst,
+                    lastName: passenger.lastName || fallbackLast,
+                    nationality: passenger.nationality || "Argentina",
+                    province: passenger.province || "",
+                    isRetired: Boolean(passenger.isRetired),
                     dob: dobDate,
                     isNew: false,
                     existingId: passenger.id,
@@ -187,8 +202,8 @@ export function AddReservationForm({
     };
 
     const handleSubmitReservation = async () => {
-        if (bookingPassengers.length === 0 || !bookingPassengers[0]?.fullName || !bookingPassengers[0]?.dni) {
-            toast({ title: "Faltan datos", description: "El primer pasajero debe tener nombre y DNI completos.", variant: "destructive" });
+        if (bookingPassengers.length === 0) {
+            toast({ title: "Faltan datos", description: "Agregá al menos un pasajero.", variant: "destructive" });
             return;
         }
 
@@ -199,27 +214,82 @@ export function AddReservationForm({
         
         const passengerIds: string[] = [];
         const passengerSeatTypes: Record<string, SeatLocationPreference> = {};
+        let resolvedMainPassengerName = "";
         
-        for (const bp of bookingPassengers) {
-            if (!bp.fullName || !bp.dni) {
-                 toast({ title: "Datos incompletos", description: `Faltan datos para el pasajero "${bp.fullName || 'desconocido'}".`, variant: "destructive" });
+        for (let idx = 0; idx < bookingPassengers.length; idx++) {
+            const bp = bookingPassengers[idx];
+            const firstName = String(bp.firstName || "").trim();
+            const lastName = String(bp.lastName || "").trim();
+            const computedFullName = `${firstName} ${lastName}`.trim() || String(bp.fullName || "").trim();
+            const dni = String(bp.dni || "").trim();
+            const nationality = String(bp.nationality || "").trim();
+            const province = String(bp.province || "").trim();
+
+            if (bp.isNew) {
+                const validation = validatePassengerRequiredFields({
+                    firstName,
+                    lastName,
+                    fullName: computedFullName,
+                    dni,
+                    nationality,
+                    province,
+                });
+                if (!validation.valid) {
+                    toast({
+                        title: `Datos incompletos (Pasajero ${idx + 1})`,
+                        description: `Completá: ${validation.missingFields.join(", ")}. Embarque y demás datos son opcionales.`,
+                        variant: "destructive",
+                    });
+                    return;
+                }
+            } else if (!computedFullName || !dni) {
+                toast({
+                    title: "Datos incompletos",
+                    description: `Faltan datos para el pasajero "${computedFullName || 'desconocido'}".`,
+                    variant: "destructive",
+                });
                 return;
+            }
+
+            if (idx === 0) {
+                resolvedMainPassengerName = computedFullName;
             }
 
             let resolvedPassengerId = '';
             if (bp.isNew) {
-                const isUnique = await isDniUnique(bp.dni);
+                const isUnique = await isDniUnique(dni);
                 if (!isUnique) {
-                     toast({ title: "DNI ya registrado", description: `El DNI ${bp.dni} ya está asociado a una cuenta. Búscalo en la lista.`, variant: "destructive" });
+                     toast({ title: "DNI ya registrado", description: `El DNI ${dni} ya está asociado a una cuenta. Buscalo en la lista.`, variant: "destructive" });
                      return;
                 }
-                const newId = await savePassenger({ ...bp, family: bp.family || `Familia ${bp.fullName.split(' ').pop()}`.trim() });
+                const payload: Partial<Passenger> = {
+                    firstName,
+                    lastName,
+                    fullName: computedFullName,
+                    dni,
+                    nationality,
+                    province,
+                    dob: bp.dob || null,
+                    phone: String(bp.phone || "").trim(),
+                    family: String(bp.family || "").trim() || `Familia ${lastName || computedFullName.split(' ').pop()}`.trim(),
+                    isRetired: Boolean(bp.isRetired),
+                    tierId: bp.tierId || "adult",
+                };
+                const newId = await savePassenger(payload);
                 resolvedPassengerId = newId;
                 passengerIds.push(newId);
-                onPassengerCreated({ ...bp, id: newId } as Passenger);
+                onPassengerCreated({ ...payload, id: newId } as Passenger);
             } else if (bp.existingId) {
-                // Save any potentially updated fields for the existing passenger
-                await savePassenger({ phone: bp.phone, dob: bp.dob }, bp.existingId);
+                const existingPax = passengers.find(p => p.id === bp.existingId);
+                const updates: Partial<Passenger> = {
+                    phone: bp.phone,
+                    dob: bp.dob,
+                    isRetired: Boolean(bp.isRetired),
+                };
+                await savePassenger(updates, bp.existingId);
+                if (existingPax && onPassengerUpdated) {
+                    onPassengerUpdated({ ...existingPax, ...updates });
+                }
                 resolvedPassengerId = bp.existingId;
                 passengerIds.push(bp.existingId);
             }
@@ -229,7 +299,7 @@ export function AddReservationForm({
             }
         }
         
-        const mainPassengerName = bookingPassengers[0].fullName!;
+        const mainPassengerName = resolvedMainPassengerName || bookingPassengers[0].fullName || "Pasajero";
 
         const reservationToSave: Omit<Reservation, 'id'> = {
             tripId: tour.id,
@@ -243,8 +313,8 @@ export function AddReservationForm({
             paymentStatus: reservationDetails.paymentStatus,
             sellerId: reservationDetails.sellerId || 'unassigned',
             finalPrice: reservationDetails.finalPrice,
-            boardingPointId: reservationDetails.boardingPointId,
-            roomTypeId: reservationDetails.roomTypeId,
+            boardingPointId: reservationDetails.boardingPointId || undefined,
+            roomTypeId: reservationDetails.roomTypeId === 'none' ? undefined : reservationDetails.roomTypeId,
             createdBy: creator
         }
 
@@ -280,19 +350,51 @@ export function AddReservationForm({
                                   placeholder="Buscar pasajero existente..."
                                   className="col-span-2"
                                />
-                                <div className="grid grid-cols-2 gap-4">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div className="space-y-1">
-                                        <Label>Nombre Completo</Label>
-                                        <Input value={pax.fullName || ''} onChange={e => handlePassengerDataChange(pax.tempId, 'fullName', e.target.value)} disabled={!pax.isNew} />
+                                        <Label>Nombre *</Label>
+                                        <Input
+                                          value={pax.firstName || ''}
+                                          onChange={e => {
+                                            const first = e.target.value;
+                                            handlePassengerDataChange(pax.tempId, 'firstName', first);
+                                            handlePassengerDataChange(pax.tempId, 'fullName', `${first} ${pax.lastName || ''}`.trim());
+                                          }}
+                                          disabled={!pax.isNew}
+                                          placeholder="Nombre"
+                                        />
                                     </div>
                                     <div className="space-y-1">
-                                        <Label>DNI</Label>
-                                        <Input value={pax.dni || ''} onChange={e => handlePassengerDataChange(pax.tempId, 'dni', e.target.value)} disabled={!pax.isNew}/>
+                                        <Label>Apellido *</Label>
+                                        <Input
+                                          value={pax.lastName || ''}
+                                          onChange={e => {
+                                            const last = e.target.value;
+                                            handlePassengerDataChange(pax.tempId, 'lastName', last);
+                                            handlePassengerDataChange(pax.tempId, 'fullName', `${pax.firstName || ''} ${last}`.trim());
+                                          }}
+                                          disabled={!pax.isNew}
+                                          placeholder="Apellido"
+                                        />
                                     </div>
                                 </div>
-                                <div className="grid grid-cols-2 gap-4">
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                     <div className="space-y-1">
-                                        <Label>Fecha de Nacimiento</Label>
+                                        <Label>DNI *</Label>
+                                        <Input value={pax.dni || ''} onChange={e => handlePassengerDataChange(pax.tempId, 'dni', e.target.value)} disabled={!pax.isNew} placeholder="Sin puntos"/>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label>Nacionalidad *</Label>
+                                        <Input value={pax.nationality || ''} onChange={e => handlePassengerDataChange(pax.tempId, 'nationality', e.target.value)} disabled={!pax.isNew && !!pax.nationality} placeholder="Argentina"/>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label>Provincia *</Label>
+                                        <Input value={pax.province || ''} onChange={e => handlePassengerDataChange(pax.tempId, 'province', e.target.value)} disabled={!pax.isNew && !!pax.province} placeholder="Ej: Buenos Aires"/>
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="space-y-1">
+                                        <Label>Fecha de Nacimiento <span className="text-muted-foreground font-normal text-xs">(opcional)</span></Label>
                                         <DatePicker 
                                           date={pax.dob ? new Date(pax.dob) : undefined} 
                                           setDate={d => handlePassengerDataChange(pax.tempId, 'dob', d)} 
@@ -303,30 +405,60 @@ export function AddReservationForm({
                                         />
                                     </div>
                                     <div className="space-y-1">
-                                        <Label>Teléfono</Label>
+                                        <Label>Teléfono <span className="text-muted-foreground font-normal text-xs">(opcional)</span></Label>
                                         <Input value={pax.phone || ''} onChange={e => handlePassengerDataChange(pax.tempId, 'phone', e.target.value)} disabled={!pax.isNew && !!pax.phone} />
                                     </div>
                                 </div>
-                                <div className="space-y-1">
-                                    <Label className="flex items-center gap-1.5">
-                                        <Armchair className="w-4 h-4 text-primary" />
-                                        Ubicación / Tipo de Asiento deseado
-                                    </Label>
-                                    <Select
-                                        value={pax.seatLocationPreference || 'sin_preferencia'}
-                                        onValueChange={(val: SeatLocationPreference) => handlePassengerDataChange(pax.tempId, 'seatLocationPreference', val)}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                                    <div className="space-y-1">
+                                        <Label className="flex items-center gap-1.5">
+                                            <Armchair className="w-4 h-4 text-primary" />
+                                            Ubicación / Tipo de Asiento deseado
+                                        </Label>
+                                        <Select
+                                            value={pax.seatLocationPreference || 'sin_preferencia'}
+                                            onValueChange={(val: SeatLocationPreference) => handlePassengerDataChange(pax.tempId, 'seatLocationPreference', val)}
+                                        >
+                                            <SelectTrigger>
+                                                <SelectValue placeholder="Seleccionar ubicación de asiento..." />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="sin_preferencia">Sin preferencia</SelectItem>
+                                                <SelectItem value="cama">Butaca Cama</SelectItem>
+                                                <SelectItem value="panoramica">Panorámica</SelectItem>
+                                                <SelectItem value="cafetera">Cafetera</SelectItem>
+                                                <SelectItem value="semicama">Butaca Semicama</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <label
+                                      htmlFor={`add-res-retired-${pax.tempId}`}
+                                      className={cn(
+                                        "flex items-center justify-between gap-2 h-10 px-3 rounded-md border cursor-pointer transition-colors",
+                                        pax.isRetired
+                                          ? "border-indigo-500/40 bg-indigo-500/10"
+                                          : "border-border bg-muted/20 hover:bg-muted/40"
+                                      )}
                                     >
-                                        <SelectTrigger>
-                                            <SelectValue placeholder="Seleccionar ubicación de asiento..." />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="sin_preferencia">Sin preferencia</SelectItem>
-                                            <SelectItem value="cama">Butaca Cama</SelectItem>
-                                            <SelectItem value="panoramica">Panorámica</SelectItem>
-                                            <SelectItem value="cafetera">Cafetera</SelectItem>
-                                            <SelectItem value="semicama">Butaca Semicama</SelectItem>
-                                        </SelectContent>
-                                    </Select>
+                                      <span className="flex items-center gap-2 text-xs font-medium text-foreground">
+                                        <Checkbox
+                                          id={`add-res-retired-${pax.tempId}`}
+                                          checked={Boolean(pax.isRetired)}
+                                          onCheckedChange={(checked) =>
+                                            handlePassengerDataChange(pax.tempId, 'isRetired', Boolean(checked))
+                                          }
+                                        />
+                                        <span>Es jubilado/a</span>
+                                      </span>
+                                      <Award
+                                        className={cn(
+                                          "w-4 h-4 shrink-0",
+                                          pax.isRetired
+                                            ? "text-indigo-600 dark:text-indigo-400"
+                                            : "text-muted-foreground/50"
+                                        )}
+                                      />
+                                    </label>
                                 </div>
                             </div>
                         </Card>
@@ -389,10 +521,17 @@ export function AddReservationForm({
                         </Select>
                     </div>
                     <div className="space-y-2">
-                        <Label htmlFor="boardingPointId">Punto de Embarque</Label>
-                        <Select value={reservationDetails.boardingPointId} onValueChange={(val) => setReservationDetails(prev => ({...prev, boardingPointId: val}))}>
-                            <SelectTrigger id="boardingPointId"><SelectValue placeholder="Seleccionar embarque..."/></SelectTrigger>
+                        <Label htmlFor="boardingPointId">
+                          Punto de Embarque{" "}
+                          <span className="text-muted-foreground font-normal text-xs">(opcional — se puede asignar después)</span>
+                        </Label>
+                        <Select
+                          value={reservationDetails.boardingPointId || "none"}
+                          onValueChange={(val) => setReservationDetails(prev => ({...prev, boardingPointId: val === "none" ? undefined : val}))}
+                        >
+                            <SelectTrigger id="boardingPointId"><SelectValue placeholder="Sin asignar (opcional)"/></SelectTrigger>
                             <SelectContent>
+                                <SelectItem value="none">Sin asignar (completar luego)</SelectItem>
                                 {boardingPoints.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                             </SelectContent>
                         </Select>

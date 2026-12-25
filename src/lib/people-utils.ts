@@ -10,6 +10,7 @@ import type {
 
 export type PassengerQuickFilter =
   | "all"
+  | "retired"
   | "incomplete"
   | "with_account"
   | "no_account"
@@ -22,6 +23,8 @@ export type PassengerSortBy = "name_asc" | "name_desc" | "family_asc" | "dni_asc
 export type EmployeeStatusFilter =
   | "all"
   | "active"
+  | "total"
+  | "common"
   | "suspended"
   | "with_2fa"
   | "no_account";
@@ -84,7 +87,16 @@ export function normalizeDigits(value?: string | null): string {
 }
 
 export function isPassengerIncomplete(p: Passenger): boolean {
-  return !String(p.fullName || "").trim() || !String(p.dni || "").trim() || !String(p.phone || "").trim();
+  const first = String(p.firstName || "").trim();
+  const last = String(p.lastName || "").trim();
+  const tokens = String(p.fullName || "").trim().split(/\s+/).filter(Boolean);
+  const hasName = (Boolean(first) && Boolean(last)) || tokens.length >= 2;
+  return (
+    !hasName ||
+    !String(p.dni || "").trim() ||
+    !String(p.nationality || "").trim() ||
+    !String(p.province || "").trim()
+  );
 }
 
 export function hasPassengerAccount(p: Passenger): boolean {
@@ -111,6 +123,7 @@ export interface PassengerStats {
   total: number;
   familiesCount: number;
   incomplete: number;
+  retired: number;
   withAccount: number;
   suspended: number;
   duplicateDnis: number;
@@ -123,6 +136,7 @@ export function computePassengerStats(
 ): PassengerStats {
   const families = new Set<string>();
   let incomplete = 0;
+  let retired = 0;
   let withAccount = 0;
   let suspended = 0;
   let duplicateDnis = 0;
@@ -132,6 +146,7 @@ export function computePassengerStats(
     const fam = String(p.family || "").trim();
     if (fam) families.add(fam);
     if (isPassengerIncomplete(p)) incomplete += 1;
+    if (p.isRetired) retired += 1;
     if (hasPassengerAccount(p)) withAccount += 1;
     if (p.suspended) suspended += 1;
     if (String(p.dietaryOrMedicalNotes || "").trim()) withMedicalNotes += 1;
@@ -145,6 +160,7 @@ export function computePassengerStats(
     total: passengers.length,
     familiesCount: families.size,
     incomplete,
+    retired,
     withAccount,
     suspended,
     duplicateDnis,
@@ -183,6 +199,9 @@ export function filterPassengersList(params: {
     }
 
     switch (quickFilter) {
+      case "retired":
+        if (!p.isRetired) return false;
+        break;
       case "incomplete":
         if (!isPassengerIncomplete(p)) return false;
         break;
@@ -217,6 +236,9 @@ export function filterPassengersList(params: {
     const phone = String(p.phone || "").toLowerCase();
     const email = String(p.email || "").toLowerCase();
     const city = String(p.city || "").toLowerCase();
+    const province = String(p.province || "").toLowerCase();
+    const nationality = String(p.nationality || "").toLowerCase();
+    const retiredMatch = p.isRetired && (q.includes("jubilad") || q === "jub");
 
     return (
       fullName.includes(q) ||
@@ -225,7 +247,10 @@ export function filterPassengersList(params: {
       family.includes(q) ||
       phone.includes(q) ||
       email.includes(q) ||
-      city.includes(q)
+      city.includes(q) ||
+      province.includes(q) ||
+      nationality.includes(q) ||
+      retiredMatch
     );
   });
 
@@ -427,6 +452,12 @@ export function filterEmployeesList(
       switch (statusFilter) {
         case "active":
           if (e.suspended) return false;
+          break;
+        case "total":
+          if (e.accessLevel !== "total") return false;
+          break;
+        case "common":
+          if (e.accessLevel === "total") return false;
           break;
         case "suspended":
           if (!e.suspended) return false;

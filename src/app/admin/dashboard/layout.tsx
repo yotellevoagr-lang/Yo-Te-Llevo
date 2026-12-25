@@ -329,7 +329,11 @@ export default function DashboardLayout({
     () =>
       baseNavItems.filter((item) => {
         if (!item.devKey) return true;
-        return devFeatures?.[item.devKey] === true;
+        return (
+          devFeatures?.[item.devKey] === true ||
+          (Array.isArray(devFeatures?.graduatedFlags) &&
+            devFeatures.graduatedFlags.includes(item.devKey))
+        );
       }),
     [baseNavItems, devFeatures]
   );

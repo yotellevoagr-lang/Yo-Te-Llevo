@@ -164,6 +164,7 @@ export interface PassengerReservationInfo {
   assignedUnit: number | null;
   isInsured: boolean;
   isReleased: boolean;
+  isRetired: boolean;
 }
 
 export function resolvePassengerReservationInfo(
@@ -248,6 +249,7 @@ export function resolvePassengerReservationInfo(
     assignedUnit,
     isInsured,
     isReleased,
+    isRetired: Boolean(passenger.isRetired),
   };
 }
 

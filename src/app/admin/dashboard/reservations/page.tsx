@@ -24,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { UserPlus, MapPin, Search, Wand2, Compass, Globe, HelpCircle, LayoutGrid } from "lucide-react"
+import { UserPlus, MapPin, Search, Wand2, Compass, Globe, HelpCircle, LayoutGrid, LayoutList, Archive, ChevronLeft, ChevronRight, UserRoundSearch } from "lucide-react"
 import type { Tour, TourCategory, Reservation, LayoutCategory, Seller, Passenger, BoardingPoint, Pension, RoomType, TransportUnit, Transaction, CustomLayoutConfig, SeatLocationPreference } from "@/lib/types"
 import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { Input } from "@/components/ui/input"
@@ -33,6 +33,10 @@ import { getAllFromCollection_client, saveReservation, savePassenger, saveTour, 
 import { useToast } from "@/hooks/use-toast"
 import { ReservationDetailPanel } from "@/components/admin/reservation-detail-panel"
 import type { ActiveTransportUnitInfo } from "@/components/admin/reservation-manage-dialog"
+import { isTourHistorical, paginateItems } from "@/lib/firestore-archive-utils"
+import { useDevFeatureFlags } from "@/lib/dev-feature-flags"
+import { ReservationsCompactTable } from "@/components/admin/reservations-compact-table"
+import { Passenger360Drawer } from "@/components/admin/passenger-360-drawer"
 
 const AddReservationForm = dynamic(
   () => import("@/components/admin/add-reservation-form").then((m) => m.AddReservationForm),
@@ -114,7 +118,33 @@ export default function ReservationsPage() {
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilterMode>('all');
   const [openTripIds, setOpenTripIds] = useState<string[]>([]);
   const [openResIds, setOpenResIds] = useState<Record<string, string>>({});
+  const [showHistoricalArchive, setShowHistoricalArchive] = useState(false);
+  const [tripsPage, setTripsPage] = useState(1);
+  const TRIPS_PER_PAGE = 12;
+  const { flags: devFlags } = useDevFeatureFlags();
+  const [densityMode, setDensityMode] = useState<'cards' | 'compact'>('cards');
+  const [drawerPassenger, setDrawerPassenger] = useState<Passenger | null>(null);
   const { toast } = useToast();
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('ytl_admin_res_density');
+      if (saved === 'compact' || saved === 'cards') {
+        setDensityMode(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleDensityChange = (mode: 'cards' | 'compact') => {
+    setDensityMode(mode);
+    try {
+      window.localStorage.setItem('ytl_admin_res_density', mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const [isSavingReservation, setIsSavingReservation] = useState(false);
 
@@ -191,12 +221,38 @@ export default function ReservationsPage() {
   
 
   
+  const historicalCounts = useMemo(() => {
+    let trips = 0;
+    let resCount = 0;
+    const historicalIds = new Set<string>();
+    for (const tour of allTours) {
+      if (isTourHistorical(tour)) {
+        trips++;
+        historicalIds.add(tour.id);
+      }
+    }
+    for (const r of reservations) {
+      if (historicalIds.has(r.tripId)) resCount++;
+    }
+    return { trips, reservations: resCount };
+  }, [allTours, reservations]);
+
   useEffect(() => {
     const now = new Date();
     now.setHours(0, 0, 0, 0);
-    const filteredActiveTours = allTours.filter(tour => tour.date && new Date(tour.date) >= now);
-    setActiveTours(filteredActiveTours);
-  }, [allTours]);
+    if (showHistoricalArchive) {
+      const archived = allTours
+        .filter((tour) => isTourHistorical(tour))
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      setActiveTours(archived);
+    } else {
+      const filteredActiveTours = allTours.filter(
+        (tour) => !tour.isArchived && tour.date && new Date(tour.date) >= now
+      );
+      setActiveTours(filteredActiveTours);
+    }
+    setTripsPage(1);
+  }, [allTours, showHistoricalArchive]);
 
   const handleTripCategoryChange = async (tour: Tour, value: string) => {
     const newCategory = value === 'unassigned' ? undefined : (value as TourCategory);
@@ -290,6 +346,15 @@ export default function ReservationsPage() {
         return acc;
     }, {} as Record<string, { tour: Tour, reservations: Reservation[], availableSeats: number, occupiedCount: number }>);
   }, [reservations, activeTours, allTours, passengers, searchTerm, layoutConfig, categoryFilter]);
+
+  useEffect(() => {
+    setTripsPage(1);
+  }, [searchTerm, categoryFilter, showHistoricalArchive]);
+
+  const paginatedTripsList = useMemo(
+    () => paginateItems(Object.values(reservationsByTrip), tripsPage, TRIPS_PER_PAGE),
+    [reservationsByTrip, tripsPage]
+  );
 
 
   const getExpandedTransportList = (tour: Tour): TransportUnit[] => {
@@ -583,6 +648,26 @@ export default function ReservationsPage() {
     }
   };
 
+  const handleTogglePassengerRetired = async (passengerId: string, isRetired: boolean) => {
+    const passenger = passengers.find(p => p.id === passengerId);
+    if (!passenger) return;
+    const updatedPassenger: Passenger = { ...passenger, isRetired };
+    try {
+      await savePassenger(updatedPassenger, passengerId);
+      setPassengers(prev => prev.map(p => (p.id === passengerId ? updatedPassenger : p)));
+      toast({
+        title: isRetired ? "Marcado como jubilado/a" : "Marca de jubilado quitada",
+        description: `${passenger.fullName} actualizado.`,
+      });
+    } catch {
+      toast({
+        title: "Error",
+        description: "No se pudo actualizar la condición de jubilado.",
+        variant: "destructive",
+      });
+    }
+  };
+
   const handleUpdatePassengerSeatType = async (passengerId: string, seatType: SeatLocationPreference) => {
     if (!editingReservation.reservation) return;
     const currentReservation = editingReservation.reservation;
@@ -663,6 +748,7 @@ export default function ReservationsPage() {
             passengers={passengers}
             allReservations={reservations}
             onPassengerCreated={handlePassengerCreated}
+            onPassengerUpdated={(updated) => setPassengers(prev => prev.map(p => p.id === updated.id ? updated : p))}
             sellers={sellers}
             boardingPoints={boardingPoints}
             roomTypes={roomTypes}
@@ -719,6 +805,7 @@ export default function ReservationsPage() {
       }
       onUpdatePassengerBoardingPoint={handleUpdatePassengerBoardingPoint}
       onUpdatePassengerSeatType={handleUpdatePassengerSeatType}
+      onTogglePassengerRetired={handleTogglePassengerRetired}
       onSetPrincipal={handleSetPrincipal}
       onRemovePassenger={handleRemovePassengerFromReservation}
       onAddPassenger={handleAddPassengerToReservation}
@@ -730,6 +817,25 @@ export default function ReservationsPage() {
       isSaving={isSavingReservation}
     />
 
+    {devFlags.passenger360Drawer && (
+      <Passenger360Drawer
+        passenger={drawerPassenger}
+        open={Boolean(drawerPassenger)}
+        onOpenChange={(open) => {
+          if (!open) setDrawerPassenger(null);
+        }}
+        allPassengers={passengers}
+        reservations={reservations}
+        tours={allTours}
+        boardingPoints={boardingPoints}
+        onSelectPassenger={(p) => setDrawerPassenger(p)}
+        onPassengerUpdated={(updated) => {
+          setPassengers((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          setDrawerPassenger(updated);
+        }}
+      />
+    )}
+
 
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -739,10 +845,25 @@ export default function ReservationsPage() {
             Visualizá las reservas separadas por categoría (Miniturismo, Nacional e Internacional), asigná asientos y gestioná pagos.
           </p>
         </div>
-        <Button variant="outline" onClick={() => setIsTextImporterOpen(true)} className="shrink-0 rounded-xl border-primary/30 hover:bg-primary/5">
-          <Wand2 className="mr-2 h-4 w-4 text-primary" />
-          Crear desde WhatsApp (IA)
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {historicalCounts.trips > 0 && (
+            <Button
+              variant={showHistoricalArchive ? "default" : "outline"}
+              size="sm"
+              onClick={() => setShowHistoricalArchive((v) => !v)}
+              className="rounded-xl gap-1.5"
+            >
+              <Archive className="h-4 w-4" />
+              {showHistoricalArchive
+                ? "Volver a viajes activos"
+                : `Histórico >6m (${historicalCounts.trips})`}
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => setIsTextImporterOpen(true)} className="shrink-0 rounded-xl border-primary/30 hover:bg-primary/5">
+            <Wand2 className="mr-2 h-4 w-4 text-primary" />
+            Crear desde WhatsApp (IA)
+          </Button>
+        </div>
       </div>
 
       {/* Pestañas de separación por Categoría */}
@@ -809,7 +930,41 @@ export default function ReservationsPage() {
                         onChange={(e) => setSearchTerm(e.target.value)}
                     />
                 </div>
-                <div className="flex items-center gap-3 text-xs text-muted-foreground shrink-0 px-1">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground shrink-0 px-1">
+                    {devFlags.compactAdminDensity && (
+                      <div
+                        className="inline-flex items-center rounded-lg border border-border/80 bg-background p-0.5"
+                        role="group"
+                        aria-label="Modo de visualización"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleDensityChange('cards')}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors",
+                            densityMode === 'cards'
+                              ? "bg-primary text-primary-foreground shadow-xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <LayoutGrid className="w-3.5 h-3.5" />
+                          Tarjetas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDensityChange('compact')}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors",
+                            densityMode === 'compact'
+                              ? "bg-primary text-primary-foreground shadow-xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <LayoutList className="w-3.5 h-3.5" />
+                          Tabla Compacta
+                        </button>
+                      </div>
+                    )}
                     <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-green-500" />Pagado</span>
                     <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-orange-500" />Parcial</span>
                     <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-red-500" />Pendiente</span>
@@ -833,7 +988,7 @@ export default function ReservationsPage() {
                 </div>
             ) : (
                 <Accordion type="multiple" value={openTripIds} onValueChange={setOpenTripIds} className="w-full space-y-3">
-                    {Object.values(reservationsByTrip).map(({ tour, reservations: tripReservations, availableSeats, occupiedCount }) => {
+                    {paginatedTripsList.items.map(({ tour, reservations: tripReservations, availableSeats, occupiedCount }) => {
                        return (
                        <AccordionItem value={tour.id} key={tour.id} className="border border-border/70 rounded-xl overflow-hidden bg-card">
                            <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-muted/35 hover:bg-muted/60 px-4 py-2 transition-colors gap-2">
@@ -880,9 +1035,35 @@ export default function ReservationsPage() {
                                     </Button>
                                 </div>
                                {tripReservations.length > 0 ? (
+                                devFlags.compactAdminDensity && densityMode === 'compact' ? (
+                                  <ReservationsCompactTable
+                                    tour={tour}
+                                    tripReservations={tripReservations}
+                                    passengers={passengers}
+                                    boardingPoints={boardingPoints}
+                                    sellers={sellers}
+                                    pensions={pensions}
+                                    roomTypes={roomTypes}
+                                    openResIds={openResIds}
+                                    onToggleExpand={(resId) =>
+                                      setOpenResIds((prev) => ({
+                                        ...prev,
+                                        [resId]: prev[resId] === resId ? "" : resId,
+                                      }))
+                                    }
+                                    onAssignTier={(resId) => setAssignTierState({ isOpen: true, reservationId: resId })}
+                                    onManage={handleDialogOpen}
+                                    onOpenPassenger360={
+                                      devFlags.passenger360Drawer
+                                        ? (p) => setDrawerPassenger(p)
+                                        : undefined
+                                    }
+                                  />
+                                ) : (
                                 <div className="space-y-2">
                                 {tripReservations.map((res, index) => {
                                     const reservationPassengers = passengers.filter(p => res.passengerIds.includes(p.id));
+                                    const mainPassenger = passengers.find(p => p.id === res.passengerIds?.[0]);
                                     const calculatedPrice = reservationPassengers.reduce((total, p) => {
                                         const tier = tour.pricingTiers?.find(t => t.id === p.tierId);
                                         return total + (tier?.price ?? tour.price);
@@ -912,29 +1093,43 @@ export default function ReservationsPage() {
                                                 data-notif-tags={notifTags || undefined}
                                                 className="border border-border/70 rounded-xl overflow-hidden"
                                             >
-                                                <AccordionTrigger className="px-4 py-3 hover:no-underline text-sm sm:text-base bg-background hover:bg-muted/30">
-                                                    <div className="flex flex-wrap items-center justify-between w-full pr-3 gap-2">
-                                                        <div className="flex items-center gap-2.5 min-w-0">
-                                                            <div className={cn("w-2.5 h-2.5 rounded-full shrink-0", paymentColor)}></div>
-                                                            <span className="font-semibold truncate">{res.passenger}</span>
-                                                            <span className="text-xs text-muted-foreground font-medium hidden sm:inline">· {res.status}</span>
-                                                        </div>
-                                                        <div className="flex items-center gap-2.5 text-xs text-muted-foreground tabular-nums">
-                                                            <span>{res.paxCount} pax</span>
-                                                            <span className="hidden sm:inline">·</span>
-                                                            <span className={cn("hidden sm:inline", assignedCount >= res.paxCount ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>
-                                                                {assignedCount}/{res.paxCount} lug.
-                                                            </span>
-                                                            <span>·</span>
-                                                            <span className="font-semibold text-foreground">${calculatedPrice.toLocaleString('es-AR')}</span>
-                                                            {balance > 0 && (
-                                                                <span className="hidden md:inline text-amber-700 dark:text-amber-400 font-medium">
-                                                                    (Saldo ${balance.toLocaleString('es-AR')})
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </AccordionTrigger>
+                                                <div className="flex items-center bg-background hover:bg-muted/30">
+                                                  <AccordionTrigger className="flex-1 px-4 py-3 hover:no-underline text-sm sm:text-base">
+                                                      <div className="flex flex-wrap items-center justify-between w-full pr-3 gap-2">
+                                                          <div className="flex items-center gap-2.5 min-w-0">
+                                                              <div className={cn("w-2.5 h-2.5 rounded-full shrink-0", paymentColor)}></div>
+                                                              <span className="font-semibold truncate">{res.passenger}</span>
+                                                              <span className="text-xs text-muted-foreground font-medium hidden sm:inline">· {res.status}</span>
+                                                          </div>
+                                                          <div className="flex items-center gap-2.5 text-xs text-muted-foreground tabular-nums">
+                                                              <span>{res.paxCount} pax</span>
+                                                              <span className="hidden sm:inline">·</span>
+                                                              <span className={cn("hidden sm:inline", assignedCount >= res.paxCount ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>
+                                                                  {assignedCount}/{res.paxCount} lug.
+                                                              </span>
+                                                              <span>·</span>
+                                                              <span className="font-semibold text-foreground">${calculatedPrice.toLocaleString('es-AR')}</span>
+                                                              {balance > 0 && (
+                                                                  <span className="hidden md:inline text-amber-700 dark:text-amber-400 font-medium">
+                                                                      (Saldo ${balance.toLocaleString('es-AR')})
+                                                                  </span>
+                                                              )}
+                                                          </div>
+                                                      </div>
+                                                  </AccordionTrigger>
+                                                  {devFlags.passenger360Drawer && mainPassenger && (
+                                                    <Button
+                                                      type="button"
+                                                      variant="ghost"
+                                                      size="icon"
+                                                      className="h-8 w-8 mr-2 shrink-0 text-muted-foreground hover:text-primary"
+                                                      title={`Ver Ficha 360° de ${mainPassenger.fullName}`}
+                                                      onClick={() => setDrawerPassenger(mainPassenger)}
+                                                    >
+                                                      <UserRoundSearch className="w-4 h-4" />
+                                                    </Button>
+                                                  )}
+                                                </div>
                                                 <AccordionContent className="p-3.5 sm:p-4 bg-muted/20 border-t border-border/50">
                                                     <ReservationDetailPanel
                                                         reservation={res}
@@ -946,6 +1141,7 @@ export default function ReservationsPage() {
                                                         roomTypes={roomTypes}
                                                         onAssignTier={() => setAssignTierState({ isOpen: true, reservationId: res.id })}
                                                         onManage={() => handleDialogOpen(tour, res)}
+                                                        onTogglePassengerRetired={handleTogglePassengerRetired}
                                                     />
                                                 </AccordionContent>
                                             </AccordionItem>
@@ -953,6 +1149,7 @@ export default function ReservationsPage() {
                                     )
                                 })}
                                 </div>
+                                )
                                ) : (
                                 <div className="text-center text-muted-foreground py-8 text-sm">
                                     No hay reservas registradas para este viaje aún.
@@ -963,6 +1160,38 @@ export default function ReservationsPage() {
                        )
                     })}
                 </Accordion>
+            )}
+            {paginatedTripsList.totalPages > 1 && (
+              <div className="flex items-center justify-between pt-4 mt-4 border-t border-border/60 text-xs text-muted-foreground">
+                <span className="tabular-nums">
+                  Mostrando viajes {paginatedTripsList.startIndex + 1}–{paginatedTripsList.endIndex} de {paginatedTripsList.totalItems}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    disabled={!paginatedTripsList.hasPrev}
+                    onClick={() => setTripsPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                    Anterior
+                  </Button>
+                  <span className="px-2 font-medium text-foreground tabular-nums">
+                    {paginatedTripsList.page} / {paginatedTripsList.totalPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    disabled={!paginatedTripsList.hasNext}
+                    onClick={() => setTripsPage((p) => Math.min(paginatedTripsList.totalPages, p + 1))}
+                  >
+                    Siguiente
+                    <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                  </Button>
+                </div>
+              </div>
             )}
         </CardContent>
       </Card>

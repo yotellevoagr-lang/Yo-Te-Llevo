@@ -23,8 +23,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { PlusCircle, MoreHorizontal, Edit, Trash2, FileText, ShieldAlert, Compass, MapPin, Globe, HelpCircle } from "lucide-react"
-import type { Tour, TourCategory, Reservation, LayoutCategory, TransportUnit, BoardingPoint, GeneralSettings, CustomLayoutConfig } from "@/lib/types"
+import { PlusCircle, MoreHorizontal, Edit, Trash2, FileText, ShieldAlert, Compass, MapPin, Globe, HelpCircle, Crown, UserCheck } from "lucide-react"
+import type { Tour, TourCategory, Reservation, LayoutCategory, TransportUnit, BoardingPoint, GeneralSettings, CustomLayoutConfig, Employee } from "@/lib/types"
 import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { TripForm } from "@/components/admin/trip-form"
 import {
@@ -49,6 +49,14 @@ import { getAllFromCollection_client, getDocumentById, saveTour, deleteDocument,
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import { deleteFileFromStorage, deleteMultipleFilesFromStorage, isStorageUrl } from "@/lib/storage-service"
+import { useAuth } from "@/components/auth/auth-provider"
+import {
+  applyTripPermissionsOnSave,
+  getEmployeeAccessLevel,
+  getEmployeeAccessLevelLabel,
+  hasAnyRestrictedTripFormPermission,
+  resolveEffectiveEmployeePermissions,
+} from "@/lib/employee-permissions"
 
 
 type GlobalTextType = 'observations' | 'cancellationPolicy' | null;
@@ -68,6 +76,13 @@ export default function TripsPage() {
   const [generalSettings, setGeneralSettings] = useState<GeneralSettings | null>(null);
   const [globalText, setGlobalText] = useState("");
   const { toast } = useToast();
+  const { user, userRole } = useAuth();
+
+  const employeeTier = getEmployeeAccessLevel(user as Employee | null);
+  const perms = useMemo(
+    () => resolveEffectiveEmployeePermissions(userRole, user as Employee | null, generalSettings),
+    [userRole, user, generalSettings]
+  );
 
   const fetchData = async () => {
     const [toursData, reservationsData, boardingPointsData, settingsData, layoutConfigData] = await Promise.all([
@@ -95,6 +110,14 @@ export default function TripsPage() {
 
   useEffect(() => {
     fetchData();
+    const onStorage = () => {
+      try {
+        const raw = localStorage.getItem('ytl_general_settings');
+        if (raw) setGeneralSettings(JSON.parse(raw));
+      } catch {}
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, [])
   
   useEffect(() => {
@@ -219,7 +242,9 @@ export default function TripsPage() {
   }
 
   const handleSave = async (tourData: Tour) => {
-    const tourToSave: Partial<Tour> = { ...tourData };
+    const existingTour = tourData.id ? tours.find((t) => t.id === tourData.id) || null : null;
+    const sanitizedTour = applyTripPermissionsOnSave(tourData, existingTour, perms);
+    const tourToSave: Partial<Tour> = { ...sanitizedTour };
     
     if (!tourToSave.id) {
         const globalSettings = await getDocumentById<GeneralSettings>('settings', 'general');
@@ -227,17 +252,33 @@ export default function TripsPage() {
         tourToSave.cancellationPolicy = globalSettings?.cancellationPolicy || "";
     }
     
-    await saveTour(tourToSave, tourToSave.id);
-    await fetchData();
+    try {
+      await saveTour(tourToSave, tourToSave.id);
+      await fetchData();
 
-    window.dispatchEvent(new Event('storage'));
+      window.dispatchEvent(new Event('storage'));
 
-    setIsFormOpen(false);
-    setSelectedTour(null);
-    toast({title: "Viaje Guardado", description: "Los datos del viaje han sido actualizados."})
+      setIsFormOpen(false);
+      setSelectedTour(null);
+      toast({title: "Viaje Guardado", description: "Los datos del viaje han sido actualizados."})
+    } catch {
+      toast({
+        title: "No se pudo guardar el viaje",
+        description: "Ocurrió un problema al guardar el viaje. Intentá nuevamente.",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleDelete = async (tourId: string) => {
+    if (!perms.canDeleteTrips) {
+      toast({
+        title: "Acción restringida",
+        description: "Tu nivel de empleado no tiene permiso para eliminar viajes.",
+        variant: "destructive",
+      });
+      return;
+    }
     try {
         const tourToDelete = tours.find(t => t.id === tourId);
         
@@ -280,37 +321,55 @@ export default function TripsPage() {
   }
   
   const handleSaveGlobalText = async () => {
-    if (!globalTextType) return;
+    if (!globalTextType || !perms.canEditGlobalTripTexts) {
+      toast({ title: "Sin permiso para editar textos globales", variant: "destructive" });
+      return;
+    }
 
-    const currentSettings = await getDocumentById<GeneralSettings>('settings', 'general') || {};
-    let updatedSettings: GeneralSettings = {
-        ...currentSettings,
-        [globalTextType]: globalText
-    };
-
-    await saveDocument('settings', updatedSettings, 'general');
-    await fetchData();
-    window.dispatchEvent(new Event('storage'));
-    toast({ title: `Texto global de "${globalTextType === 'observations' ? 'Observaciones' : 'Política de Cancelación'}" guardado.` });
-    setGlobalTextType(null);
+    try {
+      await saveDocument('settings', { [globalTextType]: globalText }, 'general');
+      await fetchData();
+      window.dispatchEvent(new Event('storage'));
+      toast({ title: `Texto global de "${globalTextType === 'observations' ? 'Observaciones' : 'Política de Cancelación'}" guardado.` });
+      setGlobalTextType(null);
+    } catch {
+      toast({
+        title: "No se pudo guardar el texto global",
+        description: "Solo usuarios autorizados pueden modificar este ajuste.",
+        variant: "destructive",
+      });
+    }
   }
 
   const handleCategoryChange = async (tour: Tour, value: string) => {
     const newCategory = value === 'unassigned' ? undefined : (value as TourCategory);
     const updatedTour: Tour = { ...tour, category: newCategory };
-    await saveTour(updatedTour, tour.id);
-    setTours(prevTours => prevTours.map(t => t.id === tour.id ? updatedTour : t));
-    window.dispatchEvent(new Event('storage'));
-    toast({
-      title: "Categoría actualizada",
-      description: newCategory
-        ? `El viaje "${tour.destination}" ahora está en ${TOUR_CATEGORY_LABELS[newCategory]}.`
-        : `El viaje "${tour.destination}" quedó sin categoría asignada.`,
-    });
+    try {
+      await saveTour({ category: newCategory ?? (null as any) }, tour.id);
+      setTours(prevTours => prevTours.map(t => t.id === tour.id ? updatedTour : t));
+      window.dispatchEvent(new Event('storage'));
+      toast({
+        title: "Categoría actualizada",
+        description: newCategory
+          ? `El viaje "${tour.destination}" ahora está en ${TOUR_CATEGORY_LABELS[newCategory]}.`
+          : `El viaje "${tour.destination}" quedó sin categoría asignada.`,
+      });
+    } catch {
+      toast({ title: "Error al actualizar categoría", variant: "destructive" });
+    }
   };
 
   const handleToggleChange = async (tour: Tour, field: 'isPublic' | 'isFeatured' | 'showAsPopup', value: boolean) => {
+    if (!perms.canEditTripVisibility) {
+      toast({
+        title: "Acción restringida",
+        description: "Tu nivel de empleado no tiene permiso para publicar, destacar o mostrar en popup.",
+        variant: "destructive",
+      });
+      return;
+    }
     let updatedTour: Tour = { ...tour, [field]: value };
+    const patch: Partial<Tour> = { [field]: value };
     
     if (field === 'showAsPopup' && value) {
         const popupCount = timeFilteredTours.filter(t => t.showAsPopup).length;
@@ -326,21 +385,27 @@ export default function TripsPage() {
     
     if (field === 'isFeatured' && !value) {
         updatedTour.showAsPopup = false;
+        patch.showAsPopup = false;
     }
 
-    await saveTour(updatedTour, tour.id);
-    setTours(prevTours => prevTours.map(t => t.id === tour.id ? updatedTour : t));
-    window.dispatchEvent(new Event('storage'));
-    
-    let message = "";
-    if (field === 'isPublic') message = `El viaje a ${tour.destination} ahora es ${value ? 'público' : 'privado'}.`;
-    if (field === 'isFeatured') message = `El viaje a ${tour.destination} ahora ${value ? 'es destacado' : 'ya no es destacado'}.`;
-    if (field === 'showAsPopup') message = `El viaje a ${tour.destination} ${value ? 'se mostrará en el popup' : 'ya no se mostrará en el popup'}.`;
+    try {
+      await saveTour(patch, tour.id);
+      setTours(prevTours => prevTours.map(t => t.id === tour.id ? updatedTour : t));
+      window.dispatchEvent(new Event('storage'));
+      
+      let message = "";
+      if (field === 'isPublic') message = `El viaje a ${tour.destination} ahora es ${value ? 'público' : 'privado'}.`;
+      if (field === 'isFeatured') message = `El viaje a ${tour.destination} ahora ${value ? 'es destacado' : 'ya no es destacado'}.`;
+      if (field === 'showAsPopup') message = `El viaje a ${tour.destination} ${value ? 'se mostrará en el popup' : 'ya no se mostrará en el popup'}.`;
 
-    toast({ title: "Visibilidad actualizada", description: message });
+      toast({ title: "Visibilidad actualizada", description: message });
+    } catch {
+      toast({ title: "No se pudo actualizar la visibilidad", variant: "destructive" });
+    }
   }
   
   const isDialogForObservations = globalTextType === 'observations';
+  const hasTripFormRestrictions = hasAnyRestrictedTripFormPermission(perms);
 
   return (
     <div className="space-y-6">
@@ -379,21 +444,47 @@ export default function TripsPage() {
         onSave={handleSave}
         tour={selectedTour}
         boardingPoints={boardingPoints}
+        permissions={perms}
       />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-bold">Gestión de Viajes</h2>
-          <p className="text-muted-foreground">
-            Aquí podrás crear, editar y clasificar los viajes en Miniturismo, Nacional e Internacional.
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-bold">Gestión de Viajes</h2>
+            {userRole === 'employee' && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold border",
+                  employeeTier === 'total'
+                    ? "bg-primary/10 text-primary border-primary/30"
+                    : "bg-muted text-muted-foreground border-border"
+                )}
+              >
+                {employeeTier === 'total' ? (
+                  <Crown className="w-3 h-3" />
+                ) : (
+                  <UserCheck className="w-3 h-3" />
+                )}
+                {getEmployeeAccessLevelLabel(employeeTier)}
+              </span>
+            )}
+          </div>
+          <p className="text-muted-foreground text-sm mt-0.5">
+            {hasTripFormRestrictions
+              ? "Podés crear, editar y clasificar viajes. Algunas secciones internas están limitadas según tu nivel de empleado."
+              : "Creá, editá, clasificá y gestioná los viajes disponibles para tus clientes."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2 self-end sm:self-center">
-            <Button variant="outline" onClick={() => setGlobalTextType('observations')}>
-              <FileText className="mr-2 h-4 w-4" /> Observaciones
-            </Button>
-            <Button variant="outline" onClick={() => setGlobalTextType('cancellationPolicy')}>
-              <ShieldAlert className="mr-2 h-4 w-4" /> Política Cancelación
-            </Button>
+            {perms.canEditGlobalTripTexts && (
+              <>
+                <Button variant="outline" onClick={() => setGlobalTextType('observations')}>
+                  <FileText className="mr-2 h-4 w-4" /> Observaciones
+                </Button>
+                <Button variant="outline" onClick={() => setGlobalTextType('cancellationPolicy')}>
+                  <ShieldAlert className="mr-2 h-4 w-4" /> Política Cancelación
+                </Button>
+              </>
+            )}
             <Button onClick={handleCreate}>
               <PlusCircle className="mr-2 h-4 w-4" />
               Crear Nuevo Viaje
@@ -528,6 +619,7 @@ export default function TripsPage() {
                       <TableCell>
                           <Switch
                               checked={tour.isPublic}
+                              disabled={!perms.canEditTripVisibility}
                               onCheckedChange={(checked) => handleToggleChange(tour, 'isPublic', checked)}
                               aria-label="Publicar viaje"
                           />
@@ -535,6 +627,7 @@ export default function TripsPage() {
                        <TableCell>
                           <Switch
                               checked={tour.isFeatured}
+                              disabled={!perms.canEditTripVisibility}
                               onCheckedChange={(checked) => handleToggleChange(tour, 'isFeatured', checked)}
                               aria-label="Marcar como destacado"
                           />
@@ -544,6 +637,7 @@ export default function TripsPage() {
                           {tour.isFeatured && (
                              <Switch
                                 checked={tour.showAsPopup}
+                                disabled={!perms.canEditTripVisibility}
                                 onCheckedChange={(checked) => handleToggleChange(tour, 'showAsPopup', checked)}
                                 aria-label="Mostrar en popup"
                             />
@@ -590,24 +684,26 @@ export default function TripsPage() {
                       {activeTransportTypes.includes('airplanes') && <TableCell>{unitsByType.airplanes || 0}</TableCell>}
                       {activeTransportTypes.includes('cruises') && <TableCell>{unitsByType.cruises || 0}</TableCell>}
                       <TableCell className="text-right">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" className="h-8 w-8 p-0">
-                              <span className="sr-only">Abrir menú</span>
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => handleEdit(tour)}>
-                              <Edit className="mr-2 h-4 w-4" />
-                              Editar
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleDelete(tour.id)} className="text-destructive">
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Eliminar
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" className="h-8 w-8 p-0">
+                                <span className="sr-only">Abrir menú</span>
+                                <MoreHorizontal className="h-4 w-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onClick={() => handleEdit(tour)}>
+                                <Edit className="mr-2 h-4 w-4" />
+                                Editar
+                              </DropdownMenuItem>
+                              {perms.canDeleteTrips && (
+                                <DropdownMenuItem onClick={() => handleDelete(tour.id)} className="text-destructive">
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Eliminar
+                                </DropdownMenuItem>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                       </TableCell>
                     </TableRow>
                   )

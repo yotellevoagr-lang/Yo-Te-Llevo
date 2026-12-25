@@ -78,9 +78,12 @@ import {
   HeartPulse,
   Phone,
   MapPin,
+  Award,
 } from "lucide-react";
-import type { Passenger, Employee, BoardingPoint } from "@/lib/types";
+import type { Passenger, Employee, BoardingPoint, Reservation, Tour } from "@/lib/types";
 import { PassengerForm } from "@/components/admin/passenger-form";
+import { Passenger360Drawer } from "@/components/admin/passenger-360-drawer";
+import { useDevFeatureFlags } from "@/lib/dev-feature-flags";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
@@ -117,6 +120,7 @@ interface PassengersWorkspaceProps {
 
 const QUICK_FILTER_TABS: Array<{ key: PassengerQuickFilter; label: string }> = [
   { key: "all", label: "Todos" },
+  { key: "retired", label: "Jubilados" },
   { key: "incomplete", label: "Incompletos" },
   { key: "with_account", label: "Con cuenta" },
   { key: "no_account", label: "Sin cuenta" },
@@ -127,10 +131,13 @@ const QUICK_FILTER_TABS: Array<{ key: PassengerQuickFilter; label: string }> = [
 
 export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
   const { toast } = useToast();
+  const { flags: devFlags } = useDevFeatureFlags();
 
   const [passengers, setPassengers] = useState<Passenger[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [boardingPoints, setBoardingPoints] = useState<BoardingPoint[]>([]);
+  const [reservations360, setReservations360] = useState<Reservation[]>([]);
+  const [tours360, setTours360] = useState<Tour[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const [searchInput, setSearchInput] = useState("");
@@ -193,6 +200,29 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Lazy-load reservations & tours ONLY when Passenger 360° Drawer flag is ON (0 extra reads when OFF)
+  useEffect(() => {
+    if (!devFlags.passenger360Drawer) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [resData, toursData] = await Promise.all([
+          getAllFromCollection_client<Reservation>("reservations"),
+          getAllFromCollection_client<Tour>("tours"),
+        ]);
+        if (!cancelled) {
+          setReservations360(resData);
+          setTours360(toursData);
+        }
+      } catch {
+        // Non-blocking enrichment
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [devFlags.passenger360Drawer]);
 
   // O(1) lookup maps instead of Array.find inside every row
   const boardingPointMap = useMemo(() => {
@@ -345,6 +375,39 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
     }
   };
 
+  const handleToggleRetired = async (passenger: Passenger) => {
+    const nextRetired = !passenger.isRetired;
+    try {
+      await savePassenger(
+        {
+          ...passenger,
+          isRetired: nextRetired,
+        },
+        passenger.id
+      );
+      setPassengers((prev) =>
+        prev.map((p) =>
+          p.id === passenger.id ? { ...p, isRetired: nextRetired } : p
+        )
+      );
+      if (viewingPassenger?.id === passenger.id) {
+        setViewingPassenger((prev) =>
+          prev ? { ...prev, isRetired: nextRetired } : null
+        );
+      }
+      toast({
+        title: nextRetired ? "Marcado como jubilado/a" : "Marca de jubilado quitada",
+        description: `${passenger.fullName || "El pasajero"} fue actualizado.`,
+      });
+    } catch (error) {
+      console.error("Error toggling retired:", error);
+      toast({
+        title: "No se pudo actualizar la condición de jubilado",
+        variant: "destructive",
+      });
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!passengerToDelete) return;
     const target = passengerToDelete;
@@ -445,6 +508,8 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
       return {
         fullName: p.fullName || "Sin nombre",
         dni: p.dni || "—",
+        isRetired: p.isRetired ? "Sí" : "No",
+        nationality: p.nationality || "—",
         dob: formatDobSafe(p.dob) || "—",
         age: age ?? "",
         phone: p.phone || "—",
@@ -487,6 +552,8 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
       columns: [
         { key: "fullName", header: "Nombre Completo", minWidth: 24, maxWidth: 34 },
         { key: "dni", header: "DNI", align: "center", minWidth: 13 },
+        { key: "isRetired", header: "Jubilado", align: "center", minWidth: 10 },
+        { key: "nationality", header: "Nacionalidad", minWidth: 14 },
         { key: "dob", header: "Fecha Nac.", align: "center", minWidth: 13 },
         { key: "age", header: "Edad", format: "integer", align: "center", minWidth: 8 },
         { key: "phone", header: "Teléfono / WhatsApp", minWidth: 16 },
@@ -563,13 +630,20 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
       >
         <TableCell className="py-2.5">
           <div className="min-w-0">
-            <button
-              type="button"
-              onClick={() => setViewingPassenger(p)}
-              className="font-medium text-foreground hover:text-primary hover:underline text-left truncate max-w-[230px] block"
-            >
-              {p.fullName || "Sin nombre"}
-            </button>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setViewingPassenger(p)}
+                className="font-medium text-foreground hover:text-primary hover:underline text-left truncate max-w-[210px]"
+              >
+                {p.fullName || "Sin nombre"}
+              </button>
+              {p.isRetired && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 border border-indigo-500/25 rounded px-1.5 py-0.5 shrink-0">
+                  Jubilado
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-muted-foreground mt-0.5 truncate max-w-[240px]">
               {[
                 withAccount ? (p.email || "Cuenta web") : "Sin cuenta web",
@@ -638,6 +712,10 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleEdit(p)}>
                   <Edit className="mr-2 h-4 w-4" /> Editar datos
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleToggleRetired(p)}>
+                  <Award className="mr-2 h-4 w-4 text-indigo-600" />
+                  {p.isRetired ? "Quitar marca jubilado" : "Marcar como jubilado"}
                 </DropdownMenuItem>
                 {role === "admin" && (
                   <DropdownMenuItem onClick={() => handleToggleSuspend(p)}>
@@ -756,7 +834,25 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Passenger Detail Modal */}
+      {/* Passenger 360° Drawer (when flag ON) OR Classic Passenger Detail Modal (when flag OFF) */}
+      {devFlags.passenger360Drawer ? (
+        <Passenger360Drawer
+          passenger={viewingPassenger}
+          open={Boolean(viewingPassenger)}
+          onOpenChange={(open) => {
+            if (!open) setViewingPassenger(null);
+          }}
+          allPassengers={passengers}
+          reservations={reservations360}
+          tours={tours360}
+          boardingPoints={boardingPoints}
+          onSelectPassenger={(p) => setViewingPassenger(p)}
+          onPassengerUpdated={(updated) => {
+            setPassengers((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+            setViewingPassenger(updated);
+          }}
+        />
+      ) : (
       <Dialog
         open={Boolean(viewingPassenger)}
         onOpenChange={(open) => {
@@ -772,11 +868,18 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
             return (
               <>
                 <DialogHeader>
-                  <DialogTitle className="text-xl font-headline">
-                    {viewingPassenger.fullName || "Sin nombre"}
+                  <DialogTitle className="text-xl font-headline flex items-center gap-2 flex-wrap">
+                    <span>{viewingPassenger.fullName || "Sin nombre"}</span>
+                    {viewingPassenger.isRetired && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 border border-indigo-500/25 rounded px-2 py-0.5">
+                        <Award className="w-3 h-3" />
+                        Jubilado/a
+                      </span>
+                    )}
                   </DialogTitle>
                   <DialogDescription className="tabular-nums">
                     DNI {viewingPassenger.dni || "Sin cargar"}
+                    {viewingPassenger.nationality ? ` · ${viewingPassenger.nationality}` : ""}
                     {viewingPassenger.family
                       ? ` · ${viewingPassenger.family}`
                       : " · Pasajero individual"}
@@ -920,6 +1023,7 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
           })()}
         </DialogContent>
       </Dialog>
+      )}
 
       {/* Passenger Create / Edit Form */}
       <PassengerForm
@@ -974,7 +1078,8 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
               {stats.total.toLocaleString("es-AR")}
             </p>
             <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
-              {stats.familiesCount.toLocaleString("es-AR")} grupos familiares
+              {stats.familiesCount.toLocaleString("es-AR")} grupos ·{" "}
+              {stats.retired.toLocaleString("es-AR")} jubilados
             </p>
           </button>
 
@@ -1003,7 +1108,7 @@ export function PassengersWorkspace({ role }: PassengersWorkspaceProps) {
               {stats.incomplete.toLocaleString("es-AR")}
             </p>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Falta DNI, teléfono o nombre
+              Falta nombre, apellido, DNI, nacionalidad o provincia
             </p>
           </button>
 

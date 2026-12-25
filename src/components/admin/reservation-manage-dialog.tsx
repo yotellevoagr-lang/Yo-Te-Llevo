@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Armchair,
   ArrowRight,
+  Award,
   BedDouble,
   Bus,
   Calculator,
@@ -104,6 +105,7 @@ export interface ReservationManageDialogProps {
   onChangeReservation: (updater: (prev: Reservation) => Reservation) => void;
   onUpdatePassengerBoardingPoint: (passengerId: string, boardingPointId: string) => void | Promise<void>;
   onUpdatePassengerSeatType: (passengerId: string, seatType: SeatLocationPreference) => void | Promise<void>;
+  onTogglePassengerRetired?: (passengerId: string, isRetired: boolean) => void | Promise<void>;
   onSetPrincipal: (passengerId: string) => void;
   onRemovePassenger: (passengerId: string) => void;
   onAddPassenger: (passengerId: string) => void;
@@ -150,6 +152,7 @@ export function ReservationManageDialog({
   onChangeReservation,
   onUpdatePassengerBoardingPoint,
   onUpdatePassengerSeatType,
+  onTogglePassengerRetired,
   onSetPrincipal,
   onRemovePassenger,
   onAddPassenger,
@@ -526,13 +529,18 @@ export function ReservationManageDialog({
                                 </Button>
                               )}
                               <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-x-2">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                                   <p className="font-semibold text-sm sm:text-[15px] text-foreground truncate">
                                     {p.fullName}
                                   </p>
                                   {info.isPrincipal && (
                                     <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
                                       Titular
+                                    </span>
+                                  )}
+                                  {info.isRetired && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 border border-indigo-500/25 rounded px-1.5 py-0.5">
+                                      Jubilado
                                     </span>
                                   )}
                                 </div>
@@ -646,34 +654,67 @@ export function ReservationManageDialog({
                             </div>
                           </div>
 
-                          <label
-                            htmlFor={`pax-insure-${p.id}`}
-                            className={cn(
-                              "flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border cursor-pointer transition-colors",
-                              info.isInsured
-                                ? "border-emerald-500/40 bg-emerald-500/10"
-                                : "border-border/60 bg-muted/20 hover:bg-muted/40"
-                            )}
-                          >
-                            <span className="flex items-center gap-2 text-xs font-medium text-foreground">
-                              <Checkbox
-                                id={`pax-insure-${p.id}`}
-                                checked={info.isInsured}
-                                onCheckedChange={(checked) =>
-                                  handleTogglePassengerInsurance(p.id, !!checked)
-                                }
-                              />
-                              <span>Seguro médico incluido</span>
-                            </span>
-                            <ShieldCheck
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <label
+                              htmlFor={`pax-insure-${p.id}`}
                               className={cn(
-                                "w-4 h-4 shrink-0",
+                                "flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border cursor-pointer transition-colors",
                                 info.isInsured
-                                  ? "text-emerald-600 dark:text-emerald-400"
-                                  : "text-muted-foreground/50"
+                                  ? "border-emerald-500/40 bg-emerald-500/10"
+                                  : "border-border/60 bg-muted/20 hover:bg-muted/40"
                               )}
-                            />
-                          </label>
+                            >
+                              <span className="flex items-center gap-2 text-xs font-medium text-foreground">
+                                <Checkbox
+                                  id={`pax-insure-${p.id}`}
+                                  checked={info.isInsured}
+                                  onCheckedChange={(checked) =>
+                                    handleTogglePassengerInsurance(p.id, !!checked)
+                                  }
+                                />
+                                <span>Seguro médico incluido</span>
+                              </span>
+                              <ShieldCheck
+                                className={cn(
+                                  "w-4 h-4 shrink-0",
+                                  info.isInsured
+                                    ? "text-emerald-600 dark:text-emerald-400"
+                                    : "text-muted-foreground/50"
+                                )}
+                              />
+                            </label>
+
+                            {onTogglePassengerRetired && (
+                              <label
+                                htmlFor={`pax-retired-${p.id}`}
+                                className={cn(
+                                  "flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border cursor-pointer transition-colors",
+                                  info.isRetired
+                                    ? "border-indigo-500/40 bg-indigo-500/10"
+                                    : "border-border/60 bg-muted/20 hover:bg-muted/40"
+                                )}
+                              >
+                                <span className="flex items-center gap-2 text-xs font-medium text-foreground">
+                                  <Checkbox
+                                    id={`pax-retired-${p.id}`}
+                                    checked={info.isRetired}
+                                    onCheckedChange={(checked) =>
+                                      onTogglePassengerRetired(p.id, !!checked)
+                                    }
+                                  />
+                                  <span>Pasajero jubilado/a</span>
+                                </span>
+                                <Award
+                                  className={cn(
+                                    "w-4 h-4 shrink-0",
+                                    info.isRetired
+                                      ? "text-indigo-600 dark:text-indigo-400"
+                                      : "text-muted-foreground/50"
+                                  )}
+                                />
+                              </label>
+                            )}
+                          </div>
                         </div>
                       );
                     })}

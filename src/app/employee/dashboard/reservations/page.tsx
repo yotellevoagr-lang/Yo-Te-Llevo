@@ -637,6 +637,26 @@ export default function ReservationsPage() {
       }
     };
 
+    const handleTogglePassengerRetired = async (passengerId: string, isRetired: boolean) => {
+      const passenger = passengers.find(p => p.id === passengerId);
+      if (!passenger) return;
+      const updatedPassenger: Passenger = { ...passenger, isRetired };
+      try {
+        await savePassenger(updatedPassenger, passengerId);
+        setPassengers(prev => prev.map(p => (p.id === passengerId ? updatedPassenger : p)));
+        toast({
+          title: isRetired ? "Marcado como jubilado/a" : "Marca de jubilado quitada",
+          description: `${passenger.fullName} actualizado.`,
+        });
+      } catch {
+        toast({
+          title: "Error",
+          description: "No se pudo actualizar la condición de jubilado.",
+          variant: "destructive",
+        });
+      }
+    };
+
 
 
 
@@ -651,6 +671,7 @@ export default function ReservationsPage() {
             passengers={passengers}
             allReservations={reservations}
             onPassengerCreated={handlePassengerCreated}
+            onPassengerUpdated={(updated) => setPassengers(prev => prev.map(p => p.id === updated.id ? updated : p))}
             sellers={sellers}
             boardingPoints={boardingPoints}
             roomTypes={roomTypes}
@@ -701,6 +722,7 @@ export default function ReservationsPage() {
       }
       onUpdatePassengerBoardingPoint={handleUpdatePassengerBoardingPoint}
       onUpdatePassengerSeatType={handleUpdatePassengerSeatType}
+      onTogglePassengerRetired={handleTogglePassengerRetired}
       onSetPrincipal={handleSetPrincipal}
       onRemovePassenger={handleRemovePassengerFromReservation}
       onAddPassenger={handleAddPassengerToReservation}
@@ -927,6 +949,7 @@ export default function ReservationsPage() {
                                                         canEdit={canEdit}
                                                         onAssignTier={() => setAssignTierState({ isOpen: true, reservationId: res.id })}
                                                         onManage={() => handleDialogOpen(tour, res)}
+                                                        onTogglePassengerRetired={handleTogglePassengerRetired}
                                                     />
                                                 </AccordionContent>
                                             </AccordionItem>

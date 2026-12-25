@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import dynamic from "next/dynamic";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { trackActiveListener } from "@/lib/dev-telemetry";
@@ -50,10 +49,7 @@ import {
 import { TravelTicket } from "@/components/admin/travel-ticket";
 import { useToast } from "@/hooks/use-toast";
 
-const QrCheckinScanner = dynamic(
-  () => import("@/components/admin/qr-checkin-scanner").then((m) => m.QrCheckinScanner),
-  { ssr: false }
-);
+import { QrCheckinScanner } from "@/components/admin/qr-checkin-scanner";
 import { useAuth } from "@/components/auth/auth-provider";
 import {
   getAllFromCollection_client,
@@ -87,6 +83,13 @@ import {
 } from "@/lib/ticket-checkin-utils";
 import type { CnrtManifestExtraMeta } from "@/lib/cnrt-manifest-export";
 import { cn, generateDisplayID } from "@/lib/utils";
+import { useDevFeatureFlags } from "@/lib/dev-feature-flags";
+import { CoordinatorLinkManager } from "@/components/admin/coordinator-link-manager";
+import {
+  exportCoordinatorManifestPdf,
+  exportDriverManifestPdf,
+  exportProManifestExcel,
+} from "@/lib/pro-manifest-export";
 
 type CategoryFilterMode = "all" | TourCategory | "unassigned";
 type WorkspaceMode = "tickets" | "checkin" | "manifest";
@@ -99,6 +102,7 @@ interface TicketsWorkspaceProps {
 export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
   const { toast } = useToast();
   const { user } = useAuth();
+  const { flags: devFlags } = useDevFeatureFlags();
 
   const [mode, setMode] = useState<WorkspaceMode>("tickets");
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -255,7 +259,7 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
 
   // Real-time Firestore sync for live Check-in when multiple coordinators operate simultaneously
   useEffect(() => {
-    if (mode !== "checkin" || !selectedTripId) return;
+    if (!db || mode !== "checkin" || !selectedTripId) return;
     try {
       const q = query(
         collection(db, "reservations"),
@@ -1118,6 +1122,17 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
                 )}
               </div>
 
+              {devFlags.coordinatorCheckinLink && selectedTour && (
+                <CoordinatorLinkManager
+                  tour={selectedTour}
+                  reservations={reservations}
+                  passengers={passengers}
+                  boardingPoints={boardingPoints}
+                  pensions={pensions}
+                  roomTypes={roomTypes}
+                />
+              )}
+
               {/* Boarding Point & Status Filter Controls */}
               {selectedTour && manifestRows.length > 0 && (
                 <div className="rounded-xl border border-border/80 bg-card p-3.5 space-y-3">
@@ -1373,7 +1388,7 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
               )}
 
               {/* QR Camera Scanner Modal */}
-              {selectedTour && (
+              {selectedTour && scannerOpen && (
                 <QrCheckinScanner
                   open={scannerOpen}
                   onOpenChange={setScannerOpen}
@@ -1442,6 +1457,111 @@ export function TicketsWorkspace({ role }: TicketsWorkspaceProps) {
                     </Button>
                   </div>
                 </div>
+
+                {devFlags.proTripManifest && selectedTour && (
+                  <div className="rounded-xl border border-primary/25 bg-primary/[0.03] p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold text-foreground">
+                        Planillas Profesionales (Chofer y Coordinador)
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Formatos listos para imprimir o abrir en Excel con resumen por parada, notas médicas, habitaciones y casillas Ida/Vuelta.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={manifestRows.length === 0}
+                        className="h-8 text-xs gap-1.5"
+                        onClick={() =>
+                          exportDriverManifestPdf({
+                            tour: selectedTour,
+                            reservations,
+                            passengers,
+                            boardingPoints,
+                            pensions,
+                            roomTypes,
+                            meta: cnrtMeta,
+                          })
+                        }
+                      >
+                        <Bus className="w-3.5 h-3.5 text-primary" />
+                        Chofer PDF
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={manifestRows.length === 0}
+                        className="h-8 text-xs gap-1.5"
+                        onClick={() =>
+                          exportProManifestExcel(
+                            {
+                              tour: selectedTour,
+                              reservations,
+                              passengers,
+                              boardingPoints,
+                              pensions,
+                              roomTypes,
+                              meta: cnrtMeta,
+                            },
+                            "chofer"
+                          )
+                        }
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                        Chofer Excel
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={manifestRows.length === 0}
+                        className="h-8 text-xs gap-1.5"
+                        onClick={() =>
+                          exportCoordinatorManifestPdf({
+                            tour: selectedTour,
+                            reservations,
+                            passengers,
+                            boardingPoints,
+                            pensions,
+                            roomTypes,
+                            meta: cnrtMeta,
+                          })
+                        }
+                      >
+                        <FileText className="w-3.5 h-3.5 text-primary" />
+                        Coordinador PDF
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={manifestRows.length === 0}
+                        className="h-8 text-xs gap-1.5"
+                        onClick={() =>
+                          exportProManifestExcel(
+                            {
+                              tour: selectedTour,
+                              reservations,
+                              passengers,
+                              boardingPoints,
+                              pensions,
+                              roomTypes,
+                              meta: cnrtMeta,
+                            },
+                            "coordinador"
+                          )
+                        }
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                        Coordinador Excel
+                      </Button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Optional Transport / CNRT Operational Fields */}
                 {selectedTour && (
