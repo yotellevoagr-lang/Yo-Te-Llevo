@@ -54,6 +54,11 @@ import {
   SidebarShortcutSearchList,
   type SidebarControllerHandle,
 } from "@/components/admin/sidebar-nav-controls";
+import { HubSectionTabs } from "@/components/admin/hub-section-tabs";
+import {
+  getVisibleHubTabs,
+  resolveModuleVisibility,
+} from "@/lib/agency-operations-utils";
 
 import {
   SidebarProvider,
@@ -95,6 +100,7 @@ interface AdminNavItem {
   group: AdminNavGroupId;
   keywords: string[];
   devKey?: "showCommunity" | "showBenefits" | "showBilling";
+  matchHrefs?: string[];
 }
 
 export default function DashboardLayout({
@@ -116,7 +122,8 @@ export default function DashboardLayout({
     navigateOfflineSection,
   } = useOfflineDashboardNavigation("admin", pathname);
 
-  const [devFeatures, setDevFeatures] = useState<GeneralSettings["devFeatures"]>({});
+  const [generalSettings, setGeneralSettings] = useState<GeneralSettings | null>(null);
+  const devFeatures = generalSettings?.devFeatures;
   const [navSearch, setNavSearch] = useState("");
   const [pinnedHrefs, setPinnedHrefs] = useState<string[]>(DEFAULT_PINS);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -127,7 +134,7 @@ export default function DashboardLayout({
         const cached = localStorage.getItem("ytl_general_settings");
         if (cached) {
           const settings = JSON.parse(cached) as GeneralSettings;
-          if (settings?.devFeatures) setDevFeatures(settings.devFeatures);
+          if (settings) setGeneralSettings(settings);
         }
       } catch {
         // Ignore parse errors
@@ -139,7 +146,7 @@ export default function DashboardLayout({
       try {
         const settings = await getDocumentById<GeneralSettings>("settings", "general");
         if (settings) {
-          if (settings.devFeatures) setDevFeatures(settings.devFeatures);
+          setGeneralSettings(settings);
           localStorage.setItem("ytl_general_settings", JSON.stringify(settings));
         }
       } catch {
@@ -328,31 +335,193 @@ export default function DashboardLayout({
     [t]
   );
 
-  const visibleNavItems = useMemo(
-    () =>
-      baseNavItems.filter((item) => {
-        if (!item.devKey) return true;
-        const isGraduated =
-          Array.isArray(devFeatures?.graduatedFlags) &&
-          devFeatures.graduatedFlags.includes(item.devKey);
-        if (isGraduated) return true;
-        if (item.devKey === "showBilling") {
-          return devFeatures?.showBilling === true;
-        }
-        return devFeatures?.[item.devKey] !== false;
-      }),
-    [baseNavItems, devFeatures]
+  const moduleVisibility = useMemo(
+    () => resolveModuleVisibility(generalSettings),
+    [generalSettings]
   );
+
+  // Full list of currently enabled pages (used for deep search and classic sidebar mode)
+  const activeFullNavItems = useMemo(() => {
+    const extraChatbotItem: AdminNavItem = {
+      href: "/admin/dashboard/chatbot",
+      label: "Chatbot",
+      icon: MessageCircle,
+      group: "clientes",
+      keywords: ["bot", "respuestas", "flujos", "automatico", "asistente"],
+    };
+
+    const allWithChatbot = [...baseNavItems, extraChatbotItem];
+
+    return allWithChatbot.filter((item) => {
+      if (item.href === "/admin/dashboard/weather") return moduleVisibility.weather;
+      if (item.href === "/admin/dashboard/receipts") return moduleVisibility.receipts;
+      if (item.href === "/admin/dashboard/billing") return moduleVisibility.billing;
+      if (item.href === "/admin/dashboard/analytics") return moduleVisibility.analytics;
+      if (item.href === "/admin/dashboard/sellers") return moduleVisibility.sellers;
+      if (item.href === "/admin/dashboard/flyers") return moduleVisibility.flyers;
+      if (item.href === "/admin/dashboard/community") return moduleVisibility.community;
+      if (item.href === "/admin/dashboard/benefits") return moduleVisibility.benefits;
+      if (item.href === "/admin/dashboard/raffles") return moduleVisibility.raffles;
+      if (item.href === "/admin/dashboard/votes") return moduleVisibility.votes;
+      if (item.href === "/admin/dashboard/whatsapp") return moduleVisibility.whatsapp;
+      if (item.href === "/admin/dashboard/chatbot") return moduleVisibility.chatbot;
+      return true;
+    });
+  }, [baseNavItems, moduleVisibility]);
+
+  // Streamlined sidebar items when Simplified Hub Navigation is enabled (~9-10 clean items)
+  const visibleNavItems: AdminNavItem[] = useMemo(() => {
+    if (!moduleVisibility.simplifiedNav) {
+      return activeFullNavItems;
+    }
+
+    const financeTabs = getVisibleHubTabs("finanzas", moduleVisibility);
+    const marketingTabs = getVisibleHubTabs("marketing", moduleVisibility);
+    const messagingTabs = getVisibleHubTabs("mensajeria", moduleVisibility);
+
+    const items: AdminNavItem[] = [
+      // Operación diaria
+      {
+        href: "/admin/dashboard",
+        label: t("admin_nav.dashboard"),
+        icon: LayoutDashboard,
+        group: "operacion",
+        keywords: ["inicio", "resumen", "panel", "home", "metricas"],
+      },
+      {
+        href: "/admin/dashboard/trips",
+        label: t("admin_nav.trips"),
+        icon: Plane,
+        group: "operacion",
+        keywords: ["tours", "salidas", "paquetes", "destinos", "micros", "clima", "centro"],
+      },
+      {
+        href: "/admin/dashboard/reservations",
+        label: t("admin_nav.reservations"),
+        icon: Ticket,
+        group: "operacion",
+        keywords: ["reservas", "ventas", "asientos", "butacas", "pagos", "cuotas"],
+      },
+      {
+        href: "/admin/dashboard/passengers",
+        label: t("admin_nav.passengers"),
+        icon: Users,
+        group: "operacion",
+        keywords: ["clientes", "dni", "familias", "viajeros", "jubilados"],
+      },
+      {
+        href: "/admin/dashboard/tickets",
+        label: t("admin_nav.tickets"),
+        icon: TicketCheck,
+        group: "operacion",
+        keywords: ["pases", "qr", "boarding", "embarque", "check-in", "vouchers"],
+      },
+      {
+        href: "/admin/dashboard/calendar",
+        label: t("admin_nav.calendar"),
+        icon: Calendar,
+        group: "operacion",
+        keywords: ["fechas", "agenda", "salidas", "mes"],
+      },
+      ...(moduleVisibility.weather
+        ? [
+            {
+              href: "/admin/dashboard/weather",
+              label: t("admin_nav.weather") || "Clima",
+              icon: CloudSun,
+              group: "operacion" as AdminNavGroupId,
+              keywords: ["pronostico", "tiempo", "lluvia", "temperatura"],
+            },
+          ]
+        : []),
+
+      // Finanzas (Unified Hub)
+      ...(financeTabs.length > 0
+        ? [
+            {
+              href: financeTabs[0].href,
+              label: "Finanzas y Reportes",
+              icon: BarChart3,
+              group: "finanzas" as AdminNavGroupId,
+              keywords: [
+                "finanzas",
+                "reportes",
+                "recibos",
+                "facturacion",
+                "arca",
+                "afip",
+                "analitica",
+                "vendedores",
+                "comisiones",
+                "balances",
+                "ganancias",
+              ],
+              matchHrefs: financeTabs.map((tab) => tab.href),
+            },
+          ]
+        : []),
+
+      // Marketing & Mensajería (Unified Hubs)
+      ...(marketingTabs.length > 0
+        ? [
+            {
+              href: marketingTabs[0].href,
+              label: "Marketing y Clientes",
+              icon: ImageIcon,
+              group: "clientes" as AdminNavGroupId,
+              keywords: [
+                "marketing",
+                "flyers",
+                "comunidad",
+                "beneficios",
+                "cupones",
+                "sorteos",
+                "votos",
+                "promos",
+              ],
+              matchHrefs: marketingTabs.map((tab) => tab.href),
+            },
+          ]
+        : []),
+      ...(messagingTabs.length > 0
+        ? [
+            {
+              href: messagingTabs[0].href,
+              label: "Mensajería",
+              icon: Smartphone,
+              group: "clientes" as AdminNavGroupId,
+              keywords: ["mensajeria", "whatsapp", "chatbot", "bot", "chat", "mensajes"],
+              matchHrefs: messagingTabs.map((tab) => tab.href),
+            },
+          ]
+        : []),
+
+      // Equipo y Sistema
+      {
+        href: "/admin/dashboard/employees",
+        label: t("admin_nav.employees"),
+        icon: Briefcase,
+        group: "sistema",
+        keywords: ["equipo", "staff", "usuarios", "coordinadores", "permisos"],
+      },
+      {
+        href: "/admin/dashboard/settings",
+        label: t("admin_nav.settings"),
+        icon: Settings,
+        group: "sistema",
+        keywords: ["configuracion", "ajustes", "seguridad", "2fa", "marca", "plantillas", "modulos"],
+      },
+    ];
+
+    return items;
+  }, [activeFullNavItems, moduleVisibility, t]);
 
   const resolvedDevFlags = useMemo(
     () => resolveFeatureFlags(devFeatures),
     [devFeatures]
   );
 
-  const isBillingVisible = useMemo(
-    () => visibleNavItems.some((item) => item.href === "/admin/dashboard/billing"),
-    [visibleNavItems]
-  );
+  const isBillingVisible = moduleVisibility.billing;
 
   const adminShortcuts = useMemo(
     () =>
@@ -367,9 +536,10 @@ export default function DashboardLayout({
     [resolvedDevFlags, isBillingVisible]
   );
 
+  // Deep search runs against ALL active sections (including sub-pages inside hubs)
   const searchResults = useMemo(
-    () => searchNavAndShortcuts(visibleNavItems, adminShortcuts, navSearch),
-    [visibleNavItems, adminShortcuts, navSearch]
+    () => searchNavAndShortcuts(activeFullNavItems, adminShortcuts, navSearch),
+    [activeFullNavItems, adminShortcuts, navSearch]
   );
 
   const filteredItems = searchResults.sections;
@@ -442,7 +612,9 @@ export default function DashboardLayout({
   };
 
   const renderNavRow = (item: AdminNavItem, keyPrefix: string) => {
-    const isActive = effectivePathname === item.href;
+    const isActive =
+      effectivePathname === item.href ||
+      Boolean(item.matchHrefs?.some((h) => effectivePathname === h || effectivePathname.startsWith(`${h}/`)));
     const isPinned = pinnedHrefs.includes(item.href);
 
     return (
@@ -683,22 +855,30 @@ export default function DashboardLayout({
 
           <div className="flex-1 min-w-0">
             <SidebarInset>
-              <header className="flex items-center justify-between h-16 px-6 border-b bg-card ytl-wco-panel-header">
-                <div className="flex items-center gap-3">
-                  <SidebarTrigger
-                    className="h-9 w-9 border border-border/70 bg-background/80 hover:bg-muted"
-                    title="Mostrar / ocultar menú lateral (Ctrl+B)"
-                  />
-                  <h1 className="text-xl font-semibold">{t("admin_panel")}</h1>
-                </div>
-                <div className="flex items-center gap-2">
-                  <OfflineStatusBar role="admin" />
-                  <StaffNotificationBell role="admin" />
-                  <LanguageToggle />
-                  <ThemeToggle />
-                </div>
-              </header>
-              <main className="flex-1 p-6 overflow-auto">
+              <div className="sticky top-0 z-30 bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
+                <header className="flex items-center justify-between h-14 sm:h-16 px-4 sm:px-6 border-b ytl-wco-panel-header">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <SidebarTrigger
+                      className="h-9 w-9 shrink-0 border border-border/80 bg-background hover:bg-muted"
+                      title="Mostrar / ocultar menú lateral (Ctrl+B)"
+                      aria-label="Mostrar u ocultar menú lateral"
+                    />
+                    <h1 className="text-base sm:text-xl font-semibold truncate">{t("admin_panel")}</h1>
+                  </div>
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <OfflineStatusBar role="admin" />
+                    <StaffNotificationBell role="admin" />
+                    <LanguageToggle />
+                    <ThemeToggle />
+                  </div>
+                </header>
+                <HubSectionTabs
+                  pathname={effectivePathname}
+                  visibility={moduleVisibility}
+                  onNavigate={navigateOfflineSection}
+                />
+              </div>
+              <div className="flex-1 p-4 sm:p-6 min-w-0">
                 <OfflineDashboardViewport
                   scope="admin"
                   offlinePath={offlinePath}
@@ -708,7 +888,7 @@ export default function DashboardLayout({
                 >
                   {children}
                 </OfflineDashboardViewport>
-              </main>
+              </div>
             </SidebarInset>
           </div>
         </div>

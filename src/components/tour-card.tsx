@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import type { Tour } from "@/lib/types"
 import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { CalendarIcon, ArrowRight, Star, Clock, MapPin, Bus, BedDouble } from "lucide-react"
-import { getDisplayUrl, CURATED_TRAVEL_FALLBACKS } from "@/lib/utils"
+import { getDisplayUrl, getDeterministicFallbackImage, CURATED_TRAVEL_FALLBACKS } from "@/lib/utils"
 
 interface TourCardProps {
   tour: Tour
@@ -43,8 +43,9 @@ function getDurationLabel(tour: Tour): string {
 }
 
 export function TourCard({ tour, canPurchase = true, availability }: TourCardProps) {
-  const imageUrl = tour.backgroundImage || "https://placehold.co/400x300.png"
-  const [src, setSrc] = useState(() => getDisplayUrl(imageUrl))
+  const localFallback = getDeterministicFallbackImage(tour.id || tour.destination || "tour", CURATED_TRAVEL_FALLBACKS)
+  const imageUrl = tour.backgroundImage || localFallback
+  const [src, setSrc] = useState(() => getDisplayUrl(imageUrl) || localFallback)
   const currencySymbol = tour.currency === 'USD' ? 'U$S' : '$'
   const durationLabel = getDurationLabel(tour)
   const originLabel = tour.origin || tour.departurePoint
@@ -56,10 +57,10 @@ export function TourCard({ tour, canPurchase = true, availability }: TourCardPro
   const categoryLabel = tour.category ? TOUR_CATEGORY_LABELS[tour.category] : null
 
   return (
-    <Card className="w-full h-full flex flex-col overflow-hidden transition-all duration-300 ease-out border border-border/70 rounded-2xl group hover:shadow-xl hover:-translate-y-1 hover:border-primary/40 bg-card">
+    <Card className="w-full h-full flex flex-col overflow-hidden transition-all duration-300 ease-out border border-border/75 rounded-2xl group hover:shadow-2xl hover:shadow-primary/10 hover:-translate-y-1.5 hover:border-primary/45 bg-card">
       <CardContent className="p-0 flex flex-col flex-1">
         <Link href={`/booking/${tour.id}`} prefetch={false} className="block cursor-pointer">
-          <div className="relative overflow-hidden aspect-[16/11]">
+          <div className="relative overflow-hidden aspect-[16/11] bg-muted">
             <Image
               src={src}
               alt={`Imagen de ${tour.destination}`}
@@ -67,35 +68,35 @@ export function TourCard({ tour, canPurchase = true, availability }: TourCardPro
               height={330}
               className="object-cover w-full h-full transition-transform duration-700 ease-out group-hover:scale-105"
               data-ai-hint="travel destination"
-              onError={() => setSrc(CURATED_TRAVEL_FALLBACKS[0])}
+              onError={() => setSrc(localFallback)}
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/15" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/35" />
 
-            {/* Top metadata bar */}
-            <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between gap-2 text-xs font-medium text-white">
-              <div className="inline-flex items-center gap-1.5 bg-black/55 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/15">
+            {/* Clean unboxed top editorial metadata over scrim */}
+            <div className="absolute top-3.5 inset-x-4 flex items-center justify-between gap-2 text-[11px] font-semibold tracking-wide text-white/95 drop-shadow">
+              <div className="inline-flex items-center gap-1.5 min-w-0">
                 {tour.isFeatured && (
                   <>
-                    <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
-                    <span className="font-semibold">Destacado</span>
-                    {categoryLabel && <span aria-hidden="true" className="text-white/50">·</span>}
+                    <Star className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
+                    <span className="uppercase tracking-[0.12em]">Destacado</span>
+                    {categoryLabel && <span aria-hidden="true" className="text-white/55">·</span>}
                   </>
                 )}
                 {categoryLabel ? (
-                  <span className="font-semibold text-white">{categoryLabel}</span>
+                  <span className="uppercase tracking-[0.12em] truncate">{categoryLabel}</span>
                 ) : (
-                  !tour.isFeatured && <span className="text-white/90">Salida grupal</span>
+                  !tour.isFeatured && <span className="uppercase tracking-[0.12em]">Salida grupal</span>
                 )}
               </div>
 
-              <div className="inline-flex items-center gap-1.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/15">
+              <div className="inline-flex items-center gap-1 shrink-0 text-white/95">
                 <Clock className="w-3.5 h-3.5 text-primary shrink-0" />
                 <span>{durationLabel}</span>
               </div>
             </div>
 
             <div className="absolute bottom-3.5 left-4 right-4">
-              <h3 className="text-xl sm:text-2xl font-headline font-bold text-white drop-shadow-md leading-snug line-clamp-2 group-hover:text-primary-foreground transition-colors">
+              <h3 className="text-xl sm:text-2xl font-headline font-bold text-white drop-shadow-md leading-snug line-clamp-2 group-hover:text-white transition-colors">
                 {tour.destination}
               </h3>
             </div>
@@ -175,17 +176,18 @@ export function TourCard({ tour, canPurchase = true, availability }: TourCardPro
             </div>
           </div>
 
-          <div className="flex items-end justify-between pt-3.5 border-t border-border/60">
+          {/* Boarding-pass dashed ticket divider */}
+          <div className="flex items-end justify-between pt-4 border-t border-dashed border-border/80">
             <div>
-              <p className="text-xs font-medium text-muted-foreground">
-                Precio por persona
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Desde por persona
               </p>
               <p className="text-2xl sm:text-3xl font-bold text-foreground leading-none mt-1 tabular-nums tracking-tight">
                 {currencySymbol}{tour.price.toLocaleString('es-AR')}
               </p>
             </div>
             {canPurchase ? (
-              <Button asChild size="default" className="rounded-xl px-4 py-2 font-semibold gap-2 group/btn shadow-sm">
+              <Button asChild size="default" className="rounded-xl px-4 py-2 font-semibold gap-2 group/btn shadow-sm ytl-btn-shine">
                 <Link href={`/booking/${tour.id}`} prefetch={false}>
                   Reservar
                   <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover/btn:translate-x-1" />

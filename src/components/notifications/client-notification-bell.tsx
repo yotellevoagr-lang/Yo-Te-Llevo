@@ -75,7 +75,7 @@ function CategoryIcon({ category, priority }: { category: NotificationCategory; 
   );
 }
 
-export function ClientNotificationBell() {
+export function ClientNotificationBell({ inverted = false }: { inverted?: boolean } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const { user, userRole, securityPolicies } = useAuth();
@@ -222,7 +222,12 @@ export function ClientNotificationBell() {
         <Button
           variant="ghost"
           size="icon"
-          className="relative h-9 w-9 rounded-xl text-foreground/80 hover:text-foreground hover:bg-muted/70 transition-colors"
+          className={cn(
+            "relative h-9 w-9 rounded-xl transition-colors",
+            inverted
+              ? "text-white/95 hover:text-white hover:bg-white/15"
+              : "text-foreground/80 hover:text-foreground hover:bg-muted/70"
+          )}
           aria-label={
             unreadCount > 0
               ? `Notificaciones (${unreadCount} sin leer)`
@@ -231,7 +236,7 @@ export function ClientNotificationBell() {
         >
           <Bell className="w-[18px] h-[18px]" />
           {unreadCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-semibold leading-none flex items-center justify-center tabular-nums shadow-sm">
+            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-semibold leading-none flex items-center justify-center tabular-nums shadow-sm ring-1 ring-white/40">
               {unreadCount > 9 ? "9+" : unreadCount}
             </span>
           )}

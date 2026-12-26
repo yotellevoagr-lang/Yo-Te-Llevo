@@ -52,6 +52,11 @@ async function loadSectionRegistry(scope: StaffDashboardScope): Promise<{
   loaders: Record<string, PageLoader>;
   nestedLoaders: NestedChunkLoader[];
 }> {
+  // In next dev, skip loading the 58-route offline manifest so Turbopack doesn't compile
+  // every admin & employee page into memory on every route visit (full offline manifest stays active in production builds).
+  if (process.env.NODE_ENV !== "production") {
+    return { loaders: {}, nestedLoaders: [] };
+  }
   if (scope === "admin") {
     const mod = await import("./offline-admin-sections");
     return {
@@ -291,15 +296,18 @@ export function useOfflineDashboardNavigation(
     []
   );
 
-  // Always cache the module of whichever section the user visits online so returning to it offline is 0ms
+  // In production with Offline Vault active, gently cache the visited section module so offline return is 0ms.
+  // Never eagerly import the 40-route manifest in dev mode or when Offline Vault is disabled (keeps navigation instant!).
   useEffect(() => {
+    if (process.env.NODE_ENV !== "production") return;
     if (typeof window === "undefined" || !navigator.onLine) return;
+    if (!isStaffOfflineVaultActiveSync()) return;
     if (offlineOverrideActiveRef.current) return;
     const matched = isSupportedOfflineStaffRoute(scope, nextPathname);
     if (!matched || loadedSectionComponents.has(matched)) return;
 
     const timer = setTimeout(() => {
-      if (!navigator.onLine) return;
+      if (!navigator.onLine || !isStaffOfflineVaultActiveSync()) return;
       void loadSectionRegistry(scope)
         .then(({ loaders }) => loaders[matched]?.())
         .then((mod) => {
@@ -314,12 +322,14 @@ export function useOfflineDashboardNavigation(
           }
         })
         .catch(() => {});
-    }, 500);
+    }, 2500);
 
     return () => clearTimeout(timer);
   }, [scope, nextPathname]);
 
   const warmBundlesIfAuthorized = useCallback(() => {
+    // Never bombard Next.js dev server with 40 background route compilations
+    if (process.env.NODE_ENV !== "production") return;
     if (typeof window === "undefined" || !navigator.onLine) return;
     if (!isStaffOfflineVaultActiveSync()) return;
     // Never hijack or compete with an explicit downloadNow() run!
@@ -329,31 +339,21 @@ export function useOfflineDashboardNavigation(
       return;
     }
 
-    // Gentle 1-by-1 background warm-up works in BOTH production PWA and preview (0 Firestore reads)
+    // Gentle 1-by-1 background warm-up in production PWA (nested chunks load on explicit downloadNow)
     void preloadStaffSectionBundles(scope, undefined, {
       gentle: true,
-      includeNestedChunks: true,
+      includeNestedChunks: false,
     }).then(({ loaded, total }) => {
       if (loaded >= total) setBundlesReady(true);
     });
-
-    // Also ask Next.js router to prefetch routes in production PWA
-    if (process.env.NODE_ENV === "production") {
-      const routes = getStaffRoutesForScope(scope);
-      for (const route of routes) {
-        try {
-          router.prefetch(route);
-        } catch {
-          // Ignore prefetch failures
-        }
-      }
-    }
-  }, [scope, router]);
+  }, [scope]);
 
   useEffect(() => {
+    if (process.env.NODE_ENV !== "production") return;
+
     const timer = setTimeout(() => {
       warmBundlesIfAuthorized();
-    }, 1800);
+    }, 5000);
 
     const onPolicyOrVaultChange = () => {
       warmBundlesIfAuthorized();
@@ -378,15 +378,15 @@ export function useOfflineDashboardNavigation(
     };
   }, [warmBundlesIfAuthorized]);
 
-  // Listen to Service Worker RSC failure messages: if Windows/Chrome keeps navigator.onLine === true
-  // even when the router loses internet, SW tells us the exact staff route that failed and we mount it locally!
+  // Listen to Service Worker RSC failure messages: only mount locally if genuinely offline OR the bundle is already cached in RAM
   useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data;
       if (data?.type !== "YTL_OFFLINE_RSC_FAILED" || typeof data.pathname !== "string") return;
       const matched = isSupportedOfflineStaffRoute(scope, data.pathname);
-      if (matched) {
+      if (!matched) return;
+      if (!navigator.onLine || loadedSectionComponents.has(matched)) {
         enterOfflineRoute(matched);
       }
     };

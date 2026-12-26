@@ -22,7 +22,7 @@ import {
 import { ThemeVariantGallery, useActiveThemeVariant } from "@/components/theme-variant-gallery"
 import { getThemeVariantById } from "@/lib/theme-variants"
 
-export function ThemeToggle() {
+export function ThemeToggle({ inverted = false }: { inverted?: boolean } = {}) {
   const { t, i18n } = useTranslation()
   const { activeVariant, applyVariant } = useActiveThemeVariant()
   const [studioOpen, setStudioOpen] = React.useState(false)
@@ -38,7 +38,11 @@ export function ThemeToggle() {
           <Button
             variant="ghost"
             size="icon"
-            className="relative rounded-xl"
+            className={
+              inverted
+                ? "relative rounded-xl text-white/95 hover:text-white hover:bg-white/15"
+                : "relative rounded-xl"
+            }
             aria-label={t("theme.toggle_label", isEnglish ? "Change theme" : "Cambiar tema")}
             title={t("theme.toggle_label", isEnglish ? "Change theme" : "Cambiar tema")}
           >

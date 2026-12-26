@@ -10,14 +10,51 @@ import {
 
 let swRegisterPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 
+function isDevOrPreviewRuntime(): boolean {
+  if (process.env.NODE_ENV !== "production") return true;
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname || "";
+  return host === "localhost" || host === "127.0.0.1" || host.startsWith("ais-dev-");
+}
+
 /**
- * Registers our unified PWA & Staff Offline Service Worker (`/sw.js`) on scope `/`.
- * Safe to invoke repeatedly; never interferes with `/firebase-messaging-sw.js`.
+ * Registers our unified PWA & Staff Offline Service Worker (`/sw.js`) on scope `/` in production.
+ * In development/preview, actively unregisters any stale `/sw.js` and clears old caches so
+ * Turbopack/Next.js dev chunks never collide with stale cached bundles.
  */
 export function ensurePwaServiceWorkerRegistered(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
     return Promise.resolve(null);
   }
+
+  if (isDevOrPreviewRuntime()) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => {
+        for (const reg of regs) {
+          const scriptUrl = reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || "";
+          if (scriptUrl.endsWith("/sw.js")) {
+            reg.unregister().catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+
+    if ("caches" in window) {
+      window.caches
+        .keys()
+        .then((keys) => {
+          for (const key of keys) {
+            if (key.startsWith("ytl-pwa-")) {
+              window.caches.delete(key).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+    }
+    return Promise.resolve(null);
+  }
+
   if (swRegisterPromise) return swRegisterPromise;
 
   swRegisterPromise = navigator.serviceWorker

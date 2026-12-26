@@ -32,24 +32,19 @@ export const generateDisplayID = (
 
 const DELINQUENT_STORAGE_MARKERS: string[] = [];
 
-// Curated high-resolution fallback photos for trips and tours
+// Curated high-resolution local fallback photos for trips and tours
 export const CURATED_TRAVEL_FALLBACKS = [
-  'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1500835556837-99ac94a94552?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1516483638261-f4dbaf036963?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1510414842594-a61c69b5ae57?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1502791451862-7bd8c1df43a7?auto=format&fit=crop&w=1200&q=80',
+  '/images/travel/hero-horizon.jpg',
+  '/images/travel/cat-nacional.jpg',
+  '/images/travel/cat-internacional.jpg',
+  '/images/travel/cat-miniturismo.jpg',
+  '/images/travel/about-travelers.jpg',
 ];
 
 export const CURATED_FLYER_FALLBACKS = [
-  'https://images.unsplash.com/photo-1488646953014-85cb44e25828?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=800&q=80',
+  '/images/travel/cat-nacional.jpg',
+  '/images/travel/cat-internacional.jpg',
+  '/images/travel/cat-miniturismo.jpg',
 ];
 
 export const isDelinquentStorageUrl = (url: string | null | undefined): boolean => {

@@ -10,7 +10,8 @@ export type DevLabFlagKey =
   | "coordinatorCheckinLink"
   | "proTripManifest"
   | "compactAdminDensity"
-  | "passenger360Drawer";
+  | "passenger360Drawer"
+  | "groupedAdminSections";
 
 export type DevSystemModuleKey =
   | "showCommunity"
@@ -122,6 +123,16 @@ export const DEV_LAB_FLAGS: DevLabFlagMeta[] = [
     category: "panel",
     confirmWord: "FIJAR",
   },
+  {
+    key: "groupedAdminSections",
+    title: "Agrupar secciones del menú en centros con pestañas",
+    shortLabel: "Secciones agrupadas",
+    description:
+      "Oculta las secciones secundarias dentro de 3 centros unificados (Finanzas, Marketing y Mensajería) con barra superior de pestañas. Apagado muestra todas las secciones desplegadas en el menú lateral como antes.",
+    whereItApplies: "Menú lateral y barra superior del Panel de Administración",
+    category: "panel",
+    confirmWord: "FIJAR",
+  },
 ];
 
 export type ResolvedDevFeatureFlags = Record<DevLabFlagKey, boolean>;
@@ -133,6 +144,7 @@ export const DEFAULT_RESOLVED_DEV_FLAGS: ResolvedDevFeatureFlags = {
   proTripManifest: false,
   compactAdminDensity: false,
   passenger360Drawer: false,
+  groupedAdminSections: false,
 };
 
 export type DevFeaturesConfig = NonNullable<GeneralSettings["devFeatures"]>;
@@ -161,6 +173,8 @@ export function resolveFeatureFlags(
       graduated.has("compactAdminDensity") || Boolean(devFeatures?.compactAdminDensity),
     passenger360Drawer:
       graduated.has("passenger360Drawer") || Boolean(devFeatures?.passenger360Drawer),
+    groupedAdminSections:
+      graduated.has("groupedAdminSections") || Boolean(devFeatures?.groupedAdminSections),
   };
 }
 

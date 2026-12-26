@@ -20,6 +20,12 @@ import {
   Globe,
   Bus,
   HeartHandshake,
+  ChevronLeft,
+  ChevronRight,
+  Shuffle,
+  Mountain,
+  Sun,
+  Coffee,
 } from "lucide-react"
 import type { Tour, TourCategory, GeneralSettings, AboutUsBlock } from "@/lib/types"
 import { SearchableSelect } from "@/components/searchable-select"
@@ -28,266 +34,324 @@ import { useTranslation } from "react-i18next"
 import { getAllFromCollection_client, getDocumentById, getCachedCollectionSync, getCachedDocSync } from "@/lib/firestore-services"
 import { FeaturedTripPopup } from "@/components/featured-trip-popup"
 import { resolveHeroCarouselSlides, type HeroCarouselSlide } from "@/lib/carousel-utils"
+import { ValiMascotSvg } from "@/components/client/vali-mascot-svg"
+import { RevealOnScroll } from "@/components/client/reveal-on-scroll"
+import {
+  TRAVEL_MOOD_OPTIONS,
+  pickRecommendedTourForMood,
+  type TravelMoodKey,
+} from "@/lib/client-experience-utils"
+
+const HERO_FALLBACK_IMAGE = "/images/travel/hero-horizon.jpg"
 
 const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
-    const [currentIndex, setCurrentIndex] = useState(0);
-    const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const [currentIndex, setCurrentIndex] = useState(0)
+  const timeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-    const resetTimeout = () => {
-        if (timeoutRef.current) {
-            clearTimeout(timeoutRef.current);
-        }
-    };
+  const resetTimeout = () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current)
+  }
 
-    useEffect(() => {
-        resetTimeout();
-        if (items.length > 1) {
-            timeoutRef.current = setTimeout(
-                () => setCurrentIndex((prevIndex) => (prevIndex === items.length - 1 ? 0 : prevIndex + 1)),
-                5500
-            );
-        }
-        return () => {
-            resetTimeout();
-        };
-    }, [currentIndex, items.length]);
-
-    if (items.length === 0) {
-      return (
-        <div className="absolute inset-0 z-0 bg-gradient-to-br from-slate-900 via-slate-800 to-primary/70" />
-      );
+  useEffect(() => {
+    resetTimeout()
+    if (items.length > 1) {
+      timeoutRef.current = setTimeout(
+        () => setCurrentIndex((prevIndex) => (prevIndex === items.length - 1 ? 0 : prevIndex + 1)),
+        6000
+      )
     }
+    return () => resetTimeout()
+  }, [currentIndex, items.length])
 
-    const safeIndex = currentIndex >= items.length ? 0 : currentIndex;
-    const currentItem = items[safeIndex];
+  const effectiveItems: HeroCarouselSlide[] =
+    items.length > 0
+      ? items
+      : [
+          {
+            id: "default-horizon",
+            image: HERO_FALLBACK_IMAGE,
+            title: "Patagonia & Destinos de Argentina",
+            subtitle: "Salidas grupales acompañadas todo el año",
+          },
+        ]
 
-    return (
-        <>
-            <div className="absolute inset-0 z-0 overflow-hidden bg-slate-950">
-                {items.map((item, index) => {
-                    const imageUrl = getDisplayUrl(item.image);
-                    if (!imageUrl) return null;
-                    return (
-                        <Image
-                            key={item.id}
-                            src={imageUrl}
-                            alt={item.title}
-                            fill
-                            sizes="100vw"
-                            loading="eager"
-                            fetchPriority={index === 0 ? "high" : "auto"}
-                            className={cn(
-                                "brightness-[0.58] transition-all duration-1000 ease-out object-cover",
-                                index === safeIndex ? "opacity-100 scale-100" : "opacity-0 scale-105"
-                            )}
-                        />
-                    );
-                })}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/45" />
-            </div>
+  const safeIndex = currentIndex >= effectiveItems.length ? 0 : currentIndex
+  const currentItem = effectiveItems[safeIndex]
 
-            {currentItem && (
-                <div className="absolute bottom-5 sm:bottom-7 inset-x-0 z-20 pointer-events-none">
-                    <div className="container px-4 md:px-6 flex flex-col sm:flex-row items-center justify-between gap-3">
-                        {currentItem.href ? (
-                            <Link
-                                href={currentItem.href}
-                                prefetch={false}
-                                className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/15 text-white text-xs sm:text-sm font-medium transition-all shadow-lg group"
-                            >
-                                <MapPinIcon className="w-4 h-4 text-primary shrink-0" />
-                                <span className="truncate max-w-[220px] sm:max-w-[340px]">{currentItem.title}</span>
-                                <span className="text-primary-foreground/90 font-semibold inline-flex items-center gap-1 ml-1 group-hover:translate-x-0.5 transition-transform">
-                                    · {currentItem.ctaLabel || 'Ver salida'}
-                                    <ArrowRight className="w-3.5 h-3.5" />
-                                </span>
-                            </Link>
-                        ) : (
-                            <div className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-black/55 backdrop-blur-md border border-white/15 text-white text-xs sm:text-sm font-medium shadow-lg">
-                                <MapPinIcon className="w-4 h-4 text-primary shrink-0" />
-                                <span className="truncate max-w-[220px] sm:max-w-[340px]">{currentItem.title}</span>
-                                {currentItem.subtitle && (
-                                    <span className="text-white/75 truncate max-w-[220px] hidden sm:inline">
-                                        · {currentItem.subtitle}
-                                    </span>
-                                )}
-                            </div>
-                        )}
+  const handleStep = (delta: number) => {
+    setCurrentIndex((prev) => (prev + delta + effectiveItems.length) % effectiveItems.length)
+  }
 
-                        {items.length > 1 && (
-                            <div className="pointer-events-auto flex items-center gap-2 bg-black/50 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/15">
-                                {items.map((item, idx) => (
-                                    <button
-                                        key={item.id}
-                                        type="button"
-                                        onClick={() => setCurrentIndex(idx)}
-                                        aria-label={`Ver ${item.title}`}
-                                        className={cn(
-                                            "h-2 rounded-full transition-all duration-300",
-                                            idx === safeIndex ? "w-6 bg-primary" : "w-2 bg-white/50 hover:bg-white/85"
-                                        )}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                </div>
+  return (
+    <>
+      <div className="absolute inset-0 z-0 overflow-hidden bg-slate-950">
+        {effectiveItems.map((item, index) => {
+          const imageUrl = getDisplayUrl(item.image) || HERO_FALLBACK_IMAGE
+          const isCurrent = index === safeIndex
+          return (
+            <Image
+              key={item.id}
+              src={imageUrl}
+              alt={item.title}
+              fill
+              sizes="100vw"
+              loading="eager"
+              fetchPriority={index === 0 ? "high" : "auto"}
+              className={cn(
+                "brightness-[0.58] transition-opacity duration-1000 ease-out object-cover",
+                isCurrent ? "opacity-100 ytl-hero-kenburns" : "opacity-0 scale-105"
+              )}
+            />
+          )
+        })}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/50" />
+      </div>
+
+      {currentItem && (
+        <div className="absolute bottom-5 sm:bottom-7 inset-x-0 z-20 pointer-events-none">
+          <div className="container px-4 sm:pl-56 sm:pr-24 flex flex-col sm:flex-row items-center justify-between gap-3">
+            {currentItem.href ? (
+              <Link
+                href={currentItem.href}
+                prefetch={false}
+                className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-black/55 hover:bg-black/80 backdrop-blur-md border border-white/15 text-white text-xs sm:text-sm font-medium transition-all shadow-lg group"
+              >
+                <MapPinIcon className="w-4 h-4 text-primary shrink-0" />
+                <span className="truncate max-w-[200px] sm:max-w-[340px]">{currentItem.title}</span>
+                <span className="text-primary-foreground/95 font-semibold inline-flex items-center gap-1 ml-1 group-hover:translate-x-0.5 transition-transform">
+                  · {currentItem.ctaLabel || "Ver salida"}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </span>
+              </Link>
+            ) : (
+              <div className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-black/50 backdrop-blur-md border border-white/15 text-white text-xs sm:text-sm font-medium shadow-lg">
+                <MapPinIcon className="w-4 h-4 text-primary shrink-0" />
+                <span className="truncate max-w-[210px] sm:max-w-[340px]">{currentItem.title}</span>
+                {currentItem.subtitle && (
+                  <span className="text-white/75 truncate max-w-[220px] hidden sm:inline">
+                    · {currentItem.subtitle}
+                  </span>
+                )}
+              </div>
             )}
-        </>
-    );
-};
 
+            {effectiveItems.length > 1 && (
+              <div className="pointer-events-auto flex items-center gap-1.5 bg-black/50 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-white/15">
+                <button
+                  type="button"
+                  onClick={() => handleStep(-1)}
+                  aria-label="Imagen anterior"
+                  className="h-6 w-6 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/15 transition-colors"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <div className="flex items-center gap-1.5 px-1">
+                  {effectiveItems.map((item, idx) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setCurrentIndex(idx)}
+                      aria-label={`Ver ${item.title}`}
+                      className={cn(
+                        "h-2 rounded-full transition-all duration-300",
+                        idx === safeIndex ? "w-6 bg-primary" : "w-2 bg-white/50 hover:bg-white/85"
+                      )}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleStep(1)}
+                  aria-label="Siguiente imagen"
+                  className="h-6 w-6 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/15 transition-colors"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+const MOOD_ICONS: Record<TravelMoodKey, React.ElementType> = {
+  escapada: Compass,
+  montana: Mountain,
+  playa: Sun,
+  relax: Coffee,
+}
 
 export default function Home() {
   const [tours, setTours] = useState<Tour[]>([])
-  const [generalSettings, setGeneralSettings] = useState<GeneralSettings | null>(null);
-  const [featuredCategoryFilter, setFeaturedCategoryFilter] = useState<'all' | TourCategory>('all');
+  const [generalSettings, setGeneralSettings] = useState<GeneralSettings | null>(null)
+  const [featuredCategoryFilter, setFeaturedCategoryFilter] = useState<"all" | TourCategory>("all")
+  const [selectedMood, setSelectedMood] = useState<TravelMoodKey>("montana")
+  const [moodSeed, setMoodSeed] = useState(0)
   const router = useRouter()
-  const { t } = useTranslation();
+  const { t } = useTranslation()
 
   const processTourDates = (list: Tour[]) =>
-    list.map(t => {
-      const date = (t.date as any)?.toDate ? (t.date as any).toDate() : new Date(t.date);
-      return { ...t, date };
-    });
+    list.map((tourItem) => {
+      const date = (tourItem.date as any)?.toDate ? (tourItem.date as any).toDate() : new Date(tourItem.date)
+      return { ...tourItem, date }
+    })
 
   const loadData = async () => {
-    const cachedTours = getCachedCollectionSync<Tour>('tours');
+    const cachedTours = getCachedCollectionSync<Tour>("tours")
     if (cachedTours && cachedTours.length > 0) {
-      setTours(processTourDates(cachedTours));
+      setTours(processTourDates(cachedTours))
     }
-    const cachedSettings = getCachedDocSync<GeneralSettings>('settings', 'general');
+    const cachedSettings = getCachedDocSync<GeneralSettings>("settings", "general")
     if (cachedSettings) {
-      setGeneralSettings(cachedSettings);
+      setGeneralSettings(cachedSettings)
     }
 
     const [toursData, settingsData] = await Promise.all([
-      getAllFromCollection_client<Tour>('tours'),
-      getDocumentById<GeneralSettings>('settings', 'general'),
-    ]);
+      getAllFromCollection_client<Tour>("tours"),
+      getDocumentById<GeneralSettings>("settings", "general"),
+    ])
 
-    setTours(processTourDates(toursData));
-    setGeneralSettings(settingsData);
-  };
+    setTours(processTourDates(toursData))
+    setGeneralSettings(settingsData)
+  }
 
   useEffect(() => {
-    loadData();
-    window.addEventListener('storage', loadData);
+    loadData()
+    window.addEventListener("storage", loadData)
     return () => {
-      window.removeEventListener('storage', loadData);
-    };
+      window.removeEventListener("storage", loadData)
+    }
   }, [])
 
   const activeTours = useMemo(() => {
-    if (!tours.length) return [];
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    return tours.filter(tour => {
-      if (!tour.isPublic || !tour.date) return false;
-      const tourDate = (tour.date as any)?.toDate ? (tour.date as any).toDate() : new Date(tour.date);
-      return tourDate >= startOfToday;
-    });
-  }, [tours]);
+    if (!tours.length) return []
+    const startOfToday = new Date()
+    startOfToday.setHours(0, 0, 0, 0)
+    return tours.filter((tour) => {
+      if (!tour.isPublic || !tour.date) return false
+      const tourDate = (tour.date as any)?.toDate ? (tour.date as any).toDate() : new Date(tour.date)
+      return tourDate >= startOfToday
+    })
+  }, [tours])
 
   const categoryCounts = useMemo(() => {
-    let miniturismo = 0;
-    let nacional = 0;
-    let internacional = 0;
-    activeTours.forEach(t => {
-      if (t.category === 'miniturismo') miniturismo++;
-      else if (t.category === 'nacional') nacional++;
-      else if (t.category === 'internacional') internacional++;
-    });
+    let miniturismo = 0
+    let nacional = 0
+    let internacional = 0
+    activeTours.forEach((tourItem) => {
+      if (tourItem.category === "miniturismo") miniturismo++
+      else if (tourItem.category === "nacional") nacional++
+      else if (tourItem.category === "internacional") internacional++
+    })
     return {
       all: activeTours.length,
       miniturismo,
       nacional,
       internacional,
-    };
-  }, [activeTours]);
-  
+    }
+  }, [activeTours])
+
   const featuredTours = useMemo(() => {
-    const explicitFeatured = activeTours.filter(tour => tour.isFeatured);
-    return explicitFeatured.length > 0 ? explicitFeatured : activeTours.slice(0, 6);
-  }, [activeTours]);
+    const explicitFeatured = activeTours.filter((tour) => tour.isFeatured)
+    return explicitFeatured.length > 0 ? explicitFeatured : activeTours.slice(0, 6)
+  }, [activeTours])
 
   const filteredFeaturedTours = useMemo(() => {
-    if (featuredCategoryFilter === 'all') return featuredTours;
-    return featuredTours.filter(tour => tour.category === featuredCategoryFilter);
-  }, [featuredTours, featuredCategoryFilter]);
+    if (featuredCategoryFilter === "all") return featuredTours
+    return featuredTours.filter((tour) => tour.category === featuredCategoryFilter)
+  }, [featuredTours, featuredCategoryFilter])
 
   const popupTours = useMemo(() => {
-    return activeTours.filter(tour => tour.isFeatured && tour.showAsPopup);
-  }, [activeTours]);
-  
+    return activeTours.filter((tour) => tour.isFeatured && tour.showAsPopup)
+  }, [activeTours])
+
   const destinationOptions = useMemo(() => {
-    return activeTours.map(tour => ({
+    return activeTours.map((tour) => ({
       value: tour.id,
       label: tour.destination,
       price: tour.price,
-      currency: tour.currency
-    }));
-  }, [activeTours]);
-  
+      currency: tour.currency,
+    }))
+  }, [activeTours])
+
   const handleDestinationSelect = (tourId: string) => {
-    if (tourId && destinationOptions.some(opt => opt.value === tourId)) {
+    if (tourId && destinationOptions.some((opt) => opt.value === tourId)) {
       router.push(`/booking/${tourId}`)
     }
   }
 
   const carouselItems = useMemo(() => {
-    return resolveHeroCarouselSlides(activeTours, generalSettings?.fallbackCarouselImages);
-  }, [activeTours, generalSettings?.fallbackCarouselImages]);
+    return resolveHeroCarouselSlides(activeTours, generalSettings?.fallbackCarouselImages)
+  }, [activeTours, generalSettings?.fallbackCarouselImages])
 
   const quickMonthLinks = useMemo(() => {
-    const monthsMap = new Map<string, string>();
-    const sorted = [...activeTours].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    sorted.forEach(tour => {
-      const d = new Date(tour.date);
-      if (isNaN(d.getTime())) return;
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const monthsMap = new Map<string, string>()
+    const sorted = [...activeTours].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+    sorted.forEach((tour) => {
+      const d = new Date(tour.date)
+      if (isNaN(d.getTime())) return
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
       if (!monthsMap.has(key)) {
-        const monthName = d.toLocaleDateString('es-AR', { month: 'long' });
-        const capitalized = monthName.charAt(0).toUpperCase() + monthName.slice(1);
-        monthsMap.set(key, capitalized);
+        const monthName = d.toLocaleDateString("es-AR", { month: "long" })
+        const capitalized = monthName.charAt(0).toUpperCase() + monthName.slice(1)
+        monthsMap.set(key, capitalized)
       }
-    });
-    return Array.from(monthsMap.entries()).slice(0, 2).map(([key, label]) => ({ key, label }));
-  }, [activeTours]);
+    })
+    return Array.from(monthsMap.entries()).slice(0, 2).map(([key, label]) => ({ key, label }))
+  }, [activeTours])
+
+  const currentMoodOption = useMemo(
+    () => TRAVEL_MOOD_OPTIONS.find((m) => m.key === selectedMood) || TRAVEL_MOOD_OPTIONS[0],
+    [selectedMood]
+  )
+
+  const moodRecommendedTour = useMemo(
+    () => pickRecommendedTourForMood(activeTours, selectedMood, null, moodSeed),
+    [activeTours, selectedMood, moodSeed]
+  )
 
   return (
     <div className="flex flex-col min-h-screen">
       <SiteHeader />
       <FeaturedTripPopup tours={popupTours} />
       <main className="flex-1">
-        {/* Hero Portada Principal */}
-        <section className="relative w-full min-h-[84vh] md:min-h-[88vh] py-20 flex items-center justify-center text-center text-white overflow-hidden">
+        {/* Hero Editorial Portada Principal */}
+        <section
+          data-header-surface="dark"
+          data-vali-section="hero"
+          className="relative w-full min-h-[84vh] md:min-h-[88vh] py-20 flex items-center justify-center text-center text-white overflow-hidden"
+        >
           <Slideshow items={carouselItems} />
 
-          <div className="container px-4 md:px-6 z-10 pb-12">
-            <p className="text-xs sm:text-sm font-semibold tracking-wide text-white/85 mb-3 animate-fade-in-down">
+          <div className="container px-4 md:px-6 z-10 pb-14">
+            <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.2em] text-white/90 mb-3 animate-fade-in-down">
               Salidas grupales acompañadas · Turismo nacional, internacional y escapadas
             </p>
-            <h1 className="text-4xl font-headline sm:text-5xl md:text-6xl drop-shadow-lg animate-fade-in-down">
-              {t('hero.title')}
+            <h1 className="text-4xl font-headline sm:text-5xl md:text-6xl lg:text-7xl drop-shadow-lg animate-fade-in-down leading-[1.06]">
+              {t("hero.title")}
             </h1>
-            <p className="max-w-2xl mx-auto mt-4 text-base sm:text-lg md:text-xl text-white/90 drop-shadow-md animate-fade-in-down leading-relaxed" style={{ animationDelay: '0.15s' }}>
-              {t('hero.subtitle')}
+            <p
+              className="max-w-2xl mx-auto mt-4 text-base sm:text-lg md:text-xl text-white/90 drop-shadow-md animate-fade-in-down leading-relaxed"
+              style={{ animationDelay: "0.14s" }}
+            >
+              {t("hero.subtitle")}
             </p>
 
             {/* Buscador principal */}
-            <div className="max-w-2xl mx-auto mt-8 animate-fade-in-up overflow-visible" style={{ animationDelay: '0.3s' }}>
-              <div className="p-4 sm:p-5 rounded-2xl shadow-2xl bg-background/95 backdrop-blur-xl border border-white/20 text-foreground">
-                <div className="flex items-center justify-between px-1 pb-2">
+            <div className="max-w-2xl mx-auto mt-8 animate-fade-in-up overflow-visible" style={{ animationDelay: "0.26s" }}>
+              <div className="p-4 sm:p-5 rounded-2xl shadow-2xl bg-background/95 backdrop-blur-xl border border-white/25 text-foreground">
+                <div className="flex items-center justify-between px-1 pb-2.5">
                   <p className="text-xs font-semibold text-muted-foreground">
                     ¿A dónde querés viajar?
                   </p>
                   <Link
                     href="/tours"
-                    className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+                    className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 group"
                   >
                     {`Ver catálogo completo (${categoryCounts.all})`}
-                    <ArrowRight className="w-3 h-3" />
+                    <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
                   </Link>
                 </div>
 
@@ -296,7 +360,7 @@ export default function Home() {
                     options={destinationOptions}
                     value={""}
                     onChange={handleDestinationSelect}
-                    placeholder={t('hero.destination_placeholder')}
+                    placeholder={t("hero.destination_placeholder")}
                     listHeight="h-72"
                   />
                 </div>
@@ -305,30 +369,30 @@ export default function Home() {
                   <span className="text-muted-foreground font-medium mr-0.5">Explorar:</span>
                   <Link
                     href="/tours?category=miniturismo"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary font-semibold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary font-semibold transition-all duration-200 hover:-translate-y-0.5"
                   >
                     <Compass className="w-3.5 h-3.5" />
                     Miniturismo
                   </Link>
                   <Link
                     href="/tours?category=nacional"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary font-semibold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary font-semibold transition-all duration-200 hover:-translate-y-0.5"
                   >
                     <MapPinIcon className="w-3.5 h-3.5" />
                     Nacional
                   </Link>
                   <Link
                     href="/tours?category=internacional"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary font-semibold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary font-semibold transition-all duration-200 hover:-translate-y-0.5"
                   >
                     <Globe className="w-3.5 h-3.5" />
                     Internacional
                   </Link>
-                  {quickMonthLinks.map(m => (
+                  {quickMonthLinks.map((m) => (
                     <Link
                       key={m.key}
                       href={`/tours?month=${m.key}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted hover:bg-foreground hover:text-background text-foreground/80 font-medium transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted hover:bg-foreground hover:text-background text-foreground/80 font-medium transition-all duration-200"
                     >
                       <Calendar className="w-3.5 h-3.5" />
                       {m.label}
@@ -358,136 +422,214 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Sección: Explorá por Categoría (Miniturismo, Nacional, Internacional) */}
-        <section className="w-full py-16 md:py-20 bg-background border-b border-border/60">
+        {/* Sección: Explorá por Categoría — Showcase Fotográfico Asimétrico Editorial */}
+        <section
+          data-vali-section="categories"
+          className="w-full py-16 md:py-24 bg-background border-b border-border/60"
+        >
           <div className="container px-4 md:px-6">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-primary tracking-wide">
-                  Experiencias a tu medida
-                </p>
-                <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold font-headline tracking-tight text-foreground">
-                  Elegí cómo querés vivir tu próximo viaje
-                </h2>
+            <RevealOnScroll>
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+                <div className="space-y-2 max-w-2xl">
+                  <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+                    EXPERIENCIAS A TU MEDIDA
+                  </p>
+                  <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold font-headline tracking-tight text-foreground">
+                    Elegí cómo querés vivir tu próximo viaje
+                  </h2>
+                </div>
+                <Link
+                  href="/tours"
+                  className="group inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline shrink-0"
+                >
+                  {`Ver todas las salidas (${categoryCounts.all})`}
+                  <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
+                </Link>
               </div>
-              <Link
-                href="/tours"
-                className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline shrink-0"
-              >
-                {`Ver todas las salidas disponibles (${categoryCounts.all})`}
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
+            </RevealOnScroll>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {([
-                {
-                  key: 'miniturismo' as const,
-                  title: 'Miniturismo',
-                  subtitle: 'Escapadas cortas, recitales, termas y salidas de fin de semana para desconectar cerca.',
-                  icon: Compass,
-                  count: categoryCounts.miniturismo,
-                  href: '/tours?category=miniturismo',
-                },
-                {
-                  key: 'nacional' as const,
-                  title: 'Nacional',
-                  subtitle: 'Recorré los paisajes más increíbles de Argentina con transporte, hotel y coordinación permanente.',
-                  icon: MapPinIcon,
-                  count: categoryCounts.nacional,
-                  href: '/tours?category=nacional',
-                },
-                {
-                  key: 'internacional' as const,
-                  title: 'Internacional',
-                  subtitle: 'Playas, capitales históricas y circuitos internacionales organizados de principio a fin.',
-                  icon: Globe,
-                  count: categoryCounts.internacional,
-                  href: '/tours?category=internacional',
-                },
-              ]).map((cat) => {
-                const Icon = cat.icon;
-                return (
+            {/* 12-Column Asymmetric Photographic Editorial Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Dominant Left Feature: Nacional */}
+              <RevealOnScroll className="lg:col-span-7">
+                <Link
+                  href="/tours?category=nacional"
+                  prefetch={false}
+                  className="group relative block h-[360px] sm:h-[440px] lg:h-[520px] rounded-3xl overflow-hidden border border-border/70 shadow-lg hover:shadow-2xl transition-all duration-500"
+                >
+                  <Image
+                    src="/images/travel/cat-nacional.jpg"
+                    alt="Viajes Nacionales por Argentina"
+                    fill
+                    sizes="(max-width: 1024px) 100vw, 58vw"
+                    className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/20" />
+                  <div className="absolute inset-0 p-6 sm:p-8 flex flex-col justify-between text-white">
+                    <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-white/90">
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPinIcon className="w-4 h-4 text-primary" />
+                        Por toda Argentina
+                      </span>
+                      <span className="tabular-nums">
+                        {categoryCounts.nacional > 0
+                          ? `${categoryCounts.nacional} ${categoryCounts.nacional === 1 ? "salida" : "salidas"}`
+                          : "Explorar"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-3 max-w-lg">
+                      <h3 className="text-3xl sm:text-4xl font-headline font-bold leading-tight drop-shadow">
+                        Nacional
+                      </h3>
+                      <p className="text-sm sm:text-base text-white/90 leading-relaxed">
+                        Recorré Cataratas, Patagonia, Sierras y el Norte Argentino con bus confortable, hotel y coordinación permanente.
+                      </p>
+                      <span className="inline-flex items-center gap-2 pt-1 text-sm font-semibold text-white group-hover:text-primary-foreground">
+                        Ver viajes nacionales
+                        <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1.5" />
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              </RevealOnScroll>
+
+              {/* Stacked Right Editorial Cards: Miniturismo & Internacional */}
+              <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-6">
+                <RevealOnScroll delayMs={90}>
                   <Link
-                    key={cat.key}
-                    href={cat.href}
+                    href="/tours?category=miniturismo"
                     prefetch={false}
-                    className="group relative flex flex-col justify-between p-6 sm:p-7 rounded-2xl border border-border/80 bg-card hover:border-primary/50 hover:shadow-lg transition-all duration-300"
+                    className="group relative block h-[248px] rounded-3xl overflow-hidden border border-border/70 shadow-lg hover:shadow-2xl transition-all duration-500"
                   >
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div className="h-12 w-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-                          <Icon className="w-6 h-6" />
-                        </div>
-                        <span className="text-xs font-semibold text-muted-foreground tabular-nums">
-                          {cat.count > 0 ? `${cat.count} ${cat.count === 1 ? 'salida' : 'salidas'}` : 'Explorar'}
+                    <Image
+                      src="/images/travel/cat-miniturismo.jpg"
+                      alt="Escapadas de Miniturismo y Termas"
+                      fill
+                      sizes="(max-width: 1024px) 100vw, 42vw"
+                      className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/20" />
+                    <div className="absolute inset-0 p-6 flex flex-col justify-between text-white">
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.16em] text-white/90">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Compass className="w-3.5 h-3.5 text-primary" />
+                          Escapadas cortas
+                        </span>
+                        <span className="tabular-nums">
+                          {categoryCounts.miniturismo > 0
+                            ? `${categoryCounts.miniturismo} ${categoryCounts.miniturismo === 1 ? "salida" : "salidas"}`
+                            : "Explorar"}
                         </span>
                       </div>
                       <div className="space-y-1.5">
-                        <h3 className="text-xl font-bold font-headline text-foreground group-hover:text-primary transition-colors">
-                          {cat.title}
-                        </h3>
-                        <p className="text-sm text-muted-foreground leading-relaxed">
-                          {cat.subtitle}
+                        <h3 className="text-2xl font-headline font-bold drop-shadow">Miniturismo</h3>
+                        <p className="text-xs sm:text-sm text-white/85 leading-relaxed line-clamp-2">
+                          Termas, recitales y salidas de fin de semana para desconectar cerca.
                         </p>
+                        <span className="inline-flex items-center gap-1.5 pt-1 text-xs sm:text-sm font-semibold text-white">
+                          Ver escapadas
+                          <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1.5" />
+                        </span>
                       </div>
                     </div>
-                    <div className="pt-5 mt-5 border-t border-border/60 flex items-center justify-between text-sm font-semibold text-primary">
-                      <span>{`Ver viajes de ${cat.title}`}</span>
-                      <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
+                  </Link>
+                </RevealOnScroll>
+
+                <RevealOnScroll delayMs={160}>
+                  <Link
+                    href="/tours?category=internacional"
+                    prefetch={false}
+                    className="group relative block h-[248px] rounded-3xl overflow-hidden border border-border/70 shadow-lg hover:shadow-2xl transition-all duration-500"
+                  >
+                    <Image
+                      src="/images/travel/cat-internacional.jpg"
+                      alt="Destinos Internacionales y Playas"
+                      fill
+                      sizes="(max-width: 1024px) 100vw, 42vw"
+                      className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/20" />
+                    <div className="absolute inset-0 p-6 flex flex-col justify-between text-white">
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.16em] text-white/90">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Globe className="w-3.5 h-3.5 text-primary" />
+                          Más allá de fronteras
+                        </span>
+                        <span className="tabular-nums">
+                          {categoryCounts.internacional > 0
+                            ? `${categoryCounts.internacional} ${categoryCounts.internacional === 1 ? "salida" : "salidas"}`
+                            : "Explorar"}
+                        </span>
+                      </div>
+                      <div className="space-y-1.5">
+                        <h3 className="text-2xl font-headline font-bold drop-shadow">Internacional</h3>
+                        <p className="text-xs sm:text-sm text-white/85 leading-relaxed line-clamp-2">
+                          Playas paradisíacas, Brasil y circuitos internacionales organizados de principio a fin.
+                        </p>
+                        <span className="inline-flex items-center gap-1.5 pt-1 text-xs sm:text-sm font-semibold text-white">
+                          Ver internacionales
+                          <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1.5" />
+                        </span>
+                      </div>
                     </div>
                   </Link>
-                );
-              })}
+                </RevealOnScroll>
+              </div>
             </div>
           </div>
         </section>
 
         {/* Sección: Viajes Destacados / Próximas Salidas */}
         {featuredTours.length > 0 && (
-          <section className="w-full py-16 md:py-24 bg-muted/35 border-b border-border/60">
+          <section
+            data-vali-section="featured"
+            className="w-full py-16 md:py-24 bg-muted/35 border-b border-border/60"
+          >
             <div className="container px-4 md:px-6">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
-                <div className="space-y-2 max-w-2xl">
-                  <p className="text-xs font-semibold text-primary tracking-wide">
-                    {t('featured.badge')}
-                  </p>
-                  <h2 className="text-3xl md:text-4xl font-bold tracking-tight sm:text-5xl font-headline text-foreground">
-                    {t('featured.title')}
-                  </h2>
-                  <p className="text-muted-foreground text-base sm:text-lg">
-                    {t('featured.subtitle')}
-                  </p>
-                </div>
+              <RevealOnScroll>
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+                  <div className="space-y-2 max-w-2xl">
+                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+                      {t("featured.badge")}
+                    </p>
+                    <h2 className="text-3xl md:text-4xl font-bold tracking-tight sm:text-5xl font-headline text-foreground">
+                      {t("featured.title")}
+                    </h2>
+                    <p className="text-muted-foreground text-base sm:text-lg">
+                      {t("featured.subtitle")}
+                    </p>
+                  </div>
 
-                {/* Segmented interactive category control */}
-                <div className="inline-flex flex-wrap items-center gap-1 p-1.5 bg-card border border-border/80 rounded-xl shadow-sm self-start md:self-auto">
-                  {([
-                    { key: 'all' as const, label: 'Todos' },
-                    { key: 'miniturismo' as const, label: 'Miniturismo', icon: Compass },
-                    { key: 'nacional' as const, label: 'Nacional', icon: MapPinIcon },
-                    { key: 'internacional' as const, label: 'Internacional', icon: Globe },
-                  ]).map(({ key, label, icon: Icon }) => {
-                    const active = featuredCategoryFilter === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setFeaturedCategoryFilter(key)}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all",
-                          active
-                            ? "bg-primary text-primary-foreground shadow-sm"
-                            : "text-foreground/70 hover:text-foreground hover:bg-muted/60"
-                        )}
-                      >
-                        {Icon && <Icon className="w-3.5 h-3.5" />}
-                        {label}
-                      </button>
-                    );
-                  })}
+                  {/* Segmented interactive category control */}
+                  <div className="inline-flex flex-wrap items-center gap-1 p-1.5 bg-card border border-border/80 rounded-xl shadow-sm self-start md:self-auto">
+                    {([
+                      { key: "all" as const, label: "Todos" },
+                      { key: "miniturismo" as const, label: "Miniturismo", icon: Compass },
+                      { key: "nacional" as const, label: "Nacional", icon: MapPinIcon },
+                      { key: "internacional" as const, label: "Internacional", icon: Globe },
+                    ]).map(({ key, label, icon: Icon }) => {
+                      const active = featuredCategoryFilter === key
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setFeaturedCategoryFilter(key)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200",
+                            active
+                              ? "bg-primary text-primary-foreground shadow-sm"
+                              : "text-foreground/70 hover:text-foreground hover:bg-muted/60"
+                          )}
+                        >
+                          {Icon && <Icon className="w-3.5 h-3.5" />}
+                          {label}
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
-              </div>
+              </RevealOnScroll>
 
               {filteredFeaturedTours.length === 0 ? (
                 <div className="py-14 px-4 text-center space-y-3 rounded-2xl border border-dashed border-border bg-card">
@@ -497,24 +639,34 @@ export default function Home() {
                   <p className="text-sm text-muted-foreground max-w-md mx-auto">
                     Podés ver todas las salidas activas o explorar el catálogo completo de viajes.
                   </p>
-                  <Button variant="outline" size="sm" onClick={() => setFeaturedCategoryFilter('all')} className="rounded-xl mt-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setFeaturedCategoryFilter("all")}
+                    className="rounded-xl mt-2"
+                  >
                     Ver todos los viajes destacados
                   </Button>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-3">
                   {filteredFeaturedTours.map((tour, i) => (
-                    <div key={tour.id} className="animate-fade-in-up" style={{ animationDelay: `${0.1 * (i + 1)}s` }}>
+                    <RevealOnScroll key={tour.id} delayMs={Math.min(i * 80, 320)}>
                       <TourCard tour={tour} />
-                    </div>
+                    </RevealOnScroll>
                   ))}
                 </div>
               )}
 
               <div className="flex justify-center mt-12">
-                <Button asChild size="lg" variant="outline" className="rounded-xl px-6 text-base font-semibold bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors">
+                <Button
+                  asChild
+                  size="lg"
+                  variant="outline"
+                  className="rounded-xl px-7 text-base font-semibold bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all"
+                >
                   <Link href="/tours">
-                    {t('featured.view_all')}
+                    {t("featured.view_all")}
                     <ArrowRight className="w-4 h-4 ml-2" />
                   </Link>
                 </Button>
@@ -523,132 +675,320 @@ export default function Home() {
           </section>
         )}
 
+        {/* Sección Interactiva con Vali (La Valija Viajera): Buscador por Estado de Ánimo */}
+        <section
+          data-vali-section="mood"
+          className="w-full py-16 md:py-24 bg-background border-b border-border/60"
+        >
+          <div className="container px-4 md:px-6">
+            <RevealOnScroll>
+              <div className="rounded-3xl border border-border/80 bg-card shadow-sm overflow-hidden">
+                <div className="grid grid-cols-1 lg:grid-cols-12">
+                  {/* Left Rail: Vali Mascot + Mood Selector */}
+                  <div className="lg:col-span-7 p-6 sm:p-10 space-y-6">
+                    <div className="flex items-start gap-4">
+                      <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl bg-primary/[0.08] border border-primary/20 flex items-center justify-center shrink-0">
+                        <ValiMascotSvg size={68} mood="excited" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+                          CONOCÉ A VALI · TU VALIJA VIAJERA
+                        </p>
+                        <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold font-headline tracking-tight text-foreground">
+                          ¿No sabés a dónde ir? Te ayudo a elegir
+                        </h2>
+                      </div>
+                    </div>
+
+                    <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+                      Elegí qué plan te tienta hoy y Vali arma la valija con una salida recomendada para vos.
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {TRAVEL_MOOD_OPTIONS.map((mood) => {
+                        const Icon = MOOD_ICONS[mood.key]
+                        const isSelected = selectedMood === mood.key
+                        return (
+                          <button
+                            key={mood.key}
+                            type="button"
+                            onClick={() => {
+                              setSelectedMood(mood.key)
+                              setMoodSeed(0)
+                            }}
+                            className={cn(
+                              "flex items-start gap-3 p-4 rounded-2xl border text-left transition-all duration-200",
+                              isSelected
+                                ? "bg-primary text-primary-foreground border-primary shadow-md -translate-y-0.5"
+                                : "bg-background/70 text-foreground border-border/80 hover:border-primary/45 hover:bg-muted/40"
+                            )}
+                          >
+                            <div
+                              className={cn(
+                                "h-9 w-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5",
+                                isSelected ? "bg-white/20 text-white" : "bg-primary/10 text-primary"
+                              )}
+                            >
+                              <Icon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-headline font-bold text-sm sm:text-base leading-snug">
+                                {mood.label}
+                              </p>
+                              <p
+                                className={cn(
+                                  "text-xs mt-0.5 leading-snug",
+                                  isSelected ? "text-primary-foreground/85" : "text-muted-foreground"
+                                )}
+                              >
+                                {mood.tagline}
+                              </p>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Right Rail: Vali Live Recommendation Stage */}
+                  <div className="lg:col-span-5 p-6 sm:p-10 bg-muted/35 border-t lg:border-t-0 lg:border-l border-border/70 flex flex-col justify-between gap-6">
+                    <div className="space-y-4">
+                      <div className="rounded-2xl bg-card border border-border/75 p-4 shadow-sm">
+                        <p className="text-xs font-semibold text-primary mb-1">Vali dice:</p>
+                        <p className="text-sm text-foreground/90 leading-relaxed">
+                          &ldquo;{currentMoodOption.valiReply}&rdquo;
+                        </p>
+                      </div>
+
+                      {moodRecommendedTour ? (
+                        <div
+                          key={`${moodRecommendedTour.id}-${moodSeed}`}
+                          className="rounded-2xl border border-primary/30 bg-card p-5 space-y-3 shadow-sm ytl-pop-in"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-primary">
+                            <span className="uppercase tracking-[0.14em]">Salida recomendada</span>
+                            <span className="tabular-nums text-foreground font-bold text-sm">
+                              {moodRecommendedTour.currency === "USD" ? "U$S" : "$"}
+                              {moodRecommendedTour.price.toLocaleString("es-AR")}
+                            </span>
+                          </div>
+                          <h3 className="text-xl font-headline font-bold text-foreground leading-snug">
+                            {moodRecommendedTour.destination}
+                          </h3>
+                          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
+                            Salida:{" "}
+                            {new Date(moodRecommendedTour.date).toLocaleDateString("es-AR", {
+                              day: "numeric",
+                              month: "long",
+                              year: "numeric",
+                            })}
+                          </p>
+                          <div className="pt-2 flex flex-wrap gap-2">
+                            <Button asChild size="sm" className="flex-1 rounded-xl font-semibold ytl-btn-shine">
+                              <Link href={`/booking/${moodRecommendedTour.id}`} prefetch={false}>
+                                Ver salida y reservar
+                                <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                              </Link>
+                            </Button>
+                            {activeTours.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setMoodSeed((prev) => prev + 1)}
+                                className="rounded-xl font-semibold"
+                              >
+                                <Shuffle className="w-3.5 h-3.5 mr-1.5" />
+                                Otra idea
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-border/80 bg-card p-5 space-y-3">
+                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+                            Explorá este estilo
+                          </p>
+                          <h3 className="text-xl font-headline font-bold text-foreground">
+                            Salidas de {currentMoodOption.label}
+                          </h3>
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            Mirá todas nuestras fechas disponibles o escribinos por WhatsApp para avisarte cuando abramos nuevos cupos.
+                          </p>
+                          <Button asChild size="sm" className="w-full rounded-xl font-semibold ytl-btn-shine">
+                            <Link href={currentMoodOption.fallbackHref} prefetch={false}>
+                              Explorar salidas
+                              <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                            </Link>
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Minimal 3-step travel journey strip */}
+                    <div className="pt-4 border-t border-border/70 grid grid-cols-3 gap-3 text-xs">
+                      <div>
+                        <span className="font-headline text-primary text-sm">01.</span>
+                        <p className="font-semibold text-foreground mt-0.5">Elegí destino</p>
+                      </div>
+                      <div>
+                        <span className="font-headline text-primary text-sm">02.</span>
+                        <p className="font-semibold text-foreground mt-0.5">Reservá online</p>
+                      </div>
+                      <div>
+                        <span className="font-headline text-primary text-sm">03.</span>
+                        <p className="font-semibold text-foreground mt-0.5">Subí y disfrutá</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </RevealOnScroll>
+          </div>
+        </section>
+
         {/* Sección: Sobre Nosotros */}
         <section
-            className="w-full py-16 md:py-24"
-            style={(() => {
-                const s = generalSettings?.aboutUsStyle;
-                if (!s || !s.bgType || s.bgType === 'none') return {};
-                if (s.bgType === 'color') return s.bgColor ? { backgroundColor: s.bgColor } : {};
-                if (s.bgType === 'gradient') {
-                    const c1 = s.bgColor || 'transparent';
-                    const c3 = s.bgColorTo || 'transparent';
-                    const stops = [c1, s.bgColorMid, c3].filter(Boolean).join(', ');
-                    return { background: `linear-gradient(${s.bgDirection || 'to bottom right'}, ${stops})` };
-                }
-                return {};
-            })()}
+          data-vali-section="about"
+          className="w-full py-16 md:py-24"
+          style={(() => {
+            const s = generalSettings?.aboutUsStyle
+            if (!s || !s.bgType || s.bgType === "none") return {}
+            if (s.bgType === "color") return s.bgColor ? { backgroundColor: s.bgColor } : {}
+            if (s.bgType === "gradient") {
+              const c1 = s.bgColor || "transparent"
+              const c3 = s.bgColorTo || "transparent"
+              const stops = [c1, s.bgColorMid, c3].filter(Boolean).join(", ")
+              return { background: `linear-gradient(${s.bgDirection || "to bottom right"}, ${stops})` }
+            }
+            return {}
+          })()}
         >
-            <div className="container px-4 md:px-6">
-              <div className="grid items-center gap-12 lg:grid-cols-12">
-                  <div className="lg:col-span-7 space-y-5 animate-fade-in-up">
-                      <p
-                          className="text-xs font-semibold text-primary tracking-wide rich-text"
-                          dangerouslySetInnerHTML={{ __html: generalSettings?.aboutUsText?.badge || t('about.badge') }}
-                      />
-                      <h2
-                          className="text-3xl md:text-4xl font-bold tracking-tight font-headline text-foreground sm:text-5xl rich-text"
-                          dangerouslySetInnerHTML={{ __html: generalSettings?.aboutUsText?.title || t('about.title') }}
-                      />
-                      {generalSettings?.aboutUsText?.blocks && generalSettings.aboutUsText.blocks.length > 0 ? (
-                          <div className="space-y-3 pt-1">
-                              {generalSettings.aboutUsText.blocks.map((block: AboutUsBlock) =>
-                                  block.type === 'subtitle' ? (
-                                      <h3
-                                          key={block.id}
-                                          className="text-xl font-bold text-primary mt-5"
-                                          style={block.color ? { color: block.color } : undefined}
-                                          dangerouslySetInnerHTML={{ __html: block.text }}
-                                      />
-                                  ) : block.type === 'paragraph' ? (
-                                      <div
-                                          key={block.id}
-                                          className="text-base sm:text-lg text-muted-foreground leading-relaxed rich-text"
-                                          style={block.color ? { color: block.color } : undefined}
-                                          dangerouslySetInnerHTML={{ __html: block.text }}
-                                      />
-                                  ) : (
-                                      <div key={block.id} className="flex items-center gap-2.5 pt-1" style={block.color ? { color: block.color } : undefined}>
-                                          {block.icon && <span className="text-xl">{block.icon}</span>}
-                                          {block.text && <span className="font-medium rich-text" dangerouslySetInnerHTML={{ __html: block.text }} />}
-                                      </div>
-                                  )
-                              )}
-                          </div>
+          <div className="container px-4 md:px-6">
+            <div className="grid items-center gap-12 lg:grid-cols-12">
+              <RevealOnScroll className="lg:col-span-7 space-y-5">
+                <p
+                  className="text-xs font-semibold uppercase tracking-[0.2em] text-primary rich-text"
+                  dangerouslySetInnerHTML={{ __html: generalSettings?.aboutUsText?.badge || t("about.badge") }}
+                />
+                <h2
+                  className="text-3xl md:text-4xl font-bold tracking-tight font-headline text-foreground sm:text-5xl rich-text"
+                  dangerouslySetInnerHTML={{ __html: generalSettings?.aboutUsText?.title || t("about.title") }}
+                />
+                {generalSettings?.aboutUsText?.blocks && generalSettings.aboutUsText.blocks.length > 0 ? (
+                  <div className="space-y-3 pt-1">
+                    {generalSettings.aboutUsText.blocks.map((block: AboutUsBlock) =>
+                      block.type === "subtitle" ? (
+                        <h3
+                          key={block.id}
+                          className="text-xl font-bold text-primary mt-5"
+                          style={block.color ? { color: block.color } : undefined}
+                          dangerouslySetInnerHTML={{ __html: block.text }}
+                        />
+                      ) : block.type === "paragraph" ? (
+                        <div
+                          key={block.id}
+                          className="text-base sm:text-lg text-muted-foreground leading-relaxed rich-text"
+                          style={block.color ? { color: block.color } : undefined}
+                          dangerouslySetInnerHTML={{ __html: block.text }}
+                        />
                       ) : (
-                          <>
-                              <p className="text-base sm:text-lg text-muted-foreground leading-relaxed">
-                                  {generalSettings?.aboutUsText?.p1 || t('about.p1')}
-                              </p>
-                              <p className="text-base sm:text-lg text-muted-foreground leading-relaxed">
-                                  {generalSettings?.aboutUsText?.p2 || t('about.p2')}
-                              </p>
-                              <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                  <div className="flex items-start gap-3 p-4 rounded-xl border border-border/70 bg-card">
-                                    <PlaneIcon className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                                    <span className="text-sm font-medium text-foreground">{generalSettings?.aboutUsText?.feature1 || t('about.feature1')}</span>
-                                  </div>
-                                  <div className="flex items-start gap-3 p-4 rounded-xl border border-border/70 bg-card">
-                                    <SparklesIcon className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                                    <span className="text-sm font-medium text-foreground">{generalSettings?.aboutUsText?.feature2 || t('about.feature2')}</span>
-                                  </div>
-                              </div>
-                          </>
-                      )}
-
-                      {/* Pilares de confianza */}
-                      <div className="pt-6 border-t border-border/60 grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-                        <div className="flex items-center gap-2.5">
-                          <Bus className="w-4 h-4 text-primary shrink-0" />
-                          <span className="font-medium text-foreground/85">Unidades confortables</span>
+                        <div
+                          key={block.id}
+                          className="flex items-center gap-2.5 pt-1"
+                          style={block.color ? { color: block.color } : undefined}
+                        >
+                          {block.icon && <span className="text-xl">{block.icon}</span>}
+                          {block.text && (
+                            <span
+                              className="font-medium rich-text"
+                              dangerouslySetInnerHTML={{ __html: block.text }}
+                            />
+                          )}
                         </div>
-                        <div className="flex items-center gap-2.5">
-                          <HeartHandshake className="w-4 h-4 text-primary shrink-0" />
-                          <span className="font-medium text-foreground/85">Coordinación en viaje</span>
-                        </div>
-                        <div className="flex items-center gap-2.5">
-                          <CreditCard className="w-4 h-4 text-primary shrink-0" />
-                          <span className="font-medium text-foreground/85">Facilidades de pago</span>
-                        </div>
+                      )
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-base sm:text-lg text-muted-foreground leading-relaxed">
+                      {generalSettings?.aboutUsText?.p1 || t("about.p1")}
+                    </p>
+                    <p className="text-base sm:text-lg text-muted-foreground leading-relaxed">
+                      {generalSettings?.aboutUsText?.p2 || t("about.p2")}
+                    </p>
+                    <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="flex items-start gap-3 p-4 rounded-xl border border-border/70 bg-card/90 shadow-sm">
+                        <PlaneIcon className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                        <span className="text-sm font-medium text-foreground">
+                          {generalSettings?.aboutUsText?.feature1 || t("about.feature1")}
+                        </span>
                       </div>
-                  </div>
+                      <div className="flex items-start gap-3 p-4 rounded-xl border border-border/70 bg-card/90 shadow-sm">
+                        <SparklesIcon className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                        <span className="text-sm font-medium text-foreground">
+                          {generalSettings?.aboutUsText?.feature2 || t("about.feature2")}
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
 
-                  <div className="lg:col-span-5 relative w-full h-80 sm:h-96 lg:h-[430px] animate-fade-in-up" style={{ animationDelay: "0.2s"}}>
-                      {generalSettings?.aboutUsMedia && getDisplayUrl(generalSettings.aboutUsMedia.url) ? (
-                          generalSettings.aboutUsMedia.type === 'video' ? (
-                              <video
-                                  src={getDisplayUrl(generalSettings.aboutUsMedia.url)}
-                                  autoPlay
-                                  loop
-                                  muted
-                                  playsInline
-                                  className="w-full h-full object-cover rounded-2xl shadow-xl border border-border/50"
-                              />
-                          ) : (
-                              <Image
-                                src={getDisplayUrl(generalSettings.aboutUsMedia.url)}
-                                alt="Sobre Nosotros"
-                                className="object-cover rounded-2xl shadow-xl border border-border/50"
-                                fill
-                                loading="eager"
-                                sizes="(max-width: 768px) 100vw, 45vw"
-                                data-ai-hint="happy travelers"
-                              />
-                          )
-                      ) : (
-                          <Image
-                            src="https://placehold.co/600x400.png"
-                            alt="Grupo de amigos viajando"
-                            className="object-cover rounded-2xl shadow-xl border border-border/50"
-                            fill
-                            loading="eager"
-                            sizes="(max-width: 768px) 100vw, 45vw"
-                            data-ai-hint="friends traveling"
-                          />
-                      )}
+                {/* Pilares de confianza */}
+                <div className="pt-6 border-t border-border/60 grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                  <div className="flex items-center gap-2.5">
+                    <Bus className="w-4 h-4 text-primary shrink-0" />
+                    <span className="font-medium text-foreground/85">Unidades confortables</span>
                   </div>
-              </div>
+                  <div className="flex items-center gap-2.5">
+                    <HeartHandshake className="w-4 h-4 text-primary shrink-0" />
+                    <span className="font-medium text-foreground/85">Coordinación en viaje</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <CreditCard className="w-4 h-4 text-primary shrink-0" />
+                    <span className="font-medium text-foreground/85">Facilidades de pago</span>
+                  </div>
+                </div>
+              </RevealOnScroll>
+
+              <RevealOnScroll delayMs={120} className="lg:col-span-5">
+                <div className="relative w-full h-80 sm:h-96 lg:h-[440px] rounded-3xl overflow-hidden shadow-2xl border border-border/50 group">
+                  {generalSettings?.aboutUsMedia && getDisplayUrl(generalSettings.aboutUsMedia.url) ? (
+                    generalSettings.aboutUsMedia.type === "video" ? (
+                      <video
+                        src={getDisplayUrl(generalSettings.aboutUsMedia.url)}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Image
+                        src={getDisplayUrl(generalSettings.aboutUsMedia.url)}
+                        alt="Sobre Nosotros"
+                        className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                        fill
+                        loading="eager"
+                        sizes="(max-width: 768px) 100vw, 45vw"
+                        data-ai-hint="happy travelers"
+                      />
+                    )
+                  ) : (
+                    <Image
+                      src="/images/travel/about-travelers.jpg"
+                      alt="Grupo de viajeros disfrutando un mirador al atardecer"
+                      className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                      fill
+                      loading="eager"
+                      sizes="(max-width: 768px) 100vw, 45vw"
+                    />
+                  )}
+                </div>
+              </RevealOnScroll>
             </div>
+          </div>
         </section>
       </main>
       <SiteFooter />

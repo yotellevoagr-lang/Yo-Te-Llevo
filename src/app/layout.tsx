@@ -6,15 +6,9 @@ import { Plus_Jakarta_Sans, Lilita_One } from "next/font/google";
 import { AuthProvider } from '@/components/auth/auth-provider';
 import { ThemeProvider } from '@/components/theme-provider';
 import { I18nProvider } from '@/components/i18n-provider';
-import { FixedActionButtons } from '@/components/fixed-action-buttons';
 import { DynamicTheme } from '@/components/dynamic-theme';
-import { FirebaseMessaging } from '@/components/firebase-messaging';
-import { NotificationPermission } from '@/components/notification-permission';
-import { PageTracker } from '@/components/page-tracker';
-import { CookieConsent } from '@/components/cookie-consent';
-import { CustomScrollbar } from '@/components/custom-scrollbar';
-import { PwaServiceWorkerRegister } from '@/components/pwa-service-worker-register';
-import { DevTelemetryMonitor } from '@/components/dev-telemetry-monitor';
+import { RootDeferredWidgets } from '@/components/root-deferred-widgets';
+import { ClientPageTransition } from '@/components/client/client-page-transition';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -65,15 +59,8 @@ export default function RootLayout({
           <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="ytl-theme-client">
             <AuthProvider>
               <DynamicTheme />
-              <PwaServiceWorkerRegister />
-              <DevTelemetryMonitor />
-              <FirebaseMessaging />
-              <PageTracker />
-              <CustomScrollbar />
-              {children}
-              <FixedActionButtons />
-              <NotificationPermission />
-              <CookieConsent />
+              <ClientPageTransition>{children}</ClientPageTransition>
+              <RootDeferredWidgets />
               <Toaster />
             </AuthProvider>
           </ThemeProvider>

@@ -23,8 +23,6 @@ import {
 } from "@/components/ui/dialog";
 import {
   ArrowRight,
-  Maximize,
-  Loader2,
   Image as ImageIcon,
   Compass,
   MapPin,
@@ -45,6 +43,7 @@ import {
   Layers,
   X,
 } from "lucide-react";
+import { ClientFlyerCard } from "@/components/client/client-flyer-card";
 import {
   getAllFromCollection_client,
   getCachedCollectionSync,
@@ -70,187 +69,6 @@ import {
   openExternalSafely,
   toSafeDate,
 } from "@/lib/flyers-utils";
-
-interface FlyerCardProps {
-  flyer: Flyer;
-  tour?: Tour;
-  onOpen: (flyer: Flyer) => void;
-  onShare: (flyer: Flyer) => void;
-  onDownload: (flyer: Flyer) => void;
-  onWhatsAppInquiry: (flyer: Flyer) => void;
-  copied: boolean;
-}
-
-function ClientFlyerCard({
-  flyer,
-  tour,
-  onOpen,
-  onShare,
-  onDownload,
-  onWhatsAppInquiry,
-  copied,
-}: FlyerCardProps) {
-  const categoryLabel = tour?.category ? CATEGORY_LABELS[tour.category] : null;
-  const formattedDate = tour ? formatShortDate(tour.date) : null;
-  const formattedPrice = formatTourPrice(tour);
-  const daysLeft = getDaysUntilExpiration(flyer.validUntil);
-  const eyebrow =
-    flyer.promoLabel ||
-    (flyer.isGeneralPromotion ? "Promoción" : categoryLabel || "Novedad");
-
-  return (
-    <Card className="w-full overflow-hidden transition-all duration-300 border border-border/80 bg-card rounded-2xl group hover:shadow-xl hover:border-primary/40 hover:-translate-y-0.5 flex flex-col">
-      <CardContent className="p-0 flex flex-col flex-1">
-        <div
-          className="relative overflow-hidden aspect-[9/16] cursor-pointer bg-muted/40"
-          onClick={() => onOpen(flyer)}
-        >
-          {flyer.type === "video" ? (
-            <video
-              src={getDisplayUrl(flyer.url)}
-              autoPlay
-              muted
-              loop
-              playsInline
-              className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
-            />
-          ) : (
-            <Image
-              src={getDisplayUrl(flyer.url)}
-              alt={flyer.name || tour?.destination || "Flyer"}
-              fill
-              sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
-            />
-          )}
-
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/35 flex flex-col justify-between p-4">
-            <div className="flex items-start justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/95 drop-shadow">
-                {eyebrow}
-              </span>
-              <div className="flex items-center gap-1.5">
-                {flyer.type === "video" && (
-                  <span
-                    className="bg-black/45 backdrop-blur-md p-1.5 rounded-lg text-white"
-                    title="Video"
-                  >
-                    <Film className="w-3.5 h-3.5" />
-                  </span>
-                )}
-                <span className="bg-black/40 backdrop-blur-md p-1.5 rounded-lg text-white opacity-80 group-hover:opacity-100 transition-opacity">
-                  <Maximize className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              {daysLeft !== null && daysLeft >= 0 && daysLeft <= 4 && (
-                <p className="text-[11px] font-semibold text-amber-300 drop-shadow tabular-nums">
-                  {daysLeft === 0
-                    ? "Último día de promoción"
-                    : daysLeft === 1
-                      ? "Vence mañana"
-                      : `Válido por ${daysLeft} días`}
-                </p>
-              )}
-              {flyer.name && (
-                <p
-                  className={cn(
-                    "drop-shadow-sm leading-snug",
-                    tour
-                      ? "text-xs font-medium text-white/85 line-clamp-1"
-                      : "text-white font-headline font-bold text-lg line-clamp-2"
-                  )}
-                >
-                  {flyer.name}
-                </p>
-              )}
-              {tour && (
-                <>
-                  <p className="text-white font-headline font-bold text-lg leading-tight drop-shadow-sm">
-                    {tour.destination}
-                  </p>
-                  <p className="text-xs text-white/85 font-medium tabular-nums">
-                    {[
-                      formattedDate ? `Salida ${formattedDate}` : null,
-                      tour.nights
-                        ? `${tour.nights} ${tour.nights === 1 ? "noche" : "noches"}`
-                        : null,
-                      formattedPrice,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </>
-              )}
-              {!tour && flyer.description && (
-                <p className="text-xs text-white/80 line-clamp-2">
-                  {flyer.description}
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="p-3 bg-card border-t border-border/60 mt-auto flex items-center gap-2">
-          {tour ? (
-            <Button
-              asChild
-              size="sm"
-              className="flex-1 rounded-xl font-semibold h-9 shadow-sm"
-            >
-              <Link href={`/booking/${tour.id}`} prefetch={false}>
-                <span className="truncate">
-                  {flyer.ctaLabel || "Reservar viaje"}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 ml-1.5 shrink-0" />
-              </Link>
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="flex-1 rounded-xl font-semibold h-9"
-              onClick={() => onWhatsAppInquiry(flyer)}
-            >
-              <MessageCircle className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-              <span className="truncate">
-                {flyer.ctaLabel || "Consultar"}
-              </span>
-            </Button>
-          )}
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 rounded-xl shrink-0 text-muted-foreground hover:text-foreground"
-            title="Compartir flyer"
-            onClick={() => onShare(flyer)}
-          >
-            {copied ? (
-              <Check className="w-4 h-4 text-emerald-600" />
-            ) : (
-              <Share2 className="w-4 h-4" />
-            )}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 rounded-xl shrink-0 text-muted-foreground hover:text-foreground"
-            title="Descargar flyer"
-            onClick={() => onDownload(flyer)}
-          >
-            <Download className="w-4 h-4" />
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
 
 export default function FlyersPage() {
   const { toast } = useToast();
@@ -590,9 +408,6 @@ export default function FlyersPage() {
                           >
                             <ChevronRight className="h-5 w-5" />
                           </Button>
-                          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-black/65 backdrop-blur-sm text-white/90 text-xs font-medium px-3 py-1 rounded-full tabular-nums">
-                            {activeLightboxIndex + 1} / {lightboxPool.length}
-                          </div>
                         </>
                       )}
 
@@ -623,19 +438,26 @@ export default function FlyersPage() {
                     {/* Details & Action Rail */}
                     <div className="md:col-span-5 p-6 flex flex-col justify-between overflow-y-auto bg-card">
                       <div className="space-y-4">
-                        <DialogHeader className="text-left space-y-1.5">
-                          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-                            {[
-                              activeFlyer.promoLabel,
-                              tour?.category
-                                ? CATEGORY_LABELS[tour.category]
-                                : activeFlyer.isGeneralPromotion
-                                  ? "Promoción especial"
-                                  : "Flyer informativo",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
+                        <DialogHeader className="text-left space-y-1.5 pr-6">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                              {[
+                                activeFlyer.promoLabel,
+                                tour?.category
+                                  ? CATEGORY_LABELS[tour.category]
+                                  : activeFlyer.isGeneralPromotion
+                                    ? "Promoción especial"
+                                    : "Flyer informativo",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                            {lightboxPool.length > 1 && (
+                              <span className="text-xs font-medium text-muted-foreground tabular-nums shrink-0">
+                                {activeLightboxIndex + 1} / {lightboxPool.length}
+                              </span>
+                            )}
+                          </div>
                           <DialogTitle className="text-2xl font-bold font-headline leading-tight">
                             {tour?.destination ||
                               activeFlyer.name ||
@@ -655,6 +477,20 @@ export default function FlyersPage() {
                           <p className="text-sm text-foreground/85 leading-relaxed">
                             {activeFlyer.description}
                           </p>
+                        )}
+
+                        {!tour && !activeFlyer.description && (
+                          <div className="rounded-xl border border-border/75 bg-muted/30 p-4 space-y-2">
+                            <p className="text-sm font-semibold text-foreground">
+                              ¿Te interesa esta propuesta?
+                            </p>
+                            <p className="text-sm text-muted-foreground leading-relaxed">
+                              Escribinos por WhatsApp para consultar disponibilidad actual, puntos de embarque, señas y formas de pago vigentes.
+                            </p>
+                            <p className="text-xs text-muted-foreground pt-1">
+                              Atención personalizada · Cupos limitados · Podés descargar o compartir esta placa.
+                            </p>
+                          </div>
                         )}
 
                         {tour && (
@@ -902,16 +738,23 @@ export default function FlyersPage() {
 
           {/* Gallery Body */}
           {isLoading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
               {Array.from({ length: 8 }).map((_, i) => (
                 <div
                   key={i}
                   className="rounded-2xl overflow-hidden border border-border/60 bg-card animate-pulse"
                 >
-                  <div className="aspect-[9/16] bg-muted/60" />
-                  <div className="p-3 flex gap-2">
-                    <div className="h-9 flex-1 rounded-xl bg-muted/60" />
-                    <div className="h-9 w-9 rounded-xl bg-muted/60" />
+                  <div className="aspect-[4/5] bg-muted/60" />
+                  <div className="p-4 space-y-3 border-t border-border/50">
+                    <div className="space-y-1.5">
+                      <div className="h-4 w-3/4 rounded-md bg-muted/70" />
+                      <div className="h-3 w-1/2 rounded-md bg-muted/50" />
+                    </div>
+                    <div className="flex gap-2 pt-1">
+                      <div className="h-9 flex-1 rounded-xl bg-muted/60" />
+                      <div className="h-9 w-9 rounded-xl bg-muted/60" />
+                      <div className="h-9 w-9 rounded-xl bg-muted/60" />
+                    </div>
                   </div>
                 </div>
               ))}
@@ -947,12 +790,13 @@ export default function FlyersPage() {
               </CardContent>
             </Card>
           ) : effectiveLayoutMode === "grid" ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-              {displayedFlyers.map((flyer) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              {displayedFlyers.map((flyer, idx) => (
                 <ClientFlyerCard
                   key={flyer.id}
                   flyer={flyer}
                   tour={flyer.tourId ? tourMap[flyer.tourId] : undefined}
+                  priority={idx < 4}
                   onOpen={handleOpenFlyer}
                   onShare={handleShare}
                   onDownload={handleDownload}
@@ -979,11 +823,12 @@ export default function FlyersPage() {
                       {groupedSections.promos.length === 1 ? "flyer" : "flyers"}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                    {groupedSections.promos.map((flyer) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                    {groupedSections.promos.map((flyer, idx) => (
                       <ClientFlyerCard
                         key={flyer.id}
                         flyer={flyer}
+                        priority={idx < 4}
                         onOpen={handleOpenFlyer}
                         onShare={handleShare}
                         onDownload={handleDownload}
@@ -995,7 +840,7 @@ export default function FlyersPage() {
                 </section>
               )}
 
-              {groupedSections.tripGroups.map(({ tour, items }) => {
+              {groupedSections.tripGroups.map(({ tour, items }, groupIdx) => {
                 const shortDate = formatShortDate(tour.date);
                 const priceText = formatTourPrice(tour);
                 return (
@@ -1035,12 +880,13 @@ export default function FlyersPage() {
                         <ArrowRight className="w-3.5 h-3.5" />
                       </Link>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                      {items.map((flyer) => (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                      {items.map((flyer, idx) => (
                         <ClientFlyerCard
                           key={flyer.id}
                           flyer={flyer}
                           tour={tour}
+                          priority={groupIdx === 0 && groupedSections.promos.length === 0 && idx < 4}
                           onOpen={handleOpenFlyer}
                           onShare={handleShare}
                           onDownload={handleDownload}
@@ -1064,11 +910,16 @@ export default function FlyersPage() {
                       {groupedSections.other.length === 1 ? "flyer" : "flyers"}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                    {groupedSections.other.map((flyer) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                    {groupedSections.other.map((flyer, idx) => (
                       <ClientFlyerCard
                         key={flyer.id}
                         flyer={flyer}
+                        priority={
+                          groupedSections.promos.length === 0 &&
+                          groupedSections.tripGroups.length === 0 &&
+                          idx < 4
+                        }
                         onOpen={handleOpenFlyer}
                         onShare={handleShare}
                         onDownload={handleDownload}

@@ -82,6 +82,10 @@ const OfflineDevicesPanel = dynamic(
     () => import("@/components/admin/settings/offline-devices-panel").then((m) => m.OfflineDevicesPanel),
     { ssr: false }
 );
+const AgencyOperationsPanel = dynamic(
+    () => import("@/components/admin/settings/agency-operations-panel").then((m) => m.AgencyOperationsPanel),
+    { ssr: false }
+);
 import { SecretDevTrigger } from "@/components/admin/settings/secret-dev-trigger"
 
 const fileToDataUrl = (file: File): Promise<string> => {
@@ -268,6 +272,7 @@ export default function SettingsPage() {
         "branding",
         "trips-carousel",
         "main-settings",
+        "agency-ops",
         "contact",
         "security",
         "offline-devices",
@@ -2179,6 +2184,29 @@ export default function SettingsPage() {
                             onSavePolicies={handleSaveSecurityPolicies}
                             isSaving={isSaving}
                             activeNotifHighlight={notifTarget.highlight}
+                        />
+                    </AccordionContent>
+                 </Card>
+            </AccordionItem>
+            )}
+
+            {matchesSection("modulos menu simple simplificar whatsapp plantillas mensajes recordatorio senas reservas pendientes alerta") && (
+            <AccordionItem value="agency-ops" data-notif-target="settings:agency-ops" className="border-b-0">
+                 <Card>
+                    <AccordionTrigger className="w-full px-6 text-left hover:no-underline">
+                        <div className="flex items-center justify-between w-full pr-4 gap-2">
+                            <span className="text-lg sm:text-xl font-semibold flex items-center gap-2.5">
+                                <Sliders className="w-5 h-5 text-primary shrink-0" /> Módulos, Plantillas WhatsApp y Alertas
+                            </span>
+                            <span className="hidden sm:inline text-xs text-muted-foreground font-normal">
+                                Menú simple · Mensajes · Reservas sin seña
+                            </span>
+                        </div>
+                    </AccordionTrigger>
+                    <AccordionContent className="p-6 pt-2">
+                        <AgencyOperationsPanel
+                            generalSettings={generalSettings}
+                            onSettingsUpdated={(updated) => setGeneralSettings(updated)}
                         />
                     </AccordionContent>
                  </Card>

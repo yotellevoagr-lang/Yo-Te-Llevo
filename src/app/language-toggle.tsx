@@ -12,7 +12,7 @@ import {
 import { Check, Globe } from "lucide-react"
 import { LANGUAGE_STORAGE_KEY } from "@/components/i18n-provider"
 
-export function LanguageToggle() {
+export function LanguageToggle({ inverted = false }: { inverted?: boolean } = {}) {
   const { i18n, t } = useTranslation()
   const isSpanish = !i18n.language || i18n.language.startsWith("es")
   const currentCode = isSpanish ? "ES" : "EN"
@@ -35,11 +35,15 @@ export function LanguageToggle() {
         <Button
           variant="ghost"
           size="sm"
-          className="h-9 px-2.5 gap-1.5 rounded-xl font-semibold text-xs"
+          className={
+            inverted
+              ? "h-9 px-2.5 gap-1.5 rounded-xl font-semibold text-xs text-white/95 hover:text-white hover:bg-white/15"
+              : "h-9 px-2.5 gap-1.5 rounded-xl font-semibold text-xs"
+          }
           aria-label={t("language.change", isSpanish ? "Cambiar idioma" : "Change language")}
           title={t("language.change", isSpanish ? "Cambiar idioma" : "Change language")}
         >
-          <Globe className="h-4 w-4 text-primary/90" />
+          <Globe className={inverted ? "h-4 w-4 text-rose-300" : "h-4 w-4 text-primary/90"} />
           <span data-no-translate="true" className="tracking-wide">{currentCode}</span>
         </Button>
       </DropdownMenuTrigger>

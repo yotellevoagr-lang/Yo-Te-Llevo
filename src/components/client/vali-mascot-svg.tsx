@@ -1,0 +1,562 @@
+"use client";
+
+import React, { useId } from "react";
+import { cn } from "@/lib/utils";
+import type { ValiMood } from "@/lib/client-experience-utils";
+
+export interface ValiMascotSvgProps {
+  mood?: ValiMood | "giggle" | "error";
+  size?: number;
+  /** Legacy pixel eye offset (automatically converted to normalized look vector if lookX/lookY omitted) */
+  eyeOffset?: { x: number; y: number };
+  /** Normalized 2.5D Yeti-style head/face/eye look vector (-1 to +1) */
+  lookX?: number;
+  lookY?: number;
+  /** True wheel rotation angle in degrees (driven by rolling physics!) */
+  wheelAngle?: number;
+  /** Dynamic body lean in degrees while rolling */
+  leanDeg?: number;
+  /** Dynamic Pixar squash & stretch */
+  squashX?: number;
+  squashY?: number;
+  /** Speed intensity (0..1) for subtle rolling motion trails */
+  speedRatio?: number;
+  /** Iconic Yeti privacy pose: articulated arms cover eyes tightly */
+  coverEyes?: boolean;
+  /** Playful Easter egg: lowers left mitten slightly to peek one eye while covering! */
+  peekOneEye?: boolean;
+  /** Triggers playful Yeti head-shake on auth error */
+  shake?: boolean;
+  /** Triggers celebratory hop */
+  hop?: boolean;
+  className?: string;
+  animateFloat?: boolean;
+}
+
+function clampVal(v: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, v));
+}
+
+/**
+ * "Vali" 2.0 — Articulated 2.5D Studio Character Rig inspired by Max the Tax Yeti.
+ * Features depth-layered head/body parallax, expressive floating eyebrows, glossy dual-catchlight
+ * tracking eyes, articulated leather-strap arms & cream mittens (waving, anticipating, celebrating,
+ * covering eyes for password privacy, and peeking one eye!), and physics-driven spinning 4-spoke wheels.
+ */
+export function ValiMascotSvg({
+  mood = "waving",
+  size = 76,
+  eyeOffset,
+  lookX,
+  lookY,
+  wheelAngle = 0,
+  leanDeg = 0,
+  squashX = 1,
+  squashY = 1,
+  speedRatio = 0,
+  coverEyes = false,
+  peekOneEye = false,
+  shake = false,
+  hop = false,
+  className,
+  animateFloat = true,
+}: ValiMascotSvgProps) {
+  const uid = useId().replace(/:/g, "");
+  const bodyGradId = `valiBody_${uid}`;
+  const rimGradId = `valiRim_${uid}`;
+  const glossId = `valiGloss_${uid}`;
+  const leatherId = `valiLeather_${uid}`;
+  const handleChromeId = `valiChrome_${uid}`;
+  const brassId = `valiBrass_${uid}`;
+  const facePlateId = `valiFacePlate_${uid}`;
+
+  // Resolve normalized -1..+1 look vector
+  const nx = clampVal(
+    lookX !== undefined ? lookX : eyeOffset ? eyeOffset.x / 2.2 : 0,
+    -1,
+    1
+  );
+  const ny = clampVal(
+    lookY !== undefined ? lookY : eyeOffset ? eyeOffset.y / 1.8 : 0,
+    -1,
+    1
+  );
+
+  const isPrivacy = coverEyes || mood === "privacy";
+  const isRelieved = !isPrivacy && mood === "relieved";
+  const isPeeking = !isPrivacy && mood === "peeking";
+  const isGiggle = !isPrivacy && mood === "giggle";
+  const isError = !isPrivacy && mood === "error";
+  const isCelebrating = !isPrivacy && (mood === "celebrating" || mood === "excited" || isGiggle);
+  const isWaving = !isPrivacy && mood === "waving";
+  const isRolling = !isPrivacy && (mood === "rolling" || speedRatio > 0.22);
+
+  // 2.5D Parallax offsets (Yeti head-turn illusion!)
+  const backShiftX = -nx * 2.8;
+  const backShiftY = -ny * 1.4;
+  const bodyShiftX = nx * 1.8;
+  const bodyTilt = clampVal(nx * 4.5 + leanDeg, -18, 18);
+  const faceShiftX = (isPrivacy ? (peekOneEye ? 1.5 : -2.8) : nx * 6.8);
+  const faceShiftY = (isPrivacy ? -1.2 : ny * 4.4);
+  const pupilX = clampVal(isPrivacy && peekOneEye ? 1.4 : nx * 3.8, -4.0, 4.0);
+  const pupilY = clampVal(isPrivacy && peekOneEye ? 0.8 : ny * 2.9, -3.1, 3.1);
+
+  const leftArmPose = isPrivacy
+    ? peekOneEye
+      ? "translate(15px, -8px) rotate(-14deg)"
+      : "translate(26px, -23px) rotate(-20deg)"
+    : isCelebrating
+      ? "translate(-3px, -22px) rotate(36deg)"
+      : isPeeking
+        ? "translate(11px, -6px) rotate(-14deg)"
+        : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
+
+  const rightArmPose = isPrivacy
+    ? "translate(-26px, -23px) rotate(20deg)"
+    : isCelebrating
+      ? "translate(3px, -22px) rotate(-36deg)"
+      : isWaving
+        ? "translate(4px, -20px) rotate(-42deg)"
+        : isPeeking
+          ? "translate(-11px, -6px) rotate(14deg)"
+          : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 140 144"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label={
+        isPrivacy
+          ? "Vali tapándose los ojos para respetar tu privacidad"
+          : "Vali, la valija viajera de YO TE LLEVO"
+      }
+      data-vali-mood={isPrivacy ? (peekOneEye ? "privacy-peek" : "privacy") : mood}
+      className={cn("select-none overflow-visible", className)}
+    >
+      <defs>
+        <linearGradient id={bodyGradId} x1="26" y1="34" x2="114" y2="122" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="color-mix(in srgb, hsl(var(--primary)) 92%, #ffffff)" />
+          <stop offset="52%" stopColor="hsl(var(--primary))" />
+          <stop offset="100%" stopColor="color-mix(in srgb, hsl(var(--primary)) 68%, #1e1b4b)" />
+        </linearGradient>
+        <linearGradient id={rimGradId} x1="24" y1="36" x2="116" y2="118" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="rgba(255,255,255,0.65)" />
+          <stop offset="50%" stopColor="rgba(255,255,255,0.16)" />
+          <stop offset="100%" stopColor="rgba(15,23,42,0.35)" />
+        </linearGradient>
+        <linearGradient id={glossId} x1="34" y1="36" x2="88" y2="76" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.44" />
+          <stop offset="65%" stopColor="#ffffff" stopOpacity="0.08" />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={leatherId} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#d97706" />
+          <stop offset="48%" stopColor="#f59e0b" />
+          <stop offset="100%" stopColor="#92400e" />
+        </linearGradient>
+        <linearGradient id={handleChromeId} x1="48" y1="10" x2="92" y2="38" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#e2e8f0" />
+          <stop offset="45%" stopColor="#64748b" />
+          <stop offset="100%" stopColor="#1e293b" />
+        </linearGradient>
+        <linearGradient id={brassId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fef08a" />
+          <stop offset="60%" stopColor="#f59e0b" />
+          <stop offset="100%" stopColor="#b45309" />
+        </linearGradient>
+        <radialGradient id={facePlateId} cx="50%" cy="42%" r="55%">
+          <stop offset="0%" stopColor="rgba(255,255,255,0.16)" />
+          <stop offset="100%" stopColor="rgba(255,255,255,0)" />
+        </radialGradient>
+      </defs>
+
+      {/* Soft grounded contact shadow */}
+      <ellipse
+        cx="70"
+        cy="134"
+        rx={clampVal(34 * squashX, 24, 42)}
+        ry="5.5"
+        fill="rgba(15, 23, 42, 0.24)"
+        className={animateFloat && !isRolling ? "ytl-vali-shadow" : undefined}
+      />
+
+      {/* Dynamic rolling dust/wind trails when moving fast */}
+      {isRolling && (
+        <g opacity={clampVal(0.35 + speedRatio * 0.65, 0.4, 0.95)} className="ytl-vali-dust">
+          <circle cx={leanDeg >= 0 ? 18 : 122} cy="126" r="3.4" fill="hsl(var(--primary) / 0.35)" />
+          <circle cx={leanDeg >= 0 ? 10 : 130} cy="121" r="2.2" fill="hsl(var(--primary) / 0.25)" />
+          <path
+            d={leanDeg >= 0 ? "M7 104H20M11 112H22" : "M120 104H133M118 112H129"}
+            stroke="hsl(var(--primary))"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            opacity="0.6"
+          />
+        </g>
+      )}
+
+      {/* Main Articulated Rig Group (float + shake + hop + physics lean + squash/stretch) */}
+      <g
+        className={cn(
+          animateFloat && !isRolling && "ytl-vali-float",
+          shake && "ytl-vali-shake",
+          hop && "ytl-vali-hop"
+        )}
+        style={{ transformOrigin: "70px 128px" }}
+      >
+        <g
+          style={{
+            transform: `translate(${bodyShiftX}px, 0px) rotate(${bodyTilt}deg) scale(${squashX}, ${squashY})`,
+            transformOrigin: "70px 124px",
+            transition: isRolling ? "none" : "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
+        >
+          {/* BACK DEPTH LAYER: Brushed-Chrome Telescopic Handle + Boarding Pass Tag */}
+          <g
+            style={{
+              transform: `translate(${backShiftX}px, ${backShiftY}px)`,
+              transition: isRolling ? "none" : "transform 160ms ease-out",
+            }}
+          >
+            {/* Inner chrome rail shadow */}
+            <path
+              d="M52 38V19C52 15.1 55.1 12 59 12H81C84.9 12 88 15.1 88 19V38"
+              stroke={`url(#${handleChromeId})`}
+              strokeWidth="6.2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M53 35V19C53 16.2 55.2 14 58 14H82"
+              stroke="rgba(255,255,255,0.45)"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            {/* Sculpted ergonomic handle grip */}
+            <rect x="55" y="9" width="30" height="8.5" rx="4.25" fill="#0f172a" />
+            <rect x="59" y="11.2" width="22" height="2.4" rx="1.2" fill="#64748b" />
+
+            {/* Waving yellow luggage boarding tag */}
+            <g className="ytl-vali-tag" style={{ transformOrigin: "88px 25px" }}>
+              <line x1="88" y1="24" x2="104" y2="18" stroke="#f59e0b" strokeWidth="2.4" strokeLinecap="round" />
+              <g transform="translate(101 10) rotate(14)">
+                <rect width="23" height="14" rx="4" fill="#fef3c7" stroke="#d97706" strokeWidth="1.6" />
+                <circle cx="5" cy="7" r="1.8" fill="#d97706" />
+                <path d="M10 5.2H19M10 8.8H16.5" stroke="#b45309" strokeWidth="1.6" strokeLinecap="round" />
+              </g>
+            </g>
+          </g>
+
+          {/* SPINNING 360° CASTER WHEELS (Real spoke rotation driven by wheelAngle!) */}
+          <g>
+            {/* Left wheel fork */}
+            <rect x="42" y="114" width="11" height="7" rx="3" fill="#334155" />
+            <g transform={`translate(47.5 123) rotate(${wheelAngle})`}>
+              <circle cx="0" cy="0" r="7.5" fill="#0f172a" stroke="#334155" strokeWidth="1.6" />
+              <line x1="-4.5" y1="0" x2="4.5" y2="0" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+              <line x1="0" y1="-4.5" x2="0" y2="4.5" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+              <circle cx="0" cy="0" r="2.2" fill="#e2e8f0" />
+            </g>
+
+            {/* Right wheel fork */}
+            <rect x="87" y="114" width="11" height="7" rx="3" fill="#334155" />
+            <g transform={`translate(92.5 123) rotate(${wheelAngle})`}>
+              <circle cx="0" cy="0" r="7.5" fill="#0f172a" stroke="#334155" strokeWidth="1.6" />
+              <line x1="-4.5" y1="0" x2="4.5" y2="0" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+              <line x1="0" y1="-4.5" x2="0" y2="4.5" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+              <circle cx="0" cy="0" r="2.2" fill="#e2e8f0" />
+            </g>
+          </g>
+
+          {/* MAIN VOLUMETRIC HARDSHELL SUITCASE BODY */}
+          <rect
+            x="25"
+            y="35"
+            width="90"
+            height="84"
+            rx="22"
+            fill={`url(#${bodyGradId})`}
+            stroke={`url(#${rimGradId})`}
+            strokeWidth="2.4"
+          />
+
+          {/* Subtle molded suitcase ribs for 3D sculptural depth */}
+          <rect x="46" y="42" width="3.5" height="70" rx="1.75" fill="rgba(255,255,255,0.09)" />
+          <rect x="90.5" y="42" width="3.5" height="70" rx="1.75" fill="rgba(255,255,255,0.09)" />
+
+          {/* Glossy curved top highlight */}
+          <path
+            d="M46 37H94C104.5 37 113 45.5 113 56V62C88 70 52 67 27 55V56C27 45.5 35.5 37 46 37Z"
+            fill={`url(#${glossId})`}
+          />
+
+          {/* Bottom ambient grounding shadow inside shell */}
+          <path
+            d="M27 98C27 109.5 36.2 118 47.5 118H92.5C103.8 118 113 109.5 113 98V101C113 111 104 118.5 93 118.5H47C36 118.5 27 111 27 101V98Z"
+            fill="rgba(15,23,42,0.22)"
+          />
+
+          {/* Reinforced stitched corner bumpers */}
+          <path d="M25 54C25 43.5 33.5 35 44 35H46V46C46 50.4 42.4 54 38 54H25Z" fill="#78350f" fillOpacity="0.48" />
+          <path d="M115 54C115 43.5 106.5 35 96 35H94V46C94 50.4 97.6 54 102 54H115Z" fill="#78350f" fillOpacity="0.48" />
+
+          {/* Vertical Stitched Caramel Leather Straps + Specular Brass Buckles */}
+          <g style={{ transform: `translateX(${nx * 1.4}px)`, transition: isRolling ? "none" : "transform 160ms ease-out" }}>
+            <rect x="35.5" y="35" width="7.5" height="84" fill={`url(#${leatherId})`} fillOpacity="0.95" />
+            <rect x="97" y="35" width="7.5" height="84" fill={`url(#${leatherId})`} fillOpacity="0.95" />
+            {/* Tiny leather stitching */}
+            <line x1="39.25" y1="38" x2="39.25" y2="116" stroke="#fde68a" strokeWidth="0.9" strokeDasharray="3 3.5" opacity="0.65" />
+            <line x1="100.75" y1="38" x2="100.75" y2="116" stroke="#fde68a" strokeWidth="0.9" strokeDasharray="3 3.5" opacity="0.65" />
+            {/* Brass buckles */}
+            <rect x="33.5" y="51" width="11.5" height="7.5" rx="2.5" fill={`url(#${brassId})`} stroke="#92400e" strokeWidth="1.3" />
+            <rect x="95" y="51" width="11.5" height="7.5" rx="2.5" fill={`url(#${brassId})`} stroke="#92400e" strokeWidth="1.3" />
+          </g>
+
+          {/* Dimensional Travel Stickers */}
+          <g transform="translate(27 89) rotate(-11)">
+            <circle cx="10" cy="10" r="9.5" fill="#fef08a" stroke="#ffffff" strokeWidth="1.7" />
+            <path d="M4.8 13L9 7.4L12.3 11.4L14.4 9L16.5 13H4.8Z" fill="#0d9488" />
+            <circle cx="14" cy="5.8" r="1.9" fill="#f97316" />
+          </g>
+          <g transform="translate(95 92) rotate(13)">
+            <rect x="0" y="0" width="18" height="13.5" rx="3.5" fill="#e0f2fe" stroke="#ffffff" strokeWidth="1.6" />
+            <path d="M3.2 9.4C5.4 7.2 7.8 7.2 10 9.4C12.2 7.2 14.2 7.2 15.6 8.3" stroke="#0284c7" strokeWidth="1.7" strokeLinecap="round" />
+            <circle cx="6.2" cy="4.6" r="1.6" fill="#f59e0b" />
+          </g>
+
+          {/* 2.5D YETI-STYLE EXPRESSIVE FACE LAYER (Parallax head-turn toward cursor or typed text!) */}
+          <g
+            style={{
+              transform: `translate(${faceShiftX}px, ${faceShiftY}px)`,
+              transition: isRolling ? "none" : "transform 130ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }}
+          >
+            {/* Soft face plate glow */}
+            <ellipse cx="70" cy="76" rx="28" ry="22" fill={`url(#${facePlateId})`} />
+
+            {/* Rosy Cheeks */}
+            <ellipse
+              cx="49"
+              cy="84.5"
+              rx={isPrivacy || isGiggle ? 6.2 : 4.8}
+              ry={isPrivacy || isGiggle ? 3.5 : 2.6}
+              fill={isPrivacy || isGiggle ? "#fb7185" : "#fda4af"}
+              fillOpacity={isPrivacy || isGiggle ? 0.92 : 0.68}
+            />
+            <ellipse
+              cx="91"
+              cy="84.5"
+              rx={isPrivacy || isGiggle ? 6.2 : 4.8}
+              ry={isPrivacy || isGiggle ? 3.5 : 2.6}
+              fill={isPrivacy || isGiggle ? "#fb7185" : "#fda4af"}
+              fillOpacity={isPrivacy || isGiggle ? 0.92 : 0.68}
+            />
+
+            {/* Expressive Articulated Eyebrows */}
+            {!isPrivacy && (
+              <g>
+                {isError ? (
+                  <>
+                    <path d="M49 62.5L60 65.5" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" />
+                    <path d="M91 62.5L80 65.5" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" />
+                  </>
+                ) : isPeeking || mood === "curious" ? (
+                  <>
+                    <path d="M49 61.5C52 58.5 57.5 58.5 60.5 60.5" stroke="#ffffff" strokeWidth="2.8" strokeLinecap="round" />
+                    <path d="M79.5 62.5C82.5 61 88 61.5 91 63" stroke="#ffffff" strokeWidth="2.8" strokeLinecap="round" />
+                  </>
+                ) : isCelebrating ? (
+                  <>
+                    <path d="M49 59.5C52.5 56 57.5 56 61 59.5" stroke="#ffffff" strokeWidth="2.9" strokeLinecap="round" />
+                    <path d="M79 59.5C82.5 56 87.5 56 91 59.5" stroke="#ffffff" strokeWidth="2.9" strokeLinecap="round" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M50 61.5C53 59.2 57.5 59.2 60.5 61.2" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.92" />
+                    <path d="M79.5 61.2C82.5 59.2 87 59.2 90 61.5" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.92" />
+                  </>
+                )}
+              </g>
+            )}
+
+            {/* Glossy Pixar/Yeti Eyes */}
+            {isRelieved || isGiggle ? (
+              <g>
+                <path d="M49 74C52.5 68 59.5 68 63 74" stroke="#ffffff" strokeWidth="3.6" strokeLinecap="round" />
+                <path d="M77 74C80.5 68 87.5 68 91 74" stroke="#ffffff" strokeWidth="3.6" strokeLinecap="round" />
+              </g>
+            ) : (
+              <g className={isPrivacy ? undefined : "ytl-vali-eyes"} style={{ transformOrigin: "70px 73px" }}>
+                {/* Left Eye */}
+                <circle cx="56" cy="73.5" r="8.2" fill="#ffffff" />
+                <circle cx={56 + pupilX * 0.72} cy={73.5 + pupilY * 0.72} r="4.9" fill="#1e293b" />
+                <circle cx={56 + pupilX} cy={73.5 + pupilY} r="3.4" fill="#020617" />
+                <circle cx={54 + pupilX * 0.55} cy={71 + pupilY * 0.55} r="1.9" fill="#ffffff" />
+                <circle cx={58.2 + pupilX * 0.45} cy={75.8 + pupilY * 0.45} r="0.95" fill="#ffffff" opacity="0.85" />
+
+                {/* Right Eye */}
+                <circle cx="84" cy="73.5" r="8.2" fill="#ffffff" />
+                <circle cx={84 + pupilX * 0.72} cy={73.5 + pupilY * 0.72} r="4.9" fill="#1e293b" />
+                <circle cx={84 + pupilX} cy={73.5 + pupilY} r="3.4" fill="#020617" />
+                <circle cx={82 + pupilX * 0.55} cy={71 + pupilY * 0.55} r="1.9" fill="#ffffff" />
+                <circle cx={86.2 + pupilX * 0.45} cy={75.8 + pupilY * 0.45} r="0.95" fill="#ffffff" opacity="0.85" />
+
+                {/* Playful squinting upper eyelids when password field focused while masked */}
+                {isPeeking && (
+                  <>
+                    <path d="M47.5 68.5Q56 66 64.5 69" stroke="#0f172a" strokeWidth="2.8" strokeLinecap="round" />
+                    <path d="M75.5 69Q84 66 92.5 68.5" stroke="#0f172a" strokeWidth="2.8" strokeLinecap="round" />
+                  </>
+                )}
+              </g>
+            )}
+
+            {/* Expressive Mouth */}
+            {isPrivacy ? (
+              <ellipse
+                cx="70"
+                cy="88.5"
+                rx={peekOneEye ? 4.2 : 3.6}
+                ry={peekOneEye ? 3.2 : 4.5}
+                fill="#0f172a"
+                stroke="#ffffff"
+                strokeWidth="2"
+              />
+            ) : isError ? (
+              <path
+                d="M61 90C64 87 67 91 70 88.5C73 86 76 90 79 88"
+                stroke="#ffffff"
+                strokeWidth="3"
+                strokeLinecap="round"
+                fill="none"
+              />
+            ) : isCelebrating || isRelieved ? (
+              <g>
+                <path
+                  d="M59.5 84.5C62 93.5 78 93.5 80.5 84.5Z"
+                  fill="#0f172a"
+                  stroke="#ffffff"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+                {/* Cute pink tongue inside joyful grin */}
+                <path
+                  d="M65.5 90.2C67.5 87.6 72.5 87.6 74.5 90.2C72.5 92.1 67.5 92.1 65.5 90.2Z"
+                  fill="#fb7185"
+                />
+              </g>
+            ) : isPeeking || mood === "curious" ? (
+              <path
+                d="M62.5 87.5C66.5 90 73.5 89 77 85"
+                stroke="#ffffff"
+                strokeWidth="3.1"
+                strokeLinecap="round"
+              />
+            ) : (
+              <path
+                d="M61 85.5C64.2 91.5 75.8 91.5 79 85.5"
+                stroke="#ffffff"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+              />
+            )}
+          </g>
+
+          {/* ARTICULATED LEATHER-STRAP ARMS & CREAM MITTENS (Yeti-style living hands!) */}
+          {/* Left Arm + Mitten */}
+          <g
+            style={{
+              transform: leftArmPose,
+              transformOrigin: "26px 84px",
+              transition: "transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+            }}
+          >
+            <path
+              d="M26 83C19 86 17 95 22 100"
+              stroke="#b45309"
+              strokeWidth="7.2"
+              strokeLinecap="round"
+            />
+            <g transform="translate(13 91) rotate(-14)">
+              <rect
+                x="0"
+                y="0"
+                width="19"
+                height="15"
+                rx="7.5"
+                fill="#fef3c7"
+                stroke="#b45309"
+                strokeWidth="2.2"
+              />
+              <path d="M5.5 4.2V10.5M9.5 3.6V11M13.5 4.4V10.5" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
+            </g>
+          </g>
+
+          {/* Right Arm + Mitten */}
+          <g
+            className={isWaving ? "ytl-vali-wave-arm" : undefined}
+            style={{
+              transform: rightArmPose,
+              transformOrigin: "114px 84px",
+              transition: "transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+            }}
+          >
+            <path
+              d="M114 83C121 86 123 95 118 100"
+              stroke="#b45309"
+              strokeWidth="7.2"
+              strokeLinecap="round"
+            />
+            <g transform="translate(108 91) rotate(14)">
+              <rect
+                x="0"
+                y="0"
+                width="19"
+                height="15"
+                rx="7.5"
+                fill="#fef3c7"
+                stroke="#b45309"
+                strokeWidth="2.2"
+              />
+              <path d="M5.5 4.4V10.5M9.5 3.6V11M13.5 4.2V10.5" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
+            </g>
+          </g>
+
+          {/* PRIVACY GOLDEN PADLOCK BADGE */}
+          {isPrivacy && (
+            <g transform="translate(10 22)" className="ytl-pop-in">
+              <circle cx="11" cy="11" r="11" fill="#0f172a" stroke="#fbbf24" strokeWidth="1.8" />
+              <path
+                d="M7.8 10.5V8.6C7.8 6.8 9.2 5.4 11 5.4C12.8 5.4 14.2 6.8 14.2 8.6V10.5"
+                stroke="#fbbf24"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <rect x="6.7" y="10.2" width="8.6" height="6.4" rx="1.8" fill="#fbbf24" />
+            </g>
+          )}
+
+          {/* CELEBRATORY / GIGGLE SPARKLES */}
+          {!isPrivacy && (isCelebrating || isWaving || isRelieved) && (
+            <g className="ytl-vali-spark">
+              <path
+                d="M16 26L18 31.2L23.2 33.2L18 35.2L16 40.4L14 35.2L8.8 33.2L14 31.2L16 26Z"
+                fill="#fbbf24"
+              />
+              <circle cx="124" cy="44" r="2.8" fill="#fde047" />
+              {isGiggle && (
+                <path
+                  d="M120 20L121.5 24L125.5 25.5L121.5 27L120 31L118.5 27L114.5 25.5L118.5 24L120 20Z"
+                  fill="#f43f5e"
+                />
+              )}
+            </g>
+          )}
+        </g>
+      </g>
+    </svg>
+  );
+}

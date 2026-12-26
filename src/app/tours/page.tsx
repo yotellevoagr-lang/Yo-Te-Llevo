@@ -1,5 +1,6 @@
 "use client"
 import { useMemo, useState, useEffect } from 'react';
+import Image from 'next/image';
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { TourCard, TourCardSkeleton } from "@/components/tour-card"
@@ -12,6 +13,38 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { RevealOnScroll } from '@/components/client/reveal-on-scroll';
+import { ValiMascotSvg } from '@/components/client/vali-mascot-svg';
+
+const CATEGORY_HORIZON_META: Record<
+  'all' | TourCategory,
+  { image: string; eyebrow: string; title: string; subtitle: string }
+> = {
+  all: {
+    image: '/images/travel/hero-horizon.jpg',
+    eyebrow: 'CATÁLOGO DE SALIDAS GRUPALES',
+    title: 'Todos Nuestros Viajes',
+    subtitle: 'Explorá el catálogo completo o elegí entre Miniturismo, Nacional e Internacional para encontrar tu próxima experiencia.',
+  },
+  miniturismo: {
+    image: '/images/travel/cat-miniturismo.jpg',
+    eyebrow: 'ESCAPADAS CORTAS Y TRASLADOS',
+    title: 'Miniturismo',
+    subtitle: 'Termas, recitales y salidas de fin de semana para desconectar cerca sin complicaciones.',
+  },
+  nacional: {
+    image: '/images/travel/cat-nacional.jpg',
+    eyebrow: 'POR TODA ARGENTINA',
+    title: 'Viajes Nacionales',
+    subtitle: 'Patagonia, Cataratas, Norte y Sierras con bus confortable, alojamiento y coordinación permanente.',
+  },
+  internacional: {
+    image: '/images/travel/cat-internacional.jpg',
+    eyebrow: 'DESTINOS DEL MUNDO',
+    title: 'Viajes Internacionales',
+    subtitle: 'Playas paradisíacas, Brasil y circuitos internacionales organizados de principio a fin.',
+  },
+};
 
 export default function ToursPage() {
   const [tours, setTours] = useState<Tour[]>([]);
@@ -237,12 +270,14 @@ export default function ToursPage() {
     
     if (filteredAndSortedTours.length === 0) {
       return (
-         <div className="col-span-full flex flex-col items-center justify-center py-20 px-4 text-center border border-dashed border-border/80 rounded-2xl bg-card/60">
-          <Filter className="w-10 h-10 text-muted-foreground/60 mb-3"/>
-          <p className="text-lg font-headline font-bold">No se encontraron viajes en esta sección</p>
+         <div className="col-span-full flex flex-col items-center justify-center py-16 px-4 text-center border border-dashed border-border/80 rounded-2xl bg-card/70">
+          <div className="mb-3">
+            <ValiMascotSvg size={64} mood="curious" />
+          </div>
+          <p className="text-lg font-headline font-bold">Todavía no encontramos viajes en esta sección</p>
           <p className="text-sm text-muted-foreground mt-1.5 max-w-md leading-relaxed">
             {selectedCategory !== 'all'
-              ? 'Todavía no hay viajes asignados a esta categoría o con los filtros seleccionados. Podés explorar el catálogo completo en "Todos los viajes".'
+              ? 'Vali sigue buscando fechas para esta categoría. Mientras tanto podés explorar el catálogo completo en "Todos los viajes".'
               : 'Probá buscando otro destino o limpiá los filtros seleccionados para ver todas las salidas disponibles.'}
           </p>
           {hasActiveFilters && (
@@ -273,35 +308,64 @@ export default function ToursPage() {
       };
     };
 
-    return filteredAndSortedTours.map((tour) => (
-      <TourCard key={tour.id} tour={tour} availability={getAvailabilityForTour(tour)} />
+    return filteredAndSortedTours.map((tour, idx) => (
+      <RevealOnScroll key={tour.id} delayMs={Math.min((idx % 4) * 70, 210)}>
+        <TourCard tour={tour} availability={getAvailabilityForTour(tour)} />
+      </RevealOnScroll>
     ));
   }
+
+  const activeHorizon = CATEGORY_HORIZON_META[selectedCategory];
 
   return (
     <div className="flex flex-col min-h-screen bg-background">
       <SiteHeader />
       <main className="flex-1">
-        <div className="container py-10 md:py-16">
-          {/* Editorial Header */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
-            <div className="space-y-2 max-w-2xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-                CATÁLOGO DE SALIDAS GRUPALES
-              </p>
-              <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold font-headline tracking-tight text-foreground">
-                Todos Nuestros Viajes
-              </h1>
-              <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
-                Explorá el catálogo completo o elegí entre Miniturismo, Nacional e Internacional para encontrar tu próxima experiencia.
-              </p>
-            </div>
-            {!isLoading && (
-              <div className="text-xs sm:text-sm font-medium text-muted-foreground tabular-nums shrink-0">
-                Mostrando <span className="font-bold text-foreground">{filteredAndSortedTours.length}</span> de <span className="font-bold text-foreground">{activeTours.length}</span> salidas disponibles
+        {/* Category-Reactive Photographic Horizon Banner */}
+        <section
+          data-header-surface="dark"
+          data-vali-section="tours-banner"
+          className="relative w-full overflow-hidden border-b border-border/60 bg-slate-950"
+        >
+          {(['all', 'miniturismo', 'nacional', 'internacional'] as const).map((catKey) => (
+            <Image
+              key={catKey}
+              src={CATEGORY_HORIZON_META[catKey].image}
+              alt={CATEGORY_HORIZON_META[catKey].title}
+              fill
+              sizes="100vw"
+              priority={catKey === 'all'}
+              className={cn(
+                "object-cover transition-all duration-700 ease-out brightness-[0.52]",
+                selectedCategory === catKey ? "opacity-100 scale-100" : "opacity-0 scale-105"
+              )}
+            />
+          ))}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/35" />
+
+          <div className="relative z-10 container py-12 md:py-16">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div key={selectedCategory} className="space-y-2.5 max-w-2xl text-white ytl-pop-in">
+                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary-foreground/90">
+                  {activeHorizon.eyebrow}
+                </p>
+                <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold font-headline tracking-tight drop-shadow-md">
+                  {activeHorizon.title}
+                </h1>
+                <p className="text-sm sm:text-base text-white/90 leading-relaxed">
+                  {activeHorizon.subtitle}
+                </p>
               </div>
-            )}
+              {!isLoading && (
+                <div className="text-xs sm:text-sm font-medium text-white/90 tabular-nums shrink-0 bg-black/45 backdrop-blur-md border border-white/15 px-3.5 py-2 rounded-xl self-start md:self-auto">
+                  Mostrando <span className="font-bold text-white">{filteredAndSortedTours.length}</span> de <span className="font-bold text-white">{activeTours.length}</span> salidas disponibles
+                </div>
+              )}
+            </div>
           </div>
+        </section>
+
+        <div className="container py-8 md:py-12">
 
           {/* Primary Category Selector Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">

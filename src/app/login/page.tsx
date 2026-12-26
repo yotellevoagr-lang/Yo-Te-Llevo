@@ -32,8 +32,15 @@ import {
   Mail,
   MessageSquare,
   Key,
+  User,
+  AtSign,
+  CreditCard,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
+import { ValiAuthBuddy, type ValiAuthStatusPulse } from "@/components/client/vali-auth-buddy";
+import { ValiMascotSvg } from "@/components/client/vali-mascot-svg";
+import type { ValiAuthField } from "@/lib/vali-bot-utils";
+import { computeRegisterFormProgress } from "@/lib/vali-physics-utils";
 import type { Passenger, Employee, TwoFactorMethod, GeneralSettings } from "@/lib/types";
 import {
   getActiveTwoFactorMethods,
@@ -113,10 +120,18 @@ function UnifiedLoginForm({
   prefillIdentifier,
   policies,
   onRequireTwoFactor,
+  onValiFieldChange,
+  onValiPasswordReveal,
+  onValiStatus,
+  forgotPasswordSlot,
 }: {
   prefillIdentifier?: string;
   policies: NormalizedSecurityPolicies;
   onRequireTwoFactor: (challenge: PendingTwoFactorChallenge) => void;
+  onValiFieldChange?: (field: ValiAuthField, length?: number) => void;
+  onValiPasswordReveal?: (revealed: boolean) => void;
+  onValiStatus?: (status: "error" | "success") => void;
+  forgotPasswordSlot?: React.ReactNode;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -334,6 +349,7 @@ function UnifiedLoginForm({
         return;
       }
 
+      onValiStatus?.("success");
       toast({ title: "¡Bienvenido/a!", description: "Has iniciado sesión correctamente." });
 
       switch (primaryRole) {
@@ -349,6 +365,7 @@ function UnifiedLoginForm({
           break;
       }
     } catch (error: any) {
+      onValiStatus?.("error");
       if (error.code === "auth/email-not-verified") {
         toast({
           title: "Verifica tu correo",
@@ -402,53 +419,87 @@ function UnifiedLoginForm({
   };
 
   return (
-    <form onSubmit={onLogin} className="space-y-4">
+    <form onSubmit={onLogin} className="space-y-5">
       {lockoutMessage && (
-        <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
+        <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{lockoutMessage}</span>
+          <span className="leading-relaxed">{lockoutMessage}</span>
         </div>
       )}
+
       <div className="space-y-2">
-        <Label htmlFor="identifier">Email, DNI o Nombre de Usuario</Label>
-        <Input
-          id="identifier"
-          value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
-          placeholder="tu@email.com, DNI o nombre"
-          required
-          className="h-11"
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="password">Contraseña</Label>
+        <Label htmlFor="identifier" className="text-sm font-medium text-foreground">
+          Email, DNI o usuario
+        </Label>
         <div className="relative">
+          <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            id="identifier"
+            value={identifier}
+            onFocus={() => onValiFieldChange?.("identifier", identifier.length)}
+            onBlur={() => onValiFieldChange?.("idle", 0)}
+            onChange={(e) => {
+              setIdentifier(e.target.value);
+              onValiFieldChange?.("identifier", e.target.value.length);
+            }}
+            placeholder="tu@email.com, DNI o usuario"
+            required
+            className="h-12 pl-10 rounded-xl bg-card border-border/80 focus-visible:ring-primary/25 focus-visible:border-primary"
+          />
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="password" className="text-sm font-medium text-foreground">
+            Contraseña
+          </Label>
+          {forgotPasswordSlot}
+        </div>
+        <div className="relative">
+          <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             ref={passwordRef}
             id="password"
             type={showPassword ? "text" : "password"}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="********"
+            onFocus={() => onValiFieldChange?.("password", password.length)}
+            onBlur={() => {
+              if (!showPassword) onValiFieldChange?.("idle", 0);
+            }}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              onValiFieldChange?.("password", e.target.value.length);
+            }}
+            placeholder="Ingresá tu contraseña"
             required
-            className="h-11 pr-10"
+            className="h-12 pl-10 pr-12 rounded-xl bg-card border-border/80 focus-visible:ring-primary/25 focus-visible:border-primary"
           />
           <button
             type="button"
-            onClick={() => setShowPassword(!showPassword)}
-            className="absolute inset-y-0 right-0 flex items-center pr-3 text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              const next = !showPassword;
+              setShowPassword(next);
+              onValiPasswordReveal?.(next);
+            }}
+            className="absolute inset-y-0 right-1 flex items-center justify-center w-10 text-muted-foreground hover:text-foreground transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
           >
             {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
           </button>
         </div>
       </div>
-      <Button type="submit" className="w-full h-11" disabled={isLoading}>
+
+      <Button
+        type="submit"
+        className="w-full h-12 rounded-xl text-sm font-semibold shadow-sm"
+        disabled={isLoading}
+      >
         {isLoading ? (
-          <Loader2 className="animate-spin" />
+          <Loader2 className="w-5 h-5 animate-spin" />
         ) : (
           <>
-            <LogInIcon className="mr-2 h-4 w-4" /> Ingresar
+            <LogInIcon className="mr-2 h-4 w-4" /> Ingresar a mi cuenta
           </>
         )}
       </Button>
@@ -461,11 +512,17 @@ function PassengerRegisterForm({
   setActiveTab,
   setRegistrationSuccess,
   policies,
+  onValiFieldChange,
+  onValiPasswordReveal,
+  onValiStatus,
 }: {
   onExistingUser: (email: string) => void;
   setActiveTab: (tab: string) => void;
   setRegistrationSuccess: (success: boolean) => void;
   policies: NormalizedSecurityPolicies;
+  onValiFieldChange?: (field: ValiAuthField, length?: number) => void;
+  onValiPasswordReveal?: (revealed: boolean) => void;
+  onValiStatus?: (status: "error" | "success") => void;
 }) {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
@@ -556,8 +613,10 @@ function PassengerRegisterForm({
 
     try {
       await registerPassenger(formData);
+      onValiStatus?.("success");
       setRegistrationSuccess(true);
     } catch (error: any) {
+      onValiStatus?.("error");
       if (
         error.message.includes("Este correo electrónico ya está registrado") ||
         error.code === "auth/email-already-in-use"
@@ -594,133 +653,251 @@ function PassengerRegisterForm({
     "bg-emerald-500",
   ];
 
+  const progress = computeRegisterFormProgress({
+    username: formData.username,
+    firstName: formData.firstName,
+    lastName: formData.lastName,
+    dni: formData.dni,
+    email: formData.email,
+    passwordValid: passwordEval.valid,
+  });
+
   return (
     <form onSubmit={onRegister} className="space-y-4">
-      <div className="space-y-2">
-        <Label htmlFor="register-username">Nombre de Usuario</Label>
-        <Input
-          id="register-username"
-          placeholder="Elige un nombre de usuario"
-          required
-          className={cn("h-11", usernameError && "border-destructive focus-visible:ring-destructive")}
-          value={formData.username}
-          onChange={(e) => handleFormChange("username", e.target.value)}
-        />
+      {/* Real computed registration progress hairline */}
+      <div className="space-y-1.5 pb-1">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Progreso del registro</span>
+          <span className="font-semibold text-foreground tabular-nums">
+            {progress.completed} de {progress.total} campos listos
+          </span>
+        </div>
+        <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+          <div
+            className="h-full rounded-full bg-primary transition-all duration-300"
+            style={{ width: `${progress.percent}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="register-username" className="text-sm font-medium text-foreground">
+          Nombre de usuario
+        </Label>
+        <div className="relative">
+          <AtSign className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            id="register-username"
+            placeholder="Elegí un usuario único"
+            required
+            className={cn(
+              "h-12 pl-10 rounded-xl bg-card border-border/80 focus-visible:ring-primary/25 focus-visible:border-primary",
+              usernameError && "border-destructive focus-visible:ring-destructive"
+            )}
+            value={formData.username}
+            onFocus={() => onValiFieldChange?.("username", formData.username.length)}
+            onBlur={() => onValiFieldChange?.("idle", 0)}
+            onChange={(e) => {
+              handleFormChange("username", e.target.value);
+              onValiFieldChange?.("username", e.target.value.length);
+            }}
+          />
+        </div>
         {usernameError && (
-          <div className="text-sm text-destructive">
+          <div className="text-xs text-destructive space-y-1.5 pt-0.5">
             <p>{usernameError}</p>
             {usernameSuggestions.length > 0 && (
-              <p className="text-xs">Sugerencias: {usernameSuggestions.join(", ")}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-muted-foreground">Disponibles:</span>
+                {usernameSuggestions.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => {
+                      handleFormChange("username", s);
+                      onValiFieldChange?.("username", s.length);
+                    }}
+                    className="px-2 py-0.5 rounded-md border border-border bg-muted/60 text-foreground hover:border-primary transition-colors font-medium"
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor="register-firstName">Nombre</Label>
-          <Input
-            id="register-firstName"
-            placeholder="Ej: Juan"
-            required
-            className="h-11"
-            value={formData.firstName}
-            onChange={(e) => handleFormChange("firstName", e.target.value)}
-          />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="space-y-1.5">
+          <Label htmlFor="register-firstName" className="text-sm font-medium text-foreground">
+            Nombre
+          </Label>
+          <div className="relative">
+            <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              id="register-firstName"
+              placeholder="Ej: Juan"
+              required
+              className="h-12 pl-10 rounded-xl bg-card border-border/80 focus-visible:ring-primary/25 focus-visible:border-primary"
+              value={formData.firstName}
+              onFocus={() => onValiFieldChange?.("name", formData.firstName.length)}
+              onBlur={() => onValiFieldChange?.("idle", 0)}
+              onChange={(e) => {
+                handleFormChange("firstName", e.target.value);
+                onValiFieldChange?.("name", e.target.value.length);
+              }}
+            />
+          </div>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="register-lastName">Apellido</Label>
+        <div className="space-y-1.5">
+          <Label htmlFor="register-lastName" className="text-sm font-medium text-foreground">
+            Apellido
+          </Label>
           <Input
             id="register-lastName"
             placeholder="Ej: Pérez"
             required
-            className="h-11"
+            className="h-12 rounded-xl bg-card border-border/80 focus-visible:ring-primary/25 focus-visible:border-primary"
             value={formData.lastName}
-            onChange={(e) => handleFormChange("lastName", e.target.value)}
+            onFocus={() => onValiFieldChange?.("name", formData.lastName.length)}
+            onBlur={() => onValiFieldChange?.("idle", 0)}
+            onChange={(e) => {
+              handleFormChange("lastName", e.target.value);
+              onValiFieldChange?.("name", e.target.value.length);
+            }}
           />
         </div>
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="register-dni">DNI</Label>
-        <Input
-          id="register-dni"
-          placeholder="Tu número de documento"
-          required
-          className={cn("h-11", dniError && "border-destructive focus-visible:ring-destructive")}
-          value={formData.dni}
-          onChange={(e) => handleFormChange("dni", e.target.value.replace(/\D/g, ""))}
-        />
-        {dniError && <p className="text-sm text-destructive -mt-2">{dniError}</p>}
-        <p className="text-xs text-muted-foreground pt-1 flex items-center gap-1">
-          <Shield className="w-3 h-3" />
-          Tus datos están protegidos bajo nuestras políticas de seguridad.
+
+      <div className="space-y-1.5">
+        <Label htmlFor="register-dni" className="text-sm font-medium text-foreground">
+          DNI
+        </Label>
+        <div className="relative">
+          <CreditCard className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            id="register-dni"
+            inputMode="numeric"
+            placeholder="Tu número de documento"
+            required
+            className={cn(
+              "h-12 pl-10 rounded-xl bg-card border-border/80 focus-visible:ring-primary/25 focus-visible:border-primary tabular-nums",
+              dniError && "border-destructive focus-visible:ring-destructive"
+            )}
+            value={formData.dni}
+            onFocus={() => onValiFieldChange?.("dni", formData.dni.length)}
+            onBlur={() => onValiFieldChange?.("idle", 0)}
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, "");
+              handleFormChange("dni", digits);
+              onValiFieldChange?.("dni", digits.length);
+            }}
+          />
+        </div>
+        {dniError && <p className="text-xs text-destructive">{dniError}</p>}
+        <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+          <Shield className="w-3.5 h-3.5 shrink-0" />
+          <span>Usamos tu DNI únicamente para emitir tus reservas y seguros de viaje.</span>
         </p>
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="register-email">Email</Label>
-        <Input
-          id="register-email"
-          type="email"
-          placeholder="tu@email.com"
-          required
-          className="h-11"
-          value={formData.email}
-          onChange={(e) => handleFormChange("email", e.target.value)}
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="register-password">Contraseña</Label>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="register-email" className="text-sm font-medium text-foreground">
+          Correo electrónico
+        </Label>
         <div className="relative">
+          <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            id="register-email"
+            type="email"
+            placeholder="tu@email.com"
+            required
+            className="h-12 pl-10 rounded-xl bg-card border-border/80 focus-visible:ring-primary/25 focus-visible:border-primary"
+            value={formData.email}
+            onFocus={() => onValiFieldChange?.("email", formData.email.length)}
+            onBlur={() => onValiFieldChange?.("idle", 0)}
+            onChange={(e) => {
+              handleFormChange("email", e.target.value);
+              onValiFieldChange?.("email", e.target.value.length);
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="register-password" className="text-sm font-medium text-foreground">
+          Contraseña
+        </Label>
+        <div className="relative">
+          <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             id="register-password"
             type={showPassword ? "text" : "password"}
             placeholder={`Mínimo ${policies.clients.minPasswordLength} caracteres`}
             required
             className={cn(
-              "h-11 pr-10",
+              "h-12 pl-10 pr-12 rounded-xl bg-card border-border/80 focus-visible:ring-primary/25 focus-visible:border-primary",
               passwordError && "border-destructive focus-visible:ring-destructive"
             )}
             value={formData.password}
-            onChange={(e) => handleFormChange("password", e.target.value)}
+            onFocus={() => onValiFieldChange?.("password", formData.password.length)}
+            onBlur={() => {
+              if (!showPassword) onValiFieldChange?.("idle", 0);
+            }}
+            onChange={(e) => {
+              handleFormChange("password", e.target.value);
+              onValiFieldChange?.("password", e.target.value.length);
+            }}
           />
           <button
             type="button"
-            onClick={() => setShowPassword(!showPassword)}
-            className="absolute inset-y-0 right-0 flex items-center pr-3 text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              const next = !showPassword;
+              setShowPassword(next);
+              onValiPasswordReveal?.(next);
+            }}
+            className="absolute inset-y-0 right-1 flex items-center justify-center w-10 text-muted-foreground hover:text-foreground transition-colors rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
             aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
           >
             {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
           </button>
         </div>
+
         {formData.password && (
-          <div className="space-y-1">
-            <div className="flex gap-1 h-1.5">
+          <div className="space-y-1 pt-1">
+            <div className="flex gap-1.5 h-1.5">
               {[0, 1, 2, 3].map((step) => (
                 <div
                   key={step}
                   className={cn(
-                    "flex-1 rounded-full transition-colors",
+                    "flex-1 rounded-full transition-colors duration-200",
                     step < passwordEval.score ? strengthColors[passwordEval.score] : "bg-muted"
                   )}
                 />
               ))}
             </div>
-            <p className="text-[11px] text-muted-foreground">
-              Fortaleza: <span className="font-medium text-foreground">{passwordEval.label}</span>
-            </p>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">
+                Seguridad:{" "}
+                <strong className="font-semibold text-foreground">{passwordEval.label}</strong>
+              </span>
+              {passwordError && <span className="text-destructive">{passwordError}</span>}
+            </div>
           </div>
         )}
-        {passwordError && <p className="text-xs text-destructive">{passwordError}</p>}
       </div>
+
       <Button
         type="submit"
-        className="w-full h-11"
+        className="w-full h-12 rounded-xl text-sm font-semibold shadow-sm mt-1"
         disabled={isLoading || !!usernameError || !!passwordError || !!dniError}
       >
         {isLoading ? (
-          <Loader2 className="animate-spin" />
+          <Loader2 className="w-5 h-5 animate-spin" />
         ) : (
           <>
-            <UserPlus className="mr-2 h-4 w-4" /> Registrarse
+            <UserPlus className="mr-2 h-4 w-4" /> Crear mi cuenta
           </>
         )}
       </Button>
@@ -973,6 +1150,48 @@ function AuthPageContent() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleProfileOpen, setGoogleProfileOpen] = useState(false);
   const [pendingGoogleUser, setPendingGoogleUser] = useState<FirebaseAuthUser | null>(null);
+
+  // Vali funny interactive & password-privacy state
+  const [valiField, setValiField] = useState<ValiAuthField>("idle");
+  const [valiInputLength, setValiInputLength] = useState(0);
+  const [valiShowPassword, setValiShowPassword] = useState(false);
+  const [valiJustHidPassword, setValiJustHidPassword] = useState(false);
+  const [valiPrivacyCycle, setValiPrivacyCycle] = useState(0);
+  const [valiStatusPulse, setValiStatusPulse] = useState<ValiAuthStatusPulse | null>(null);
+  const relievedTimerRef = React.useRef<number | null>(null);
+
+  const handleValiStatus = React.useCallback((type: "error" | "success") => {
+    setValiStatusPulse((prev) => ({ type, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
+  const handleValiFieldChange = React.useCallback((field: ValiAuthField, length = 0) => {
+    setValiField(field);
+    setValiInputLength(length);
+  }, []);
+
+  const handleValiPasswordReveal = React.useCallback((revealed: boolean) => {
+    if (relievedTimerRef.current) {
+      window.clearTimeout(relievedTimerRef.current);
+      relievedTimerRef.current = null;
+    }
+    if (revealed) {
+      setValiShowPassword(true);
+      setValiJustHidPassword(false);
+      setValiPrivacyCycle((c) => c + 1);
+    } else {
+      setValiShowPassword(false);
+      setValiJustHidPassword(true);
+      relievedTimerRef.current = window.setTimeout(() => {
+        setValiJustHidPassword(false);
+      }, 3400);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (relievedTimerRef.current) window.clearTimeout(relievedTimerRef.current);
+    };
+  }, []);
 
   // 2FA challenge state
   const [pending2FA, setPending2FA] = useState<PendingTwoFactorChallenge | null>(null);
@@ -1534,45 +1753,78 @@ function AuthPageContent() {
 
   if (registrationSuccess) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-muted/40 p-4">
-        <div className="w-full max-w-sm">
-          <div className="flex justify-start items-center mb-4">
-            <Button variant="ghost" onClick={() => router.push("/")}>
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Volver al Inicio
+      <div className="min-h-screen grid lg:grid-cols-2 bg-background">
+        <aside className="hidden lg:flex relative overflow-hidden flex-col justify-between p-12 text-white bg-slate-950">
+          <img
+            src="/images/travel/about-travelers.jpg"
+            alt="Viajeros disfrutando su próxima aventura con YO TE LLEVO"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 h-full w-full object-cover opacity-55"
+          />
+          <div className="absolute inset-0 bg-gradient-to-br from-slate-950/90 via-slate-950/75 to-slate-900/70" />
+          <div className="relative z-10">
+            <Logo inverted />
+          </div>
+          <div className="relative z-10 flex flex-col items-center text-center gap-4 my-auto">
+            <div className="h-36 w-36 rounded-full border-2 border-emerald-300 bg-gradient-to-b from-emerald-100 via-teal-50 to-sky-100 flex items-end justify-center pb-1.5 shadow-2xl">
+              <ValiMascotSvg size={130} mood="celebrating" hop />
+            </div>
+            <h2 className="text-3xl font-headline font-bold text-balance max-w-sm">
+              ¡Tu valija ya tiene etiqueta!
+            </h2>
+            <p className="text-sm text-white/80 max-w-sm leading-relaxed">
+              Apenas confirmes tu correo, vas a poder reservar salidas, seguir tus pagos y acceder a tus vouchers.
+            </p>
+          </div>
+          <div className="relative z-10 text-xs text-white/60">
+            YO TE LLEVO · Salidas grupales acompañadas
+          </div>
+        </aside>
+
+        <div className="flex flex-col items-center justify-center p-6 sm:p-10">
+          <div className="w-full max-w-md space-y-6 text-center">
+            <div className="flex justify-start">
+              <Button variant="ghost" onClick={() => router.push("/")} className="px-2">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Volver al inicio
+              </Button>
+            </div>
+            <div className="mx-auto w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+              <MailCheck className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <h1 className="text-3xl font-headline font-bold tracking-tight">¡Último paso!</h1>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Te enviamos un correo electrónico de confirmación. Tocá el enlace en tu bandeja de entrada para activar tu cuenta y empezar a viajar.
+              </p>
+            </div>
+            <p className="text-xs text-muted-foreground border-t border-border/70 pt-4">
+              Si no lo ves en unos minutos, revisá tu carpeta de correo no deseado o promociones.
+            </p>
+            <Button
+              className="w-full h-12 rounded-xl text-sm font-semibold"
+              onClick={() => {
+                setActiveTab("login");
+                setRegistrationSuccess(false);
+              }}
+            >
+              Volver a iniciar sesión
             </Button>
           </div>
-          <Card className="w-full text-center shadow-2xl">
-            <CardHeader>
-              <div className="flex justify-center mb-4">
-                <MailCheck className="w-16 h-16 text-primary" />
-              </div>
-              <CardTitle className="text-2xl">¡Último Paso!</CardTitle>
-              <CardDescription>
-                Te enviamos un correo electrónico. Por favor, haz clic en el enlace para verificar tu cuenta y poder iniciar sesión.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                Si no lo encuentras, revisa tu carpeta de spam.
-              </p>
-            </CardContent>
-            <CardFooter>
-              <Button
-                className="w-full"
-                onClick={() => {
-                  setActiveTab("login");
-                  setRegistrationSuccess(false);
-                }}
-              >
-                Volver a Iniciar Sesión
-              </Button>
-            </CardFooter>
-          </Card>
         </div>
       </div>
     );
   }
+
+  const isRegisterTab = activeTab === "register";
+
+  const handleSwitchTab = (nextTab: string) => {
+    setActiveTab(nextTab);
+    setValiShowPassword(false);
+    setValiJustHidPassword(false);
+    setValiField("idle");
+    setValiInputLength(0);
+  };
 
   return (
     <>
@@ -1583,105 +1835,265 @@ function AuthPageContent() {
         onCancel={handleGoogleProfileCancel}
       />
       <Dialog>
-        <div className="flex flex-col items-center justify-center min-h-screen bg-muted/40 p-4">
-          <div className="w-full max-w-sm">
-            <div className="flex justify-start items-center mb-4">
-              <Button variant="ghost" onClick={() => router.push("/")}>
-                <ArrowLeft className="mr-2 h-4 w-4" />
-                Volver al Inicio
-              </Button>
+        <div className="min-h-screen bg-background grid lg:grid-cols-[1.05fr_1fr]">
+          {/* LEFT EDITORIAL SCENIC COLUMN — STICKY SIDE VALI THAT GLIDES & SPINS WITH PAGE SCROLL */}
+          <aside
+            data-vali-sticky-sidebar="true"
+            className="hidden lg:flex lg:sticky lg:top-0 lg:h-screen relative overflow-hidden flex-col justify-between p-10 xl:p-12 text-white bg-slate-950 border-r border-border/40"
+          >
+            {/* Cross-fading local travel photography */}
+            <img
+              src="/images/travel/hero-horizon.jpg"
+              alt="Paisaje patagónico al atardecer"
+              referrerPolicy="no-referrer"
+              className={cn(
+                "absolute inset-0 h-full w-full object-cover transition-opacity duration-700",
+                isRegisterTab ? "opacity-0" : "opacity-60"
+              )}
+            />
+            <img
+              src="/images/travel/about-travelers.jpg"
+              alt="Grupo de viajeros descubriendo nuevos destinos"
+              referrerPolicy="no-referrer"
+              className={cn(
+                "absolute inset-0 h-full w-full object-cover transition-opacity duration-700",
+                isRegisterTab ? "opacity-60" : "opacity-0"
+              )}
+            />
+            <div className="absolute inset-0 bg-gradient-to-br from-slate-950/90 via-slate-950/75 to-slate-900/65" />
+
+            {/* Top bar: Brand + Return */}
+            <div className="relative z-10 flex items-center justify-between gap-4">
+              <Logo inverted />
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-white/80 hover:text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Volver al inicio</span>
+              </Link>
             </div>
-            <Card className="shadow-2xl">
-              <CardHeader className="text-center">
-                <div className="flex justify-center mb-4">
-                  <Logo />
+
+            {/* Center: Editorial copy + Scroll-tracking Sticky Vali Stage */}
+            <div className="relative z-10 flex flex-col items-center text-center gap-6 my-auto py-4">
+              <div className="space-y-2 max-w-md">
+                <h2 className="text-3xl xl:text-4xl font-headline font-bold tracking-tight text-balance text-white">
+                  {isRegisterTab
+                    ? "Creá tu pasaporte de viajero"
+                    : "Tu próximo viaje te está esperando"}
+                </h2>
+                <p className="text-sm text-white/75 leading-relaxed">
+                  {isRegisterTab
+                    ? "Armá tu cuenta en menos de un minuto para reservar lugares, elegir butacas y seguir tus viajes."
+                    : "Ingresá para ver tus reservas activas, próximos recorridos y beneficios exclusivos."}
+                </p>
+              </div>
+
+              <ValiAuthBuddy
+                variant="sidebar"
+                tab={isRegisterTab ? "register" : "login"}
+                activeField={valiField}
+                showPassword={valiShowPassword}
+                justHidPassword={valiJustHidPassword}
+                inputLength={valiInputLength}
+                privacyCycle={valiPrivacyCycle}
+                statusPulse={valiStatusPulse}
+              />
+            </div>
+
+            {/* Bottom: Clean numbered highlights (no pills, no decorative dots) */}
+            <div className="relative z-10 grid grid-cols-3 gap-4 border-t border-white/15 pt-5 text-left">
+              <div>
+                <p className="text-xs font-semibold text-white/60 tabular-nums">01.</p>
+                <p className="text-xs font-medium text-white/90 mt-0.5 leading-snug">
+                  Reservas y cuotas online
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-white/60 tabular-nums">02.</p>
+                <p className="text-xs font-medium text-white/90 mt-0.5 leading-snug">
+                  Salidas grupales acompañadas
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-white/60 tabular-nums">03.</p>
+                <p className="text-xs font-medium text-white/90 mt-0.5 leading-snug">
+                  Tus vouchers siempre a mano
+                </p>
+              </div>
+            </div>
+          </aside>
+
+          {/* RIGHT AUTH WORKSPACE COLUMN */}
+          <div className="flex flex-col min-h-screen bg-background">
+            {/* Mobile top navigation (< lg) */}
+            <header className="lg:hidden flex items-center justify-between gap-4 px-5 pt-4 pb-2">
+              <Logo />
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Inicio</span>
+              </Link>
+            </header>
+
+            {/* Mobile compact sticky Vali dock (< lg) — stays visible while scrolling to password! */}
+            <div
+              data-vali-sticky-mobile="true"
+              className="lg:hidden sticky top-2 z-30 px-4 pt-1.5 pb-1"
+            >
+              <ValiAuthBuddy
+                variant="compact"
+                tab={isRegisterTab ? "register" : "login"}
+                activeField={valiField}
+                showPassword={valiShowPassword}
+                justHidPassword={valiJustHidPassword}
+                inputLength={valiInputLength}
+                privacyCycle={valiPrivacyCycle}
+                statusPulse={valiStatusPulse}
+              />
+            </div>
+
+            {/* Form Workspace */}
+            <main className="flex-1 flex flex-col justify-center w-full max-w-md mx-auto px-5 py-6 sm:px-8 lg:px-10 lg:py-12">
+              <div className="space-y-6">
+                <div className="space-y-1.5">
+                  <h1 className="text-2xl sm:text-3xl font-headline font-bold tracking-tight text-foreground">
+                    {isRegisterTab ? "Crear cuenta" : "Bienvenido de vuelta"}
+                  </h1>
+                  <p className="text-sm text-muted-foreground">
+                    {isRegisterTab
+                      ? "Completá tus datos para empezar a viajar con YO TE LLEVO."
+                      : "Ingresá con tu cuenta para gestionar tus reservas y destinos."}
+                  </p>
                 </div>
-                <CardTitle className="text-2xl font-headline">Acceso</CardTitle>
-                <CardDescription>
-                  Ingresa a tu cuenta o regístrate para la mejor experiencia.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
+
                 {reason === "inactivity" && (
-                  <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300">
+                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
                     Tu sesión se cerró automáticamente por inactividad para proteger tu cuenta.
                   </div>
                 )}
                 {reason === "force_logout" && (
-                  <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300">
+                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
                     Se solicitó un cierre de sesiones por seguridad. Volvé a iniciar sesión.
                   </div>
                 )}
 
-                {securityPolicies.clients.allowGoogleAuth && (
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full h-11 gap-2 font-medium"
-                      onClick={handleGoogleSignIn}
-                      disabled={googleLoading}
+                <Tabs
+                  value={activeTab}
+                  onValueChange={handleSwitchTab}
+                  className="w-full space-y-5"
+                >
+                  <TabsList className="grid w-full grid-cols-2 h-11 p-1 rounded-xl bg-muted/80">
+                    <TabsTrigger
+                      value="login"
+                      className="rounded-lg text-sm font-medium whitespace-nowrap"
                     >
-                      {googleLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : GOOGLE_ICON}
-                      Continuar con Google
-                    </Button>
-                    <div className="relative flex items-center gap-2">
-                      <div className="flex-1 border-t border-muted-foreground/20" />
-                      <span className="text-xs text-muted-foreground uppercase px-1">O</span>
-                      <div className="flex-1 border-t border-muted-foreground/20" />
-                    </div>
-                  </>
-                )}
-
-                <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-                  <TabsList className="grid w-full grid-cols-2">
-                    <TabsTrigger value="login">Iniciar Sesión</TabsTrigger>
-                    <TabsTrigger value="register">Registro</TabsTrigger>
+                      Iniciar Sesión
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="register"
+                      className="rounded-lg text-sm font-medium whitespace-nowrap"
+                    >
+                      Registro
+                    </TabsTrigger>
                   </TabsList>
 
-                  <TabsContent value="login">
+                  {securityPolicies.clients.allowGoogleAuth && (
+                    <div className="space-y-4">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full h-12 rounded-xl gap-2.5 font-medium bg-card hover:bg-muted/60 border-border/80"
+                        onClick={handleGoogleSignIn}
+                        disabled={googleLoading}
+                      >
+                        {googleLoading ? (
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                        ) : (
+                          GOOGLE_ICON
+                        )}
+                        <span>Continuar con Google</span>
+                      </Button>
+                      <div className="relative flex items-center gap-3">
+                        <div className="flex-1 border-t border-border" />
+                        <span className="text-xs text-muted-foreground whitespace-nowrap">
+                          o continuá con tus datos
+                        </span>
+                        <div className="flex-1 border-t border-border" />
+                      </div>
+                    </div>
+                  )}
+
+                  <TabsContent value="login" className="mt-0 space-y-4">
                     <UnifiedLoginForm
                       prefillIdentifier={prefillIdentifier}
                       policies={securityPolicies}
+                      onValiFieldChange={handleValiFieldChange}
+                      onValiPasswordReveal={handleValiPasswordReveal}
+                      onValiStatus={handleValiStatus}
                       onRequireTwoFactor={(challenge) => {
                         setTotpInput("");
                         setPending2FA(challenge);
                       }}
+                      forgotPasswordSlot={
+                        <DialogTrigger asChild>
+                          <button
+                            type="button"
+                            className="text-xs font-medium text-primary hover:underline whitespace-nowrap"
+                          >
+                            ¿Olvidaste tu contraseña?
+                          </button>
+                        </DialogTrigger>
+                      }
                     />
-                    <DialogTrigger asChild>
-                      <Button variant="link" className="w-full mt-2 text-xs">
-                        ¿Olvidaste tu contraseña?
-                      </Button>
-                    </DialogTrigger>
                   </TabsContent>
-                  <TabsContent value="register">
+
+                  <TabsContent value="register" className="mt-0">
                     <PassengerRegisterForm
                       onExistingUser={handleExistingUser}
-                      setActiveTab={setActiveTab}
+                      setActiveTab={handleSwitchTab}
                       setRegistrationSuccess={setRegistrationSuccess}
                       policies={securityPolicies}
+                      onValiFieldChange={handleValiFieldChange}
+                      onValiPasswordReveal={handleValiPasswordReveal}
+                      onValiStatus={handleValiStatus}
                     />
                   </TabsContent>
                 </Tabs>
-              </CardContent>
-              <CardFooter className="flex-col items-center gap-4 pt-6">
-                <p className="text-xs text-muted-foreground text-center leading-relaxed">
-                  Al continuar, aceptás nuestros{" "}
-                  <Link href="/terms" className="text-primary hover:underline font-medium">
-                    Términos de Servicio
-                  </Link>
-                  ,{" "}
-                  <Link href="/privacy" className="text-primary hover:underline font-medium">
-                    Política de Privacidad
-                  </Link>{" "}
-                  y{" "}
-                  <Link href="/cookies" className="text-primary hover:underline font-medium">
-                    Política de Cookies
-                  </Link>
-                  .
-                </p>
-              </CardFooter>
-            </Card>
+
+                {/* Direct switch prompt + legal footer */}
+                <div className="space-y-4 pt-2 border-t border-border/70 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    {isRegisterTab ? "¿Ya tenés cuenta?" : "¿Todavía no tenés cuenta?"}{" "}
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchTab(isRegisterTab ? "login" : "register")}
+                      className="font-semibold text-primary hover:underline"
+                    >
+                      {isRegisterTab ? "Iniciá sesión" : "Registrate ahora"}
+                    </button>
+                  </p>
+
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Al continuar, aceptás nuestros{" "}
+                    <Link href="/terms" className="text-foreground/80 hover:text-primary underline underline-offset-2">
+                      Términos
+                    </Link>
+                    ,{" "}
+                    <Link href="/privacy" className="text-foreground/80 hover:text-primary underline underline-offset-2">
+                      Privacidad
+                    </Link>{" "}
+                    y{" "}
+                    <Link href="/cookies" className="text-foreground/80 hover:text-primary underline underline-offset-2">
+                      Cookies
+                    </Link>
+                    .
+                  </p>
+                </div>
+              </div>
+            </main>
           </div>
         </div>
         <ForgotPasswordDialog />

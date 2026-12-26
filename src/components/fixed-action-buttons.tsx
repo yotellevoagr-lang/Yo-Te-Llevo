@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Instagram, Facebook, ChevronUp, ChevronDown } from 'lucide-react';
-import AIChatbot from '@/components/ai-chatbot';
 import { InstallPwaButton } from '@/components/install-pwa-button';
 import { getDocumentById } from '@/lib/firestore-services';
 import type { GeneralSettings } from '@/lib/types';
@@ -62,6 +61,9 @@ export function FixedActionButtons() {
 
     useEffect(() => {
         setIsClient(true);
+        if (typeof window !== 'undefined' && window.innerWidth < 640) {
+            setIsExpanded(false);
+        }
 
         try {
             const cached = localStorage.getItem("ytl_general_settings");
@@ -92,7 +94,7 @@ export function FixedActionButtons() {
     if (!isClient) return null;
 
     return (
-        <div className="fixed bottom-6 right-5 z-50 flex flex-col items-end gap-2.5">
+        <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-5 z-50 flex flex-col items-end gap-2.5">
             <div className="relative group/toggle flex items-center">
                 <span className={cn(
                     "absolute right-12 whitespace-nowrap text-xs font-semibold px-2.5 py-1 rounded-lg shadow-md",
@@ -136,7 +138,6 @@ export function FixedActionButtons() {
                         <WhatsAppIcon />
                     </SocialButton>
                 )}
-                <AIChatbot />
                 <InstallPwaButton />
             </div>
         </div>

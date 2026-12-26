@@ -33,6 +33,34 @@ export function SiteHeader() {
   const pathname = usePathname();
   const { t } = useTranslation();
   const [isSheetOpen, setIsSheetOpen] = React.useState(false);
+  const [isScrolled, setIsScrolled] = React.useState(false);
+  const [overDarkSurface, setOverDarkSurface] = React.useState(false);
+
+  React.useEffect(() => {
+    const evaluateHeaderSurface = () => {
+      setIsScrolled(window.scrollY > 18);
+      const darkSections = document.querySelectorAll<HTMLElement>('[data-header-surface="dark"]');
+      let overlapsDark = false;
+      darkSections.forEach((section) => {
+        const rect = section.getBoundingClientRect();
+        // Header sits at top 0..68px; switch to dark smoked glass whenever a dark photographic surface sits behind it
+        if (rect.top <= 54 && rect.bottom >= 22) {
+          overlapsDark = true;
+        }
+      });
+      setOverDarkSurface(overlapsDark);
+    };
+
+    evaluateHeaderSurface();
+    const rafId = window.requestAnimationFrame(evaluateHeaderSurface);
+    window.addEventListener("scroll", evaluateHeaderSurface, { passive: true });
+    window.addEventListener("resize", evaluateHeaderSurface, { passive: true });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", evaluateHeaderSurface);
+      window.removeEventListener("resize", evaluateHeaderSurface);
+    };
+  }, [pathname]);
 
   const isActiveLink = (href: string) => {
     if (!pathname) return false;
@@ -71,10 +99,20 @@ export function SiteHeader() {
   ]
   
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/85 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75 ytl-wco-site-header">
+    <header
+      data-header-tone={overDarkSurface ? "dark-glass" : "light-glass"}
+      className={cn(
+        "sticky top-0 z-50 w-full border-b transition-all duration-300 ytl-wco-site-header",
+        overDarkSurface
+          ? "border-white/15 bg-slate-950/60 backdrop-blur-xl text-white shadow-sm"
+          : isScrolled
+            ? "border-border/80 bg-background/90 backdrop-blur-xl text-foreground shadow-sm"
+            : "border-border/60 bg-background/85 backdrop-blur-xl text-foreground"
+      )}
+    >
       <div className="container flex items-center justify-between gap-4 h-[68px] max-w-screen-2xl">
         <div className="flex items-center gap-6 min-w-0">
-          <Logo />
+          <Logo inverted={overDarkSurface} />
 
           <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
             {navLinks.map(({ href, label }) => {
@@ -84,30 +122,49 @@ export function SiteHeader() {
                   key={href}
                   href={href}
                   className={cn(
-                    "relative py-2 transition-colors whitespace-nowrap shrink-0",
-                    active
-                      ? "text-primary font-semibold"
-                      : "text-foreground/70 hover:text-foreground"
+                    "group/nav relative py-2 transition-colors whitespace-nowrap shrink-0",
+                    overDarkSurface
+                      ? active
+                        ? "text-white font-semibold"
+                        : "text-white/85 hover:text-white"
+                      : active
+                        ? "text-primary font-semibold"
+                        : "text-foreground/75 hover:text-foreground"
                   )}
                   prefetch={false}
                 >
                   {label}
-                  {active && (
-                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />
-                  )}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "absolute bottom-0 left-0 right-0 h-[2.5px] rounded-full origin-left transition-transform duration-300 ease-out",
+                      overDarkSurface ? "bg-rose-400" : "bg-primary",
+                      active ? "scale-x-100" : "scale-x-0 group-hover/nav:scale-x-100"
+                    )}
+                  />
                 </Link>
               );
             })}
 
-            <div className="hidden 2xl:flex items-center gap-4 pl-4 border-l border-border/70 text-xs text-muted-foreground">
+            <div
+              className={cn(
+                "hidden 2xl:flex items-center gap-4 pl-4 border-l text-xs",
+                overDarkSurface
+                  ? "border-white/20 text-white/80"
+                  : "border-border/70 text-muted-foreground"
+              )}
+            >
               {categoryQuickLinks.map(({ href, label, icon: Icon }) => (
                 <Link
                   key={href}
                   href={href}
                   prefetch={false}
-                  className="inline-flex items-center gap-1.5 hover:text-primary transition-colors font-medium whitespace-nowrap shrink-0"
+                  className={cn(
+                    "inline-flex items-center gap-1.5 transition-colors font-medium whitespace-nowrap shrink-0",
+                    overDarkSurface ? "hover:text-white" : "hover:text-primary"
+                  )}
                 >
-                  <Icon className="w-3.5 h-3.5 text-primary/80" />
+                  <Icon className={cn("w-3.5 h-3.5", overDarkSurface ? "text-rose-300" : "text-primary/80")} />
                   <span>{label}</span>
                 </Link>
               ))}
@@ -117,12 +174,20 @@ export function SiteHeader() {
 
         <div className="flex items-center justify-end gap-1.5 sm:gap-2">
           {/* Client Notifications Bell (visible on mobile & desktop) */}
-          <ClientNotificationBell />
+          <ClientNotificationBell inverted={overDarkSurface} />
 
           {/* Mobile Menu */}
           <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="md:hidden rounded-xl" aria-label={t('nav.toggle_menu')}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "md:hidden rounded-xl",
+                  overDarkSurface && "text-white hover:text-white hover:bg-white/15"
+                )}
+                aria-label={t('nav.toggle_menu')}
+              >
                 <MenuIcon className="w-6 h-6" />
                 <span className="sr-only">{t('nav.toggle_menu')}</span>
               </Button>
@@ -232,15 +297,32 @@ export function SiteHeader() {
            
           {/* Desktop Menu */}
           <div className="hidden md:flex items-center gap-2">
-            <LanguageToggle />
-            <ThemeToggle />
+            <LanguageToggle inverted={overDarkSurface} />
+            <ThemeToggle inverted={overDarkSurface} />
             {user ? (
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" className="relative h-9 w-9 rounded-full ring-2 ring-primary/20 hover:ring-primary/50 transition-all ml-1">
+                        <Button
+                          variant="ghost"
+                          className={cn(
+                            "relative h-9 w-9 rounded-full ring-2 transition-all ml-1",
+                            overDarkSurface
+                              ? "ring-white/40 hover:ring-white/75 hover:bg-white/15"
+                              : "ring-primary/20 hover:ring-primary/50"
+                          )}
+                        >
                             <Avatar className="h-9 w-9">
                                 <AvatarImage src={''} alt={(user as any).name || 'Usuario'} />
-                                <AvatarFallback className="bg-primary/10 text-primary font-semibold">{(user as any).name?.charAt(0) || 'U'}</AvatarFallback>
+                                <AvatarFallback
+                                  className={cn(
+                                    "font-semibold",
+                                    overDarkSurface
+                                      ? "bg-primary text-primary-foreground"
+                                      : "bg-primary/10 text-primary"
+                                  )}
+                                >
+                                  {(user as any).name?.charAt(0) || 'U'}
+                                </AvatarFallback>
                             </Avatar>
                         </Button>
                     </DropdownMenuTrigger>
@@ -287,13 +369,21 @@ export function SiteHeader() {
                 </DropdownMenu>
             ) : (
                 <div className="flex items-center gap-2 ml-1">
-                    <Button asChild variant="ghost" size="sm" className="rounded-xl font-medium">
+                    <Button
+                      asChild
+                      variant="ghost"
+                      size="sm"
+                      className={cn(
+                        "rounded-xl font-medium",
+                        overDarkSurface && "text-white/95 hover:text-white hover:bg-white/15"
+                      )}
+                    >
                         <Link href="/login">
                         <LogInIcon className="w-4 h-4 mr-1.5" />
                         {t('auth.login')}
                         </Link>
                     </Button>
-                    <Button asChild size="sm" className="rounded-xl font-semibold shadow-sm">
+                    <Button asChild size="sm" className="rounded-xl font-semibold shadow-sm ytl-btn-shine">
                         <Link href="/login?mode=register">
                         <UserPlus className="w-4 h-4 mr-1.5" />
                         {t('auth.register')}

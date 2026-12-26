@@ -9,12 +9,13 @@ import {
   graduateFeatureFlag,
 } from "./dev-feature-flags";
 
-test("all 6 lab flags default to OFF when settings are empty or undefined", () => {
-  assert.equal(DEV_LAB_FLAGS.length, 6);
+test("all 7 lab flags default to OFF when settings are empty or undefined", () => {
+  assert.equal(DEV_LAB_FLAGS.length, 7);
   assert.equal(DEV_SYSTEM_MODULES.length, 3);
   assert.deepEqual(resolveFeatureFlags(undefined), DEFAULT_RESOLVED_DEV_FLAGS);
   assert.deepEqual(resolveFeatureFlags(null), DEFAULT_RESOLVED_DEV_FLAGS);
   assert.deepEqual(resolveFeatureFlags({}), DEFAULT_RESOLVED_DEV_FLAGS);
+  assert.equal(DEFAULT_RESOLVED_DEV_FLAGS.groupedAdminSections, false);
 });
 
 test("enabling and disabling individual flags only affects the toggled flag", () => {
@@ -30,6 +31,10 @@ test("enabling and disabling individual flags only affects the toggled flag", ()
   assert.equal(active.onlinePaymentGateway, false);
   assert.equal(active.coordinatorCheckinLink, false);
   assert.equal(active.passenger360Drawer, false);
+  assert.equal(active.groupedAdminSections, false);
+
+  const withGrouped = resolveFeatureFlags({ groupedAdminSections: true });
+  assert.equal(withGrouped.groupedAdminSections, true);
 });
 
 test("graduateFeatureFlag rejects empty or mismatched confirmation words", () => {

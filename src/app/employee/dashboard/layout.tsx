@@ -70,6 +70,7 @@ import {
   SidebarShortcutSearchList,
   type SidebarControllerHandle,
 } from "@/components/admin/sidebar-nav-controls";
+import { resolveModuleVisibility } from "@/lib/agency-operations-utils";
 
 interface EmployeeNavItem {
   href: string;
@@ -136,6 +137,11 @@ export default function EmployeeDashboardLayout({
     navigateOfflineSection,
   } = useOfflineDashboardNavigation("employee", pathname);
 
+  const moduleVisibility = useMemo(
+    () => resolveModuleVisibility(generalSettings),
+    [generalSettings]
+  );
+
   const navItems: EmployeeNavItem[] = useMemo(
     () => [
       {
@@ -148,7 +154,7 @@ export default function EmployeeDashboardLayout({
         href: "/employee/dashboard/trips",
         label: t("admin_nav.trips"),
         icon: Plane,
-        keywords: ["tours", "salidas", "destinos", "paquetes", "micros", "viajes"],
+        keywords: ["tours", "salidas", "destinos", "paquetes", "micros", "viajes", "clima"],
       },
       {
         href: "/employee/dashboard/reservations",
@@ -162,13 +168,17 @@ export default function EmployeeDashboardLayout({
         icon: Users,
         keywords: ["clientes", "dni", "familias", "viajeros", "jubilados"],
       },
-      {
-        href: "/employee/dashboard/flyers",
-        label: t("admin_nav.flyers", { defaultValue: "Flyers" }),
-        icon: ImageIcon,
-        keywords: ["folletos", "imagenes", "promos", "redes", "banners"],
-      },
-      ...(visibility.communityEmployees
+      ...(moduleVisibility.flyers
+        ? [
+            {
+              href: "/employee/dashboard/flyers",
+              label: t("admin_nav.flyers", { defaultValue: "Flyers" }),
+              icon: ImageIcon,
+              keywords: ["folletos", "imagenes", "promos", "redes", "banners"],
+            },
+          ]
+        : []),
+      ...(visibility.communityEmployees && moduleVisibility.community
         ? [
             {
               href: "/employee/dashboard/community",
@@ -178,7 +188,7 @@ export default function EmployeeDashboardLayout({
             },
           ]
         : []),
-      ...(visibility.benefitsEmployees
+      ...(visibility.benefitsEmployees && moduleVisibility.benefits
         ? [
             {
               href: "/employee/dashboard/benefits",
@@ -188,7 +198,7 @@ export default function EmployeeDashboardLayout({
             },
           ]
         : []),
-      ...(visibility.rafflesEmployees
+      ...(visibility.rafflesEmployees && moduleVisibility.raffles
         ? [
             {
               href: "/employee/dashboard/raffles",
@@ -204,12 +214,16 @@ export default function EmployeeDashboardLayout({
         icon: TicketCheck,
         keywords: ["pases", "qr", "embarque", "vouchers"],
       },
-      {
-        href: "/employee/dashboard/receipts",
-        label: t("admin_nav.receipts"),
-        icon: Receipt,
-        keywords: ["recibos", "comprobantes", "cobros", "pagos"],
-      },
+      ...(moduleVisibility.receipts
+        ? [
+            {
+              href: "/employee/dashboard/receipts",
+              label: t("admin_nav.receipts"),
+              icon: Receipt,
+              keywords: ["recibos", "comprobantes", "cobros", "pagos"],
+            },
+          ]
+        : []),
       {
         href: "/employee/dashboard/settings",
         label: t("employee_nav.settings"),
@@ -222,6 +236,7 @@ export default function EmployeeDashboardLayout({
       visibility.communityEmployees,
       visibility.benefitsEmployees,
       visibility.rafflesEmployees,
+      moduleVisibility,
     ]
   );
 
@@ -418,27 +433,30 @@ export default function EmployeeDashboardLayout({
             </SidebarContent>
           </Sidebar>
           <SidebarInset>
-            <header className="flex items-center justify-between h-16 px-6 border-b bg-card ytl-wco-panel-header">
-              <div className="flex items-center gap-3">
-                <SidebarTrigger
-                  className="h-9 w-9 border border-border/70 bg-background/80 hover:bg-muted"
-                  title="Mostrar / ocultar menú lateral (Ctrl+B)"
-                />
-                <h1 className="text-xl font-semibold">{t("employee_panel")}</h1>
-                {userRole === "employee" && (
-                  <span className="hidden sm:inline-flex items-center rounded px-2 py-0.5 text-[11px] font-semibold border bg-muted text-muted-foreground">
-                    {getEmployeeAccessLevelLabel(employeeTier)}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <OfflineStatusBar role="employee" />
-                <StaffNotificationBell role="employee" />
-                <LanguageToggle />
-                <ThemeToggle />
-              </div>
-            </header>
-            <main className="flex-1 p-6 overflow-auto">
+            <div className="sticky top-0 z-30 bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
+              <header className="flex items-center justify-between h-14 sm:h-16 px-4 sm:px-6 border-b ytl-wco-panel-header">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <SidebarTrigger
+                    className="h-9 w-9 shrink-0 border border-border/80 bg-background hover:bg-muted"
+                    title="Mostrar / ocultar menú lateral (Ctrl+B)"
+                    aria-label="Mostrar u ocultar menú lateral"
+                  />
+                  <h1 className="text-base sm:text-xl font-semibold truncate">{t("employee_panel")}</h1>
+                  {userRole === "employee" && (
+                    <span className="hidden sm:inline-flex items-center rounded px-2 py-0.5 text-[11px] font-semibold border bg-muted text-muted-foreground shrink-0">
+                      {getEmployeeAccessLevelLabel(employeeTier)}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  <OfflineStatusBar role="employee" />
+                  <StaffNotificationBell role="employee" />
+                  <LanguageToggle />
+                  <ThemeToggle />
+                </div>
+              </header>
+            </div>
+            <div className="flex-1 p-4 sm:p-6 min-w-0">
               <OfflineDashboardViewport
                 scope="employee"
                 offlinePath={offlinePath}
@@ -448,7 +466,7 @@ export default function EmployeeDashboardLayout({
               >
                 {children}
               </OfflineDashboardViewport>
-            </main>
+            </div>
           </SidebarInset>
         </div>
       </SidebarProvider>

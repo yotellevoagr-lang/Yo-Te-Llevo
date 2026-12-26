@@ -3,8 +3,8 @@
  * and unified download+preload progress calculation.
  */
 
-export const PWA_ASSETS_CACHE_NAME = "ytl-pwa-assets-v4";
-export const PWA_STAFF_PAGES_CACHE_NAME = "ytl-pwa-staff-pages-v4";
+export const PWA_ASSETS_CACHE_NAME = "ytl-pwa-assets-v5";
+export const PWA_STAFF_PAGES_CACHE_NAME = "ytl-pwa-staff-pages-v5";
 
 const STATIC_ASSET_REGEX =
   /(?:src|href)=["']((?:https?:\/\/[^"']+)?\/_next\/static\/[^"'?#]+(?:\?[^"']*)?)["']/gi;

@@ -1,0 +1,781 @@
+import type { ChatbotNode, GeneralSettings, Tour } from './types';
+import { pickRecommendedTourForMood, type ValiMood } from './client-experience-utils';
+
+export interface ValiQuickOption {
+  id: string;
+  label: string;
+  query?: string;
+  nextNodeId?: string;
+  action?: string;
+}
+
+export interface ValiLinkItem {
+  text: string;
+  url: string;
+  icon?: string;
+}
+
+export interface ValiBotUserContext {
+  name?: string;
+  upcomingReservations?: {
+    destination: string;
+    date: string;
+    status: string;
+    paymentStatus: string;
+    balance?: number;
+    seats?: string;
+    boardingPoint?: string;
+  }[];
+}
+
+export interface ValiProgrammedResponse {
+  message: string;
+  tours?: Tour[];
+  links?: ValiLinkItem[];
+  quickOptions?: ValiQuickOption[];
+  mode: 'bot';
+  mood: ValiMood;
+  nextNodeId?: string | null;
+}
+
+export interface ValiRoamingState {
+  section: string;
+  mood: ValiMood;
+  bubble: string;
+  /** Viewport placement preset used to smoothly glide Vali across screen rails */
+  railPreset: 'bottom-left' | 'lower-mid-left' | 'mid-left' | 'bottom-center-left';
+  /** Subtle tilt in degrees while arriving */
+  tiltDeg: number;
+}
+
+export type ValiAuthField =
+  | 'idle'
+  | 'identifier'
+  | 'username'
+  | 'name'
+  | 'dni'
+  | 'email'
+  | 'password'
+  | 'error'
+  | 'success';
+
+export interface ValiAuthReaction {
+  mood: ValiMood;
+  message: string;
+  badgeLabel: string;
+  coverEyes: boolean;
+  eyeOffset: { x: number; y: number };
+}
+
+function normalizeText(value: string): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function buildContactLinksFromSettings(settings: GeneralSettings | null | undefined): ValiLinkItem[] {
+  const links: ValiLinkItem[] = [];
+  const whatsapp = settings?.mainWhatsappNumber || settings?.contact?.phone;
+  if (whatsapp) {
+    const cleanPhone = whatsapp.replace(/\D/g, '');
+    if (cleanPhone) {
+      links.push({
+        text: 'Escribir por WhatsApp',
+        url: `https://wa.me/${cleanPhone}?text=${encodeURIComponent('¡Hola! Vali me derivó desde la web, quiero consultar por un viaje.')}`,
+        icon: 'whatsapp',
+      });
+    }
+  }
+  if (settings?.contact?.phone) {
+    links.push({
+      text: settings.contact.phone,
+      url: `tel:${settings.contact.phone}`,
+      icon: 'phone',
+    });
+  }
+  if (settings?.contact?.email) {
+    links.push({
+      text: settings.contact.email,
+      url: `mailto:${settings.contact.email}`,
+      icon: 'email',
+    });
+  }
+  if (settings?.contact?.instagram) {
+    links.push({
+      text: 'Instagram',
+      url: settings.contact.instagram,
+      icon: 'instagram',
+    });
+  }
+  if (settings?.contact?.facebook) {
+    links.push({
+      text: 'Facebook',
+      url: settings.contact.facebook,
+      icon: 'facebook',
+    });
+  }
+  if (links.length === 0) {
+    links.push({
+      text: 'Ir a Contacto',
+      url: '/contact',
+      icon: 'map',
+    });
+  }
+  return links;
+}
+
+export function getDefaultValiMenuOptions(flows: ChatbotNode[] = []): ValiQuickOption[] {
+  const startNode = flows.find((n) => normalizeText(n.id) === 'inicio');
+  if (startNode && Array.isArray(startNode.options) && startNode.options.length > 0) {
+    const mapped: ValiQuickOption[] = startNode.options.slice(0, 4).map((opt, idx) => ({
+      id: `flow_inicio_${idx}`,
+      label: opt.text,
+      nextNodeId: opt.next || undefined,
+      action: opt.action || undefined,
+      query: opt.text,
+    }));
+    return [
+      ...mapped,
+      { id: 'builtin_surprise', label: '¡Sorprendeme con un viaje!', query: '¡Sorprendeme con un viaje!' },
+    ];
+  }
+
+  return [
+    { id: 'builtin_upcoming', label: 'Próximas salidas', query: '¿Cuáles son las próximas salidas?' },
+    { id: 'builtin_cheapest', label: 'Viajes más económicos', query: '¿Cuáles son los viajes más económicos?' },
+    { id: 'builtin_surprise', label: '¡Sorprendeme!', query: '¡Sorprendeme con un viaje!' },
+    { id: 'builtin_howto', label: '¿Cómo reservo?', query: '¿Cómo reservo un viaje?' },
+    { id: 'builtin_contact', label: 'Hablar por WhatsApp', query: 'Quiero los datos de contacto y WhatsApp' },
+  ];
+}
+
+export function executeValiFlowNode(input: {
+  nodeId: string;
+  flows: ChatbotNode[];
+  tours: Tour[];
+  settings?: GeneralSettings | null;
+  userContext?: ValiBotUserContext | null;
+  action?: string;
+}): ValiProgrammedResponse | null {
+  const { nodeId, flows, tours, settings, userContext, action } = input;
+
+  if (action === 'fetchFeaturedTours') {
+    const featured = tours.filter((t) => t.isFeatured).slice(0, 3);
+    const list = featured.length > 0 ? featured : tours.slice(0, 3);
+    return {
+      mode: 'bot',
+      mood: 'celebrating',
+      message:
+        list.length > 0
+          ? `¡Mirá estos **${list.length} viajes destacados** que están listos para salir!`
+          : 'Todavía no tenemos salidas destacadas publicadas, pero podés consultar por WhatsApp para enterarte antes que nadie.',
+      tours: list.length > 0 ? list : undefined,
+      links: [{ text: 'Ver catálogo completo', url: '/tours', icon: 'map' }],
+      quickOptions: getDefaultValiMenuOptions(flows),
+    };
+  }
+
+  if (action === 'fetchAllTours' || action === 'show_trips') {
+    const upcoming = tours.slice(0, 3);
+    return {
+      mode: 'bot',
+      mood: 'excited',
+      message:
+        upcoming.length > 0
+          ? `¡Acá tenés **${upcoming.length} salidas disponibles** para empezar a armar la valija!`
+          : 'Todavía no tenemos salidas publicadas para los próximos días, pero podés consultarnos por WhatsApp para enterarte antes que nadie.',
+      tours: upcoming.length > 0 ? upcoming : undefined,
+      links: [{ text: 'Ver catálogo completo', url: '/tours', icon: 'map' }],
+      quickOptions: getDefaultValiMenuOptions(flows),
+    };
+  }
+
+  if (action === 'fetchActiveReservations') {
+    const upcoming = userContext?.upcomingReservations || [];
+    return {
+      mode: 'bot',
+      mood: upcoming.length > 0 ? 'celebrating' : 'helpful',
+      message:
+        upcoming.length > 0
+          ? `Tenés **${upcoming.length}** ${upcoming.length === 1 ? 'reserva activa' : 'reservas activas'}:\n\n${upcoming
+              .map((r) => `• **${r.destination}** (${r.date}) — ${r.status}`)
+              .join('\n')}`
+          : 'Para ver tus reservas activas y tu Pase QR, ingresá a **Mis Viajes** con tu cuenta.',
+      links: [{ text: 'Ver Mis Viajes', url: '/profile/my-trips', icon: 'map' }],
+      quickOptions: getDefaultValiMenuOptions(flows),
+    };
+  }
+
+  if (action === 'contact_whatsapp') {
+    return {
+      mode: 'bot',
+      mood: 'helpful',
+      message:
+        '¡Claro! Acá tenés nuestros canales directos para hablar con el equipo de **YO TE LLEVO**.',
+      links: buildContactLinksFromSettings(settings),
+      quickOptions: getDefaultValiMenuOptions(flows),
+    };
+  }
+
+  const target = flows.find(
+    (n) => normalizeText(n.id) === normalizeText(nodeId)
+  );
+  if (!target) return null;
+
+  const options: ValiQuickOption[] = Array.isArray(target.options)
+    ? target.options.map((opt, idx) => ({
+        id: `flow_${target.id}_${idx}`,
+        label: opt.text,
+        nextNodeId: opt.next || undefined,
+        action: opt.action || undefined,
+        query: opt.text,
+      }))
+    : [];
+
+  return {
+    mode: 'bot',
+    mood: 'helpful',
+    message: target.message || 'Elegí una opción para continuar:',
+    quickOptions: options.length > 0 ? options : getDefaultValiMenuOptions(flows),
+    nextNodeId: target.id,
+  };
+}
+
+/**
+ * Deterministic programmed travel bot engine for Vali.
+ * Used both for instant guided menu interactions AND as seamless automatic fallback
+ * whenever live AI is unconfigured, offline, or temporarily unavailable.
+ */
+export function resolveValiProgrammedReply(input: {
+  query: string;
+  tours: Tour[];
+  flows?: ChatbotNode[];
+  settings?: GeneralSettings | null;
+  userContext?: ValiBotUserContext | null;
+  surpriseSeed?: number;
+  aiFallbackNotice?: boolean;
+}): ValiProgrammedResponse {
+  const {
+    query,
+    tours = [],
+    flows = [],
+    settings,
+    userContext,
+    surpriseSeed = 1,
+    aiFallbackNotice = false,
+  } = input;
+
+  const q = normalizeText(query);
+  const menuOptions = getDefaultValiMenuOptions(flows);
+  const noticePrefix = aiFallbackNotice
+    ? '*(Modo bot guiado activo)* '
+    : '';
+
+  // 1. Check exact/partial match against admin-configured chatbot flow nodes
+  if (flows.length > 0 && q.length >= 3) {
+    const matchedFlow = flows.find((node) => {
+      if (normalizeText(node.id) === 'inicio') return false;
+      const nodeIdNorm = normalizeText(node.id).replace(/_/g, ' ');
+      const titleNorm = normalizeText((node as ChatbotNode & { title?: string }).title || '');
+      return (
+        (nodeIdNorm.length >= 3 && q.includes(nodeIdNorm)) ||
+        (titleNorm.length >= 3 && q.includes(titleNorm))
+      );
+    });
+
+    if (matchedFlow && matchedFlow.message) {
+      const nodeOptions: ValiQuickOption[] = (matchedFlow.options || []).map((opt, idx) => ({
+        id: `matched_${matchedFlow.id}_${idx}`,
+        label: opt.text,
+        nextNodeId: opt.next || undefined,
+        action: opt.action || undefined,
+        query: opt.text,
+      }));
+      return {
+        mode: 'bot',
+        mood: 'helpful',
+        message: `${noticePrefix}${matchedFlow.message}`,
+        quickOptions: nodeOptions.length > 0 ? nodeOptions : menuOptions,
+        nextNodeId: matchedFlow.id,
+      };
+    }
+  }
+
+  // 2. Greetings
+  if (/^(hola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey|que tal)\b/.test(q)) {
+    const greetingName = userContext?.name ? `, **${userContext.name.split(' ')[0]}**` : '';
+    return {
+      mode: 'bot',
+      mood: 'waving',
+      message: `${noticePrefix}¡Hola${greetingName}! Soy **Vali**, tu valija viajera de YO TE LLEVO. Contame qué destino tenés en mente o elegí una opción rápida:`,
+      quickOptions: menuOptions,
+    };
+  }
+
+  // 3. Surprise recommendation
+  if (/(sorprend|recomenda|elegi por mi|no se donde|no se adonde|al azar|idea de viaje)/.test(q)) {
+    const picked = pickRecommendedTourForMood(tours, 'surprise', null, surpriseSeed);
+    if (picked) {
+      return {
+        mode: 'bot',
+        mood: 'celebrating',
+        message: `${noticePrefix}¡Ya giré mis rueditas y elegí un destino para vos! Mirá esta salida a **${picked.destination}**:`,
+        tours: [picked],
+        quickOptions: [
+          { id: 'again_surprise', label: '¡Otra sorpresa!', query: '¡Sorprendeme con un viaje!' },
+          { id: 'see_all', label: 'Ver más salidas', query: '¿Cuáles son las próximas salidas?' },
+          { id: 'go_contact', label: 'Hablar con un asesor', query: 'Quiero contacto y WhatsApp' },
+        ],
+      };
+    }
+    return {
+      mode: 'bot',
+      mood: 'curious',
+      message: `${noticePrefix}En este momento estamos cargando nuevas salidas. Podés ver nuestros flyers vigentes o escribirnos por WhatsApp para que te avisemos primero.`,
+      links: [
+        { text: 'Ver Flyers y Promos', url: '/flyers', icon: 'map' },
+        ...buildContactLinksFromSettings(settings).slice(0, 1),
+      ],
+      quickOptions: menuOptions,
+    };
+  }
+
+  // 4. Contact / WhatsApp / Office
+  if (/(whatsapp|contacto|telefono|teléfono|oficina|direccion|horario|instagram|facebook|asesor|hablar con|humano)/.test(q)) {
+    const hoursLine = settings?.contact?.hours ? `\n\n🕒 **Horario:** ${settings.contact.hours}` : '';
+    const addressLine = settings?.contact?.address ? `\n📍 **Dirección:** ${settings.contact.address}` : '';
+    return {
+      mode: 'bot',
+      mood: 'helpful',
+      message: `${noticePrefix}¡Acá tenés todos los canales oficiales de **YO TE LLEVO** para hablar directo con el equipo!${addressLine}${hoursLine}`,
+      links: buildContactLinksFromSettings(settings),
+      quickOptions: menuOptions,
+    };
+  }
+
+  // 5. My Reservations / Passenger Status
+  if (/(mi reserva|mis viajes|mi viaje|cuota|saldo|pase|qr|butaca|asiento)/.test(q)) {
+    const upcoming = userContext?.upcomingReservations || [];
+    if (upcoming.length > 0) {
+      const summaryLines = upcoming
+        .slice(0, 3)
+        .map(
+          (r) =>
+            `• **${r.destination}** (${r.date}) — Estado: ${r.status} · Pago: ${r.paymentStatus}${
+              r.balance && r.balance > 0 ? ` · Saldo: $${Math.round(r.balance).toLocaleString('es-AR')}` : ''
+            }`
+        )
+        .join('\n');
+      return {
+        mode: 'bot',
+        mood: 'celebrating',
+        message: `${noticePrefix}¡Tenés valija en marcha! Estas son tus próximas reservas:\n\n${summaryLines}`,
+        links: [{ text: 'Ver Mis Viajes y Pase QR', url: '/profile/my-trips', icon: 'map' }],
+        quickOptions: menuOptions,
+      };
+    }
+    return {
+      mode: 'bot',
+      mood: 'helpful',
+      message: `${noticePrefix}Para consultar tus reservas, pagos o descargar tu **Pase de Abordo QR**, ingresá a tu cuenta en **Mis Viajes**.`,
+      links: [
+        { text: 'Ir a Mis Viajes', url: '/profile/my-trips', icon: 'map' },
+        { text: 'Iniciar Sesión', url: '/login', icon: 'map' },
+      ],
+      quickOptions: menuOptions,
+    };
+  }
+
+  // 6. How to book / Payments / Cancellation
+  if (/(como reserv|reservar|sena|senia|pago|pagar|cuotas|medios de pago|cancelac|embarque)/.test(q)) {
+    return {
+      mode: 'bot',
+      mood: 'helpful',
+      message: `${noticePrefix}Reservar en **YO TE LLEVO** es súper simple en 4 pasos:\n\n• **1.** Elegís tu salida en el catálogo.\n• **2.** Cargás los datos de los pasajeros y elegís tu punto de embarque.\n• **3.** Coordinás tu seña o pago en cuotas con la agencia.\n• **4.** Descargás tu pase de abordo QR desde **Mis Viajes**.`,
+      links: [
+        { text: 'Explorar viajes disponibles', url: '/tours', icon: 'map' },
+        ...buildContactLinksFromSettings(settings).slice(0, 1),
+      ],
+      quickOptions: menuOptions,
+    };
+  }
+
+  // 7. Cheapest / Budget tours
+  if (/(barat|economic|menor precio|mas barato|oferta|promo|presupuesto)/.test(q)) {
+    const cheapest = [...tours]
+      .filter((t) => typeof t.price === 'number' && t.price > 0)
+      .sort((a, b) => a.price - b.price)
+      .slice(0, 3);
+    if (cheapest.length > 0) {
+      return {
+        mode: 'bot',
+        mood: 'excited',
+        message: `${noticePrefix}¡Buen ojo viajero! Estas son las **${cheapest.length} opciones más accesibles** que tenemos disponibles hoy:`,
+        tours: cheapest,
+        links: [{ text: 'Ver todas las salidas', url: '/tours', icon: 'map' }],
+        quickOptions: menuOptions,
+      };
+    }
+  }
+
+  // 8. Category filtering (Miniturismo, Nacional, Internacional)
+  if (/(miniturismo|escapada|finde|fin de semana|termas|recital)/.test(q)) {
+    const matches = tours.filter((t) => t.category === 'miniturismo').slice(0, 3);
+    return {
+      mode: 'bot',
+      mood: 'excited',
+      message:
+        matches.length > 0
+          ? `${noticePrefix}¡Escapadas cortas listas! Estas son nuestras salidas de **Miniturismo**:`
+          : `${noticePrefix}Podés explorar nuestras próximas escapadas cortas y traslados en la sección de **Miniturismo**.`,
+      tours: matches.length > 0 ? matches : undefined,
+      links: [{ text: 'Ver Miniturismo', url: '/tours?category=miniturismo', icon: 'map' }],
+      quickOptions: menuOptions,
+    };
+  }
+
+  if (/(internacional|brasil|playa|caribe|exterior|cancun|florianopolis|buzios|camboriu)/.test(q)) {
+    const matches = tours
+      .filter(
+        (t) =>
+          t.category === 'internacional' ||
+          normalizeText(`${t.destination} ${(t.tags || []).join(' ')}`).includes('brasil') ||
+          normalizeText(`${t.destination} ${(t.tags || []).join(' ')}`).includes('playa')
+      )
+      .slice(0, 3);
+    return {
+      mode: 'bot',
+      mood: 'excited',
+      message:
+        matches.length > 0
+          ? `${noticePrefix}¡Pasaporte en mano! Mirá estas opciones **Internacionales y de playa**:`
+          : `${noticePrefix}Te invito a explorar nuestra sección de salidas **Internacionales** o escribirnos por WhatsApp.`,
+      tours: matches.length > 0 ? matches : undefined,
+      links: [{ text: 'Ver viajes Internacionales', url: '/tours?category=internacional', icon: 'map' }],
+      quickOptions: menuOptions,
+    };
+  }
+
+  if (/(nacional|argentina|patagonia|norte|sierras|montana)/.test(q)) {
+    const matches = tours.filter((t) => t.category === 'nacional').slice(0, 3);
+    return {
+      mode: 'bot',
+      mood: 'excited',
+      message:
+        matches.length > 0
+          ? `${noticePrefix}¡Argentina te espera! Estas son nuestras salidas **Nacionales** disponibles:`
+          : `${noticePrefix}Explorá todos nuestros recorridos por Argentina en la sección **Nacional**.`,
+      tours: matches.length > 0 ? matches : undefined,
+      links: [{ text: 'Ver viajes Nacionales', url: '/tours?category=nacional', icon: 'map' }],
+      quickOptions: menuOptions,
+    };
+  }
+
+  // 9. Destination / keyword search across live tours
+  const tokens = q
+    .split(/\s+/)
+    .filter((word) => word.length >= 3 && !['quiero', 'viaje', 'viajes', 'para', 'salidas', 'tiene', 'tienen', 'sobre', 'como', 'donde', 'cuando', 'precio', 'cuales', 'proximas'].includes(word));
+
+  if (tokens.length > 0 && tours.length > 0) {
+    const matchedTours = tours
+      .filter((t) => {
+        const hay = normalizeText(
+          `${t.destination} ${t.description || ''} ${(t.tags || []).join(' ')} ${t.category || ''}`
+        );
+        return tokens.some((tok) => hay.includes(tok));
+      })
+      .slice(0, 3);
+
+    if (matchedTours.length > 0) {
+      return {
+        mode: 'bot',
+        mood: 'celebrating',
+        message: `${noticePrefix}¡Encontré **${matchedTours.length} ${matchedTours.length === 1 ? 'salida' : 'salidas'}** que coinciden con tu búsqueda!`,
+        tours: matchedTours,
+        links: [{ text: 'Ver todo el catálogo', url: '/tours', icon: 'map' }],
+        quickOptions: menuOptions,
+      };
+    }
+  }
+
+  // 10. General upcoming trips
+  if (/(proxim|salida|viaje|catalogo|disponible|cuando|fecha|destino|precio|tarifa)/.test(q)) {
+    const upcoming = tours.slice(0, 3);
+    return {
+      mode: 'bot',
+      mood: 'excited',
+      message:
+        upcoming.length > 0
+          ? `${noticePrefix}Estas son nuestras **próximas salidas confirmadas** en YO TE LLEVO:`
+          : `${noticePrefix}Podés ver las novedades y flyers actualizados o consultarnos por WhatsApp por próximas fechas.`,
+      tours: upcoming.length > 0 ? upcoming : undefined,
+      links: [
+        { text: 'Explorar catálogo completo', url: '/tours', icon: 'map' },
+        { text: 'Ver Flyers', url: '/flyers', icon: 'map' },
+      ],
+      quickOptions: menuOptions,
+    };
+  }
+
+  // 11. Friendly guided bot catch-all
+  return {
+    mode: 'bot',
+    mood: 'curious',
+    message: `${noticePrefix}¡Buena pregunta! Para ayudarte más rápido en este momento, elegí una de estas opciones o escribinos directo por WhatsApp y un asesor te responde enseguida.`,
+    links: [
+      { text: 'Ver próximos viajes', url: '/tours', icon: 'map' },
+      ...buildContactLinksFromSettings(settings).slice(0, 1),
+    ],
+    quickOptions: menuOptions,
+  };
+}
+
+/**
+ * Returns Vali's playful screen-roaming dock position, mood, and contextual travel bubble
+ * as the customer scrolls across page sections.
+ */
+export function getValiRoamingStateForSection(
+  section: string,
+  pathname?: string | null
+): ValiRoamingState {
+  const path = (pathname || '/').toLowerCase();
+
+  switch (section) {
+    case 'hero':
+      return {
+        section: 'hero',
+        mood: 'waving',
+        bubble: '¡Hola! Soy Vali, ¿a dónde nos vamos?',
+        railPreset: 'bottom-left',
+        tiltDeg: 0,
+      };
+    case 'categories':
+      return {
+        section: 'categories',
+        mood: 'curious',
+        bubble: '¿Escapada corta, Argentina o playa?',
+        railPreset: 'lower-mid-left',
+        tiltDeg: -4,
+      };
+    case 'featured':
+      return {
+        section: 'featured',
+        mood: 'excited',
+        bubble: '¡Mirá estas salidas destacadas!',
+        railPreset: 'bottom-center-left',
+        tiltDeg: 3,
+      };
+    case 'mood':
+      return {
+        section: 'mood',
+        mood: 'celebrating',
+        bubble: '¡Probá el buscador o hablame acá!',
+        railPreset: 'mid-left',
+        tiltDeg: -3,
+      };
+    case 'about':
+      return {
+        section: 'about',
+        mood: 'helpful',
+        bubble: '¡Viajamos juntos y acompañados!',
+        railPreset: 'bottom-left',
+        tiltDeg: 2,
+      };
+    case 'tours-banner':
+      return {
+        section: 'tours-banner',
+        mood: 'curious',
+        bubble: '¿Te filtro por precio o destino?',
+        railPreset: 'bottom-left',
+        tiltDeg: -2,
+      };
+    default:
+      if (path.startsWith('/flyers')) {
+        return {
+          section: 'flyers',
+          mood: 'excited',
+          bubble: '¡Tocá un flyer o pedime info!',
+          railPreset: 'bottom-left',
+          tiltDeg: 2,
+        };
+      }
+      if (path.startsWith('/contact')) {
+        return {
+          section: 'contact',
+          mood: 'helpful',
+          bubble: '¿Dudas? ¡Te respondo ahora mismo!',
+          railPreset: 'bottom-left',
+          tiltDeg: 0,
+        };
+      }
+      if (path.startsWith('/booking')) {
+        return {
+          section: 'booking',
+          mood: 'celebrating',
+          bubble: '¡Qué gran destino elegiste!',
+          railPreset: 'bottom-left',
+          tiltDeg: -2,
+        };
+      }
+      return {
+        section: 'default',
+        mood: 'waving',
+        bubble: '¿Necesitás ayuda con un viaje?',
+        railPreset: 'bottom-left',
+        tiltDeg: 0,
+      };
+  }
+}
+
+const PRIVACY_QUIPS = [
+  '¡Opa! ¡No miro, no miro! Me tapo los ojitos, tu contraseña es solo tuya.',
+  '¡Tranqui! Modo privacidad activado... no espío claves, solo destinos.',
+  '¡Promesa de valija! Tapándome los ojos hasta que la vuelvas a ocultar.',
+  '¡Shhh! Mirando para adentro... ¡tu contraseña queda bajo llave!',
+];
+
+const RELIEVED_QUIPS = [
+  '¡Uf, ya puedo mirar! Te juro por mis rueditas que no vi ni una letra.',
+  '¡Listo! Contraseña guardada bajo llave. ¿Seguimos?',
+];
+
+export function getValiAuthReaction(input: {
+  tab: 'login' | 'register';
+  activeField: ValiAuthField;
+  showPassword: boolean;
+  justHidPassword?: boolean;
+  inputLength?: number;
+  privacyCycle?: number;
+}): ValiAuthReaction {
+  const {
+    tab,
+    activeField,
+    showPassword,
+    justHidPassword = false,
+    inputLength = 0,
+    privacyCycle = 0,
+  } = input;
+
+  // HIGHEST PRIORITY: Respect privacy immediately whenever password is revealed!
+  if (showPassword) {
+    const quip = PRIVACY_QUIPS[Math.abs(privacyCycle) % PRIVACY_QUIPS.length];
+    return {
+      mood: 'privacy',
+      message: quip,
+      badgeLabel: 'Modo privacidad',
+      coverEyes: true,
+      eyeOffset: { x: 0, y: 0 },
+    };
+  }
+
+  if (justHidPassword) {
+    const quip = RELIEVED_QUIPS[Math.abs(privacyCycle) % RELIEVED_QUIPS.length];
+    return {
+      mood: 'relieved',
+      message: quip,
+      badgeLabel: '¡No vi nada!',
+      coverEyes: false,
+      eyeOffset: { x: 0, y: -0.4 },
+    };
+  }
+
+  if (activeField === 'success') {
+    return {
+      mood: 'celebrating',
+      message:
+        tab === 'register'
+          ? '¡Bienvenido a bordo! Ya le puse etiqueta VIP a tu equipaje.'
+          : '¡Adentro! Agarrá el mate que salimos de viaje.',
+      badgeLabel: '¡A viajar!',
+      coverEyes: false,
+      eyeOffset: { x: 0, y: 0 },
+    };
+  }
+
+  if (activeField === 'error') {
+    return {
+      mood: 'curious',
+      message: 'Mmm... algo no coincidió. ¡Revisá los datos que yo te espero acá!',
+      badgeLabel: 'Ups, revisemos',
+      coverEyes: false,
+      eyeOffset: { x: 0, y: 0.6 },
+    };
+  }
+
+  // Horizontal eye tracking smoothly follows typing length across text inputs
+  const trackX = Math.max(-2.1, Math.min(2.1, -1.8 + Math.min(inputLength, 24) * 0.16));
+
+  if (activeField === 'password') {
+    return {
+      mood: 'peeking',
+      message:
+        tab === 'register'
+          ? 'Armá una clave bien segura... ¡que nadie robe tus millas!'
+          : 'Contraseña secreta con puntitos... ¡qué misterioso!',
+      badgeLabel: 'Clave secreta',
+      coverEyes: false,
+      eyeOffset: { x: 0, y: 1.2 },
+    };
+  }
+
+  if (activeField === 'identifier' || activeField === 'email') {
+    return {
+      mood: 'watching',
+      message:
+        tab === 'register'
+          ? '¡Anotando tu correo para mandarte tus pasajes y promos!'
+          : 'A ver quién llega... ¿ya nos conocemos de otro viaje?',
+      badgeLabel: 'Te leo...',
+      coverEyes: false,
+      eyeOffset: { x: trackX, y: 0.8 },
+    };
+  }
+
+  if (activeField === 'username') {
+    return {
+      mood: 'excited',
+      message: '¡Elegí un apodo viajero copado para tu perfil!',
+      badgeLabel: 'Nuevo viajero',
+      coverEyes: false,
+      eyeOffset: { x: trackX, y: 0.8 },
+    };
+  }
+
+  if (activeField === 'name') {
+    return {
+      mood: 'waving',
+      message: '¡Qué lindo conocerte! Voy preparando la etiqueta con tu nombre.',
+      badgeLabel: 'Etiqueta lista',
+      coverEyes: false,
+      eyeOffset: { x: trackX, y: 0.8 },
+    };
+  }
+
+  if (activeField === 'dni') {
+    return {
+      mood: 'helpful',
+      message: 'Tu DNI viaja seguro con nosotros para emitir tus reservas más rápido.',
+      badgeLabel: 'Datos cuidados',
+      coverEyes: false,
+      eyeOffset: { x: trackX, y: 0.9 },
+    };
+  }
+
+  return tab === 'register'
+    ? {
+        mood: 'excited',
+        message: '¡Nuevo pasajero a bordo! Creá tu cuenta que yo ya tengo las rueditas listas.',
+        badgeLabel: '¡Sumate!',
+        coverEyes: false,
+        eyeOffset: { x: 0, y: 0 },
+      }
+    : {
+        mood: 'waving',
+        message: '¡Qué alegría verte por acá! Iniciá sesión que nos vamos de viaje.',
+        badgeLabel: 'Vali te recibe',
+        coverEyes: false,
+        eyeOffset: { x: 0, y: 0 },
+      };
+}

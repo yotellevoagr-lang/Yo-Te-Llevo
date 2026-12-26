@@ -478,6 +478,41 @@ export function buildAdminSectionShortcuts(flags?: AdminShortcutFlags): Searchab
       keywords: ['cruceros', 'barcos', 'cabinas', 'planos crucero'],
       highlightTarget: 'settings:layout-cruises',
     },
+    {
+      id: 'adm-set-whatsapp-templates',
+      title: 'Plantillas de WhatsApp',
+      sectionHref: '/admin/dashboard/settings',
+      sectionLabel: 'Configuración',
+      description: 'Mensajes editables de confirmación, saldo, salida y post-viaje',
+      keywords: ['plantillas', 'whatsapp', 'mensajes', 'recordatorio', 'aviso salida', 'confirmacion'],
+      highlightTarget: 'settings:agency-ops',
+    },
+    {
+      id: 'adm-set-hold-alerts',
+      title: 'Alerta de reservas sin seña',
+      sectionHref: '/admin/dashboard/settings',
+      sectionLabel: 'Configuración',
+      description: 'Definir plazo en horas para alertar reservas pendientes sin pago',
+      keywords: ['alerta', 'sena', 'seña', 'vencimiento', 'reservas pendientes', 'liberar butacas'],
+      highlightTarget: 'settings:agency-ops',
+    },
+    {
+      id: 'adm-set-module-visibility',
+      title: 'Módulos visibles y Menú simple',
+      sectionHref: '/admin/dashboard/settings',
+      sectionLabel: 'Configuración',
+      description: 'Activar o apagar secciones y alternar el menú lateral simplificado',
+      keywords: ['modulos', 'menu simple', 'simplificar', 'ocultar secciones', 'centros', 'modo simple'],
+      highlightTarget: 'settings:agency-ops',
+    },
+    {
+      id: 'adm-trips-hub',
+      title: 'Centro del Viaje (Todo en 1)',
+      sectionHref: '/admin/dashboard/trips',
+      sectionLabel: 'Viajes',
+      description: 'Reservas, pasajeros, check-in, exportar, clima y rentabilidad por salida',
+      keywords: ['centro del viaje', 'todo en uno', 'clima', 'rentabilidad', 'resumen viaje'],
+    },
   ];
 
   // Conditional shortcuts based on active lab/module configuration

@@ -162,6 +162,7 @@ export interface GeneralSettings {
         defaultDepositPercent?: number;
         maxInstallments?: number;
         reservationHoldHours?: number;
+        pendingHoldAlertEnabled?: boolean;
         minAgeWithoutAdult?: number;
         allowDirectBooking?: boolean;
         requireDniForBooking?: boolean;
@@ -169,6 +170,8 @@ export interface GeneralSettings {
         maintenanceMode?: boolean;
         maintenanceMessage?: string;
     };
+    whatsappTemplates?: WhatsAppTemplatesConfig;
+    moduleVisibility?: AdminModuleVisibilityConfig;
     securityPolicies?: SecurityPoliciesConfig;
     tagMetadata?: Record<string, { color?: string; icon?: string; featured?: boolean }>;
     aboutUsMedia?: {
@@ -202,6 +205,7 @@ export interface GeneralSettings {
         proTripManifest?: boolean;
         compactAdminDensity?: boolean;
         passenger360Drawer?: boolean;
+        groupedAdminSections?: boolean;
         graduatedFlags?: string[];
     };
     featureVisibility?: {
@@ -219,6 +223,29 @@ export interface GeneralSettings {
     fallbackCarouselImages?: FallbackCarouselImage[];
     offlineConfig?: OfflineDevicePolicyConfig;
     employeeTierPermissions?: EmployeeTierPermissionsConfig;
+}
+
+export interface WhatsAppTemplatesConfig {
+    bookingConfirmation?: string;
+    paymentReminder?: string;
+    departureNotice?: string;
+    postTripThanks?: string;
+}
+
+export interface AdminModuleVisibilityConfig {
+    simplifiedNav?: boolean;
+    weather?: boolean;
+    flyers?: boolean;
+    votes?: boolean;
+    community?: boolean;
+    benefits?: boolean;
+    raffles?: boolean;
+    whatsapp?: boolean;
+    chatbot?: boolean;
+    billing?: boolean;
+    receipts?: boolean;
+    analytics?: boolean;
+    sellers?: boolean;
 }
 
 export type EmployeeAccessLevel = 'common' | 'total';

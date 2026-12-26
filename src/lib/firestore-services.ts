@@ -890,6 +890,10 @@ const inFlightDocFetches = new Map<string, Promise<any>>();
 function invalidateMemoryCache(collectionName: string, docId?: string) {
     memoryColCache.delete(collectionName);
     inFlightColFetches.delete(collectionName);
+    if (collectionName === 'reservations') {
+        targetedTripReservationsCache.clear();
+        targetedTripReservationsInFlight.clear();
+    }
     if (docId) {
         memoryDocCache.delete(`${collectionName}_${docId}`);
         inFlightDocFetches.delete(`${collectionName}_${docId}`);
@@ -903,6 +907,13 @@ function upsertMemoryCacheEntry(collectionName: string, docId: string, data: any
     const mergedDoc = { ...existingDoc, ...data, id: docId };
     memoryDocCache.set(cacheKey, { data: mergedDoc, timestamp: now });
     inFlightDocFetches.delete(cacheKey);
+    if (collectionName === 'reservations') {
+        if (mergedDoc.tripId) {
+            targetedTripReservationsCache.delete(mergedDoc.tripId);
+        } else {
+            targetedTripReservationsCache.clear();
+        }
+    }
 
     const existingCol = memoryColCache.get(collectionName);
     if (existingCol && Array.isArray(existingCol.data)) {
@@ -922,6 +933,9 @@ function removeMemoryCacheEntry(collectionName: string, docId: string) {
     const cacheKey = `${collectionName}_${docId}`;
     memoryDocCache.delete(cacheKey);
     inFlightDocFetches.delete(cacheKey);
+    if (collectionName === 'reservations') {
+        targetedTripReservationsCache.clear();
+    }
 
     const existingCol = memoryColCache.get(collectionName);
     if (existingCol && Array.isArray(existingCol.data)) {
@@ -1259,49 +1273,201 @@ export async function getAllFromCollection_client<T extends { id: string }>(
 }
 
 const targetedTripReservationsCache = new Map<string, { data: Reservation[]; ts: number }>();
+const targetedTripReservationsInFlight = new Map<string, Promise<Reservation[]>>();
 const targetedUserPassengersCache = new Map<string, { data: Passenger[]; ts: number }>();
 
 /**
  * Targeted query for reservations belonging to a single tripId (avoids scanning the entire reservations collection).
+ * Checks warm RAM cache first (0 reads), deduplicates in-flight queries, and merges local offline mutations.
  */
 export async function getReservationsByTripId(
     tripId: string,
     options?: { forceRefresh?: boolean }
 ): Promise<Reservation[]> {
-    if (!tripId || !hasValidFirebaseConfig || !db) return [];
+    if (!tripId) return [];
     const force = Boolean(options?.forceRefresh);
 
-    // If full reservations collection is already warm in RAM, filter in-memory (0 reads!)
+    // 1. If full reservations collection is already warm in RAM, filter in-memory (0 reads!)
     const fullMem = memoryColCache.get('reservations');
     if (!force && fullMem && Date.now() - fullMem.timestamp < MEMORY_CACHE_TTL_MS) {
+        recordFirestoreOp({
+            kind: 'cache_hit_ram',
+            collection: 'reservations',
+            docId: `tripId=${tripId}`,
+            source: 'getReservationsByTripId',
+            docCount: 0,
+        });
         return (fullMem.data as Reservation[]).filter(r => r.tripId === tripId);
     }
 
+    // 2. Check targeted per-trip RAM cache (0 reads!)
     const cached = targetedTripReservationsCache.get(tripId);
-    if (!force && cached && Date.now() - cached.ts < FRESH_LOCALSTORAGE_TTL_MS) {
-        return cached.data;
+    if (!force && cached && Date.now() - cached.ts < MEMORY_CACHE_TTL_MS) {
+        recordFirestoreOp({
+            kind: 'cache_hit_ram',
+            collection: 'reservations',
+            docId: `tripId=${tripId}`,
+            source: 'getReservationsByTripId',
+            docCount: 0,
+        });
+        return mergeWithOfflineQueue('reservations', cached.data).filter(r => r.tripId === tripId);
+    }
+
+    // 3. Offline / unavailable fallback using cached collection or IndexedDB vault
+    if (!hasValidFirebaseConfig || !db || isOffline()) {
+        if (cached) return mergeWithOfflineQueue('reservations', cached.data).filter(r => r.tripId === tripId);
+        if (isBrowser() && (isStaffSession() || isStaffOfflineVaultActiveSync())) {
+            const idbRes = await vaultGetCollection<Reservation>('reservations');
+            if (idbRes && idbRes.length > 0) {
+                return mergeWithOfflineQueue('reservations', idbRes).filter(r => r.tripId === tripId);
+            }
+        }
+        return [];
+    }
+
+    // 4. Deduplicate concurrent in-flight requests for the same tripId
+    if (!force) {
+        const existingFlight = targetedTripReservationsInFlight.get(tripId);
+        if (existingFlight) return existingFlight;
+    }
+
+    const request = (async () => {
+        try {
+            const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            const q = query(collection(db, 'reservations'), where('tripId', '==', tripId));
+            const snap = await getDocs(q);
+            const rows = snap.docs.map(d => ({ id: d.id, ...d.data() } as Reservation));
+            recordFirestoreOp({
+                kind: 'network_read',
+                collection: 'reservations',
+                docId: `tripId=${tripId}`,
+                source: 'getReservationsByTripId',
+                docCount: snap.docs.length,
+                durationMs: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
+                forceRefresh: force,
+            });
+            const merged = mergeWithOfflineQueue('reservations', rows).filter(r => r.tripId === tripId);
+            targetedTripReservationsCache.set(tripId, { data: merged, ts: Date.now() });
+            return merged;
+        } catch {
+            return cached?.data ?? [];
+        } finally {
+            targetedTripReservationsInFlight.delete(tripId);
+        }
+    })();
+
+    targetedTripReservationsInFlight.set(tripId, request);
+    return request;
+}
+
+/**
+ * Targeted batch query for specific passenger IDs (avoids scanning the entire passengers collection).
+ * Checks warm RAM collection cache and per-doc RAM cache first (0 reads), then fetches only missing IDs
+ * in Firestore `documentId() in [...]` chunks of 30.
+ */
+export async function getPassengersByIds(
+    passengerIds: string[],
+    options?: { forceRefresh?: boolean }
+): Promise<Passenger[]> {
+    const uniqueIds = Array.from(new Set(passengerIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)));
+    if (uniqueIds.length === 0) return [];
+    const force = Boolean(options?.forceRefresh);
+    const now = Date.now();
+
+    // 1. If full passengers collection is already fresh in RAM, resolve in-memory (0 reads!)
+    const fullMem = memoryColCache.get('passengers');
+    if (!force && fullMem && now - fullMem.timestamp < MEMORY_CACHE_TTL_MS) {
+        const idSet = new Set(uniqueIds);
+        recordFirestoreOp({
+            kind: 'cache_hit_ram',
+            collection: 'passengers',
+            docId: `batch(${uniqueIds.length})`,
+            source: 'getPassengersByIds',
+            docCount: 0,
+        });
+        return (fullMem.data as Passenger[]).filter(p => idSet.has(p.id));
+    }
+
+    // 2. Check per-doc RAM cache for each requested passenger
+    const resolved = new Map<string, Passenger>();
+    const missingIds: string[] = [];
+
+    for (const id of uniqueIds) {
+        if (!force) {
+            const docEntry = memoryDocCache.get(`passengers_${id}`);
+            if (docEntry && now - docEntry.timestamp < MEMORY_CACHE_TTL_MS && docEntry.data) {
+                resolved.set(id, docEntry.data as Passenger);
+                continue;
+            }
+        }
+        missingIds.push(id);
+    }
+
+    if (missingIds.length === 0) {
+        recordFirestoreOp({
+            kind: 'cache_hit_ram',
+            collection: 'passengers',
+            docId: `batch(${uniqueIds.length})`,
+            source: 'getPassengersByIds',
+            docCount: 0,
+        });
+        return Array.from(resolved.values());
+    }
+
+    // 3. Offline fallback from IndexedDB vault if available
+    if (!hasValidFirebaseConfig || !db || isOffline()) {
+        if (isBrowser() && (isStaffSession() || isStaffOfflineVaultActiveSync())) {
+            const idbPax = await vaultGetCollection<Passenger>('passengers');
+            if (idbPax && idbPax.length > 0) {
+                const missingSet = new Set(missingIds);
+                for (const p of mergeWithOfflineQueue('passengers', idbPax)) {
+                    if (missingSet.has(p.id)) resolved.set(p.id, p);
+                }
+            }
+        }
+        return Array.from(resolved.values());
+    }
+
+    // 4. Fetch only missing IDs in Firestore `in` chunks of 30
+    const CHUNK_SIZE = 30;
+    const chunks: string[][] = [];
+    for (let i = 0; i < missingIds.length; i += CHUNK_SIZE) {
+        chunks.push(missingIds.slice(i, i + CHUNK_SIZE));
     }
 
     try {
         const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        const q = query(collection(db, 'reservations'), where('tripId', '==', tripId));
-        const snap = await getDocs(q);
-        const rows = snap.docs.map(d => ({ id: d.id, ...d.data() } as Reservation));
+        let totalReadDocs = 0;
+        const snapshots = await Promise.all(
+            chunks.map((chunk) =>
+                getDocs(query(collection(db, 'passengers'), where(documentId(), 'in', chunk)))
+            )
+        );
+        const fetchedAt = Date.now();
+        for (const snap of snapshots) {
+            totalReadDocs += snap.docs.length;
+            for (const d of snap.docs) {
+                const pax = { id: d.id, ...d.data() } as Passenger;
+                resolved.set(pax.id, pax);
+                memoryDocCache.set(`passengers_${pax.id}`, { data: pax, timestamp: fetchedAt });
+            }
+        }
         recordFirestoreOp({
             kind: 'network_read',
-            collection: 'reservations',
-            docId: `tripId=${tripId}`,
-            source: 'getReservationsByTripId',
-            docCount: snap.docs.length,
+            collection: 'passengers',
+            docId: `batch(${missingIds.length})`,
+            source: 'getPassengersByIds',
+            docCount: totalReadDocs,
             durationMs: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt),
             forceRefresh: force,
         });
-        targetedTripReservationsCache.set(tripId, { data: rows, ts: Date.now() });
-        return rows;
-    } catch {
-        return cached?.data ?? [];
+    } catch (err) {
+        console.warn('[Firestore] Targeted getPassengersByIds failed:', err);
     }
+
+    return mergeWithOfflineQueue('passengers', Array.from(resolved.values()));
 }
+
 
 /**
  * Targeted query for a logged-in passenger and their family members (avoids scanning the entire passengers collection).

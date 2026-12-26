@@ -11,6 +11,7 @@ import {
   FlaskConical,
   Gift,
   KeyRound,
+  Layers,
   LayoutList,
   Loader2,
   Lock,
@@ -58,6 +59,7 @@ const LAB_FLAG_ICONS: Record<DevLabFlagKey, React.ComponentType<{ className?: st
   proTripManifest: FileSpreadsheet,
   compactAdminDensity: LayoutList,
   passenger360Drawer: UserRoundSearch,
+  groupedAdminSections: Layers,
 };
 
 const SYSTEM_MODULE_ICONS: Record<
@@ -93,6 +95,7 @@ export function DevSecurityFlagsTab() {
     proTripManifest: false,
     compactAdminDensity: false,
     passenger360Drawer: false,
+    groupedAdminSections: false,
     graduatedFlags: [],
   });
 
@@ -122,6 +125,7 @@ export function DevSecurityFlagsTab() {
             proTripManifest: settings.devFeatures.proTripManifest ?? false,
             compactAdminDensity: settings.devFeatures.compactAdminDensity ?? false,
             passenger360Drawer: settings.devFeatures.passenger360Drawer ?? false,
+            groupedAdminSections: settings.devFeatures.groupedAdminSections ?? false,
             graduatedFlags: Array.isArray(settings.devFeatures.graduatedFlags)
               ? settings.devFeatures.graduatedFlags
               : [],

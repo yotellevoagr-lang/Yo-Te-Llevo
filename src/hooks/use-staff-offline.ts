@@ -328,8 +328,9 @@ export function useStaffOffline(options?: { enableAutoSyncListener?: boolean }) 
   }, [enableAutoSync, refreshLocalState, refreshRemotePolicy, toast, userRole]);
 
   // Automatic background IndexedDB + PWA preload hydration (no button press needed!) when offline mode is active
-  // and the local vault is empty or older than 6 hours — guarded so it never wastes Firestore reads.
+  // and the local vault is empty or older than 6 hours — production only so dev server stays fast and responsive.
   useEffect(() => {
+    if (process.env.NODE_ENV !== "production") return;
     if (!enableAutoSync || !isOnline || !access.vaultActive) return;
     if (userRole !== "admin" && userRole !== "employee") return;
     if (autoVaultRefreshInFlight) return;

@@ -9,12 +9,21 @@
  * - Does not conflict with /firebase-messaging-sw.js (FCM uses its own push scope).
  */
 
-const SW_VERSION = "v4";
-const ASSETS_CACHE = "ytl-pwa-assets-v4";
-const STAFF_PAGES_CACHE = "ytl-pwa-staff-pages-v4";
-const SHELL_CACHE = "ytl-pwa-shell-v4";
+const SW_VERSION = "v5";
+const ASSETS_CACHE = "ytl-pwa-assets-v5";
+const STAFF_PAGES_CACHE = "ytl-pwa-staff-pages-v5";
+const SHELL_CACHE = "ytl-pwa-shell-v5";
 
 const ACTIVE_CACHES = new Set([ASSETS_CACHE, STAFF_PAGES_CACHE, SHELL_CACHE]);
+
+function isDevPreviewHost() {
+  const host = (self.location && self.location.hostname) || "";
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host.startsWith("ais-dev-")
+  );
+}
 
 const PRECACHE_SHELL_URLS = [
   "/manifest.json",
@@ -172,6 +181,9 @@ self.addEventListener("fetch", (event) => {
   // Never intercept cross-origin requests (Firestore, Firebase Auth, analytics, external APIs)
   if (url.origin !== self.location.origin) return;
 
+  // Never intercept Next.js dev/preview servers (prevents stale Turbopack chunks & slow compiles)
+  if (isDevPreviewHost()) return;
+
   const { pathname } = url;
 
   // Never intercept API routes, auth callbacks, or Next.js dev HMR/webpack hot-update endpoints
@@ -265,8 +277,8 @@ self.addEventListener("fetch", (event) => {
           if (self.navigator && self.navigator.onLine === false) {
             throw new Error("sw-offline");
           }
-          // Generous 10s online timeout prevents serving stale HTML while Next.js compiles fresh chunks
-          const networkRes = await fetchWithTimeout(request, 10000);
+          // Generous 20s online timeout prevents serving stale HTML on slow mobile connections
+          const networkRes = await fetchWithTimeout(request, 20000);
           if (networkRes && networkRes.ok) {
             // Only overwrite HTML cache with real HTML responses (never overwrite HTML with RSC text/x-component!)
             const contentType = networkRes.headers.get("content-type") || "";
@@ -277,13 +289,14 @@ self.addEventListener("fetch", (event) => {
             }
           }
           return networkRes;
-        } catch {
+        } catch (err) {
           if (isRscRequest) {
             const exactRsc = await cache.match(request);
             if (exactRsc) return exactRsc;
-            // Inform the active dashboard tab so it can immediately render the local preloaded React component
-            // even on OSes (e.g. Windows) where navigator.onLine stays true when the router loses internet.
-            if (event.clientId) {
+            const isLikelyOffline =
+              (self.navigator && self.navigator.onLine === false) ||
+              (err && err.message !== "sw-network-timeout");
+            if (isLikelyOffline && event.clientId) {
               self.clients
                 .get(event.clientId)
                 .then((client) => {
@@ -331,7 +344,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
         try {
-          const networkRes = await fetchWithTimeout(request, 4000);
+          const networkRes = await fetchWithTimeout(request, 15000);
           if (networkRes && networkRes.ok && (pathname === "/" || pathname === "/offline" || pathname === "/login")) {
             cache.put(pathname, networkRes.clone()).catch(() => {});
           }

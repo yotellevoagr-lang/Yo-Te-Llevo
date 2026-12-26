@@ -24,8 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { UserPlus, MapPin, Search, Wand2, Compass, Globe, HelpCircle, LayoutGrid, LayoutList, Archive, ChevronLeft, ChevronRight, UserRoundSearch } from "lucide-react"
-import type { Tour, TourCategory, Reservation, LayoutCategory, Seller, Passenger, BoardingPoint, Pension, RoomType, TransportUnit, Transaction, CustomLayoutConfig, SeatLocationPreference } from "@/lib/types"
+import Link from "next/link"
+import { UserPlus, MapPin, Search, Wand2, Compass, Globe, HelpCircle, LayoutGrid, LayoutList, Archive, ChevronLeft, ChevronRight, UserRoundSearch, AlertTriangle, Clock } from "lucide-react"
+import type { Tour, TourCategory, Reservation, LayoutCategory, Seller, Passenger, BoardingPoint, Pension, RoomType, TransportUnit, Transaction, CustomLayoutConfig, SeatLocationPreference, GeneralSettings } from "@/lib/types"
 import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { Input } from "@/components/ui/input"
 import { cn, generateDisplayID } from "@/lib/utils"
@@ -37,6 +38,7 @@ import { isTourHistorical, paginateItems } from "@/lib/firestore-archive-utils"
 import { useDevFeatureFlags } from "@/lib/dev-feature-flags"
 import { ReservationsCompactTable } from "@/components/admin/reservations-compact-table"
 import { Passenger360Drawer } from "@/components/admin/passenger-360-drawer"
+import { evaluateReservationHoldAlert, resolveReservationHoldConfig } from "@/lib/agency-operations-utils"
 
 const AddReservationForm = dynamic(
   () => import("@/components/admin/add-reservation-form").then((m) => m.AddReservationForm),
@@ -124,6 +126,8 @@ export default function ReservationsPage() {
   const { flags: devFlags } = useDevFeatureFlags();
   const [densityMode, setDensityMode] = useState<'cards' | 'compact'>('cards');
   const [drawerPassenger, setDrawerPassenger] = useState<Passenger | null>(null);
+  const [generalSettings, setGeneralSettings] = useState<GeneralSettings | null>(null);
+  const [onlyOverdueHold, setOnlyOverdueHold] = useState(false);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -188,7 +192,8 @@ export default function ReservationsPage() {
         boardingPointsData,
         pensionsData,
         roomTypesData,
-        layoutConfigData
+        layoutConfigData,
+        generalSettingsData
     ] = await Promise.all([
         getAllFromCollection_client<Reservation>('reservations'),
         getAllFromCollection_client<Tour>('tours'),
@@ -197,7 +202,8 @@ export default function ReservationsPage() {
         getAllFromCollection_client<BoardingPoint>('boarding_points'),
         getAllFromCollection_client<Pension>('pensions'),
         getAllFromCollection_client<RoomType>('room_types'),
-        getDocumentById<any>('settings', 'layouts')
+        getDocumentById<any>('settings', 'layouts'),
+        getDocumentById<GeneralSettings>('settings', 'general')
     ]);
 
     const processedTours = toursData.map(t => {
@@ -213,6 +219,7 @@ export default function ReservationsPage() {
     setPensions(pensionsData);
     setRoomTypes(roomTypesData);
     if(layoutConfigData) setLayoutConfig(layoutConfigData);
+    if(generalSettingsData) setGeneralSettings(generalSettingsData);
   }
 
   useEffect(() => {
@@ -297,11 +304,52 @@ export default function ReservationsPage() {
     return counts;
   }, [activeTours, reservations]);
 
+  const holdConfig = useMemo(
+    () => resolveReservationHoldConfig(generalSettings),
+    [generalSettings]
+  );
+
+  const overdueHoldInfo = useMemo(() => {
+    const overdueIds = new Set<string>();
+    const overdueTripIds = new Set<string>();
+    let warningCount = 0;
+
+    if (!holdConfig.enabled) {
+      return { overdueIds, overdueTripIds, warningCount };
+    }
+
+    const activeTourIdSet = new Set(activeTours.map((t) => t.id));
+    for (const res of reservations) {
+      if (!activeTourIdSet.has(res.tripId)) continue;
+      const alert = evaluateReservationHoldAlert(res, holdConfig);
+      if (alert.status === "overdue") {
+        overdueIds.add(res.id);
+        overdueTripIds.add(res.tripId);
+      } else if (alert.status === "warning") {
+        warningCount++;
+      }
+    }
+    return { overdueIds, overdueTripIds, warningCount };
+  }, [reservations, activeTours, holdConfig]);
+
+  const handleToggleOverdueHoldFilter = () => {
+    setOnlyOverdueHold((prev) => {
+      const next = !prev;
+      if (next && overdueHoldInfo.overdueTripIds.size > 0) {
+        setOpenTripIds(Array.from(overdueHoldInfo.overdueTripIds));
+      }
+      return next;
+    });
+  };
+
   const reservationsByTrip = useMemo(() => {
     let filteredReservations = reservations;
+    if (onlyOverdueHold) {
+        filteredReservations = filteredReservations.filter(res => overdueHoldInfo.overdueIds.has(res.id));
+    }
     if (searchTerm) {
         const lowercasedTerm = searchTerm.toLowerCase();
-        filteredReservations = reservations.filter(res => {
+        filteredReservations = filteredReservations.filter(res => {
             const tour = allTours.find(t => t.id === res.tripId);
             const mainPassenger = passengers.find(p => p.id === res.passengerIds?.[0]);
             
@@ -333,23 +381,23 @@ export default function ReservationsPage() {
         const capacity = getTourCapacity(tour);
         const availableSeats = capacity - occupiedCount;
         
-        if (tripReservations.length > 0 || (searchTerm && tour.destination.toLowerCase().includes(searchTerm.toLowerCase()))) {
+        if (tripReservations.length > 0 || (!onlyOverdueHold && searchTerm && tour.destination.toLowerCase().includes(searchTerm.toLowerCase()))) {
             acc[tour.id] = {
                 tour,
                 reservations: tripReservations,
                 availableSeats: availableSeats,
                 occupiedCount: occupiedCount
             };
-        } else if (!searchTerm) {
+        } else if (!searchTerm && !onlyOverdueHold) {
              acc[tour.id] = { tour, reservations: [], availableSeats: availableSeats, occupiedCount: occupiedCount };
         }
         return acc;
     }, {} as Record<string, { tour: Tour, reservations: Reservation[], availableSeats: number, occupiedCount: number }>);
-  }, [reservations, activeTours, allTours, passengers, searchTerm, layoutConfig, categoryFilter]);
+  }, [reservations, activeTours, allTours, passengers, searchTerm, layoutConfig, categoryFilter, onlyOverdueHold, overdueHoldInfo]);
 
   useEffect(() => {
     setTripsPage(1);
-  }, [searchTerm, categoryFilter, showHistoricalArchive]);
+  }, [searchTerm, categoryFilter, showHistoricalArchive, onlyOverdueHold]);
 
   const paginatedTripsList = useMemo(
     () => paginateItems(Object.values(reservationsByTrip), tripsPage, TRIPS_PER_PAGE),
@@ -917,6 +965,54 @@ export default function ReservationsPage() {
           );
         })}
       </div>
+
+      {holdConfig.enabled && (overdueHoldInfo.overdueIds.size > 0 || overdueHoldInfo.warningCount > 0) && (
+        <div className={cn(
+          "flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm",
+          overdueHoldInfo.overdueIds.size > 0
+            ? "border-amber-500/40 bg-amber-500/10 text-amber-950 dark:text-amber-100"
+            : "border-border bg-muted/40 text-foreground"
+        )}>
+          <div className="flex items-start sm:items-center gap-2.5">
+            {overdueHoldInfo.overdueIds.size > 0 ? (
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+            ) : (
+              <Clock className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5 sm:mt-0" />
+            )}
+            <div className="space-y-0.5">
+              {overdueHoldInfo.overdueIds.size > 0 ? (
+                <p className="font-medium leading-snug">
+                  <span className="tabular-nums font-bold">{overdueHoldInfo.overdueIds.size}</span>{" "}
+                  {overdueHoldInfo.overdueIds.size === 1 ? "reserva lleva" : "reservas llevan"} más de{" "}
+                  <span className="tabular-nums font-semibold">{holdConfig.holdHours} h</span> sin seña registrada.
+                </p>
+              ) : (
+                <p className="font-medium leading-snug">
+                  <span className="tabular-nums font-bold">{overdueHoldInfo.warningCount}</span>{" "}
+                  {overdueHoldInfo.warningCount === 1 ? "reserva está" : "reservas están"} próxima a vencer el plazo de{" "}
+                  <span className="tabular-nums font-semibold">{holdConfig.holdHours} h</span> sin seña.
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {overdueHoldInfo.overdueIds.size > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant={onlyOverdueHold ? "default" : "outline"}
+                onClick={handleToggleOverdueHoldFilter}
+                className="h-8 text-xs"
+              >
+                {onlyOverdueHold ? "Mostrar todas" : `Ver solo vencidas (${overdueHoldInfo.overdueIds.size})`}
+              </Button>
+            )}
+            <Button asChild type="button" size="sm" variant="ghost" className="h-8 text-xs">
+              <Link href="/admin/dashboard/settings">Ajustar plazo</Link>
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Card className="border-border/70 shadow-sm rounded-2xl overflow-hidden">
         <CardHeader className="pb-4 border-b border-border/60 bg-muted/20">

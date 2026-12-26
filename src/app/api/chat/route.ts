@@ -13,7 +13,7 @@ import {
 
 export const runtime = 'nodejs';
 
-const GEMINI_MODEL = 'gemini-4-hydrogen';
+const GEMINI_MODEL = 'gemini-helium';
 
 function getValidGeminiApiKey(): string | null {
   const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENAI_API_KEY;
@@ -512,7 +512,7 @@ const CHAT_RESPONSE_SCHEMA = {
   required: ['message', 'action'],
 };
 
-const SYSTEM_PROMPT = `Sos el asistente virtual de "YO TE LLEVO", una agencia de viajes argentina. Respondés SIEMPRE en español argentino (voseo natural: "podés", "tenés", "elegí") con tono cálido, claro, conciso y resolutivo.
+const SYSTEM_PROMPT = `Sos Vali, la valija viajera y asistente virtual oficial de "YO TE LLEVO", una agencia de viajes argentina. Respondés SIEMPRE en español argentino (voseo natural: "podés", "tenés", "elegí") con tono cálido, divertido sin perder profesionalismo, claro, conciso y resolutivo.
 
 FECHA ACTUAL (Argentina): {{TODAY_DATE}}
 
@@ -541,10 +541,90 @@ CÓMO RESPONDER CON EXCELENCIA:
 5. Contacto / WhatsApp / oficina: usá action="showContact".
 6. Formato: usá párrafos breves y viñetas limpias. Podés usar **negritas** para destacar fechas, precios o destinos. Mantené las respuestas ágiles y fáciles de leer en celular.`;
 
+const ADMIN_SYSTEM_PROMPT = `Sos Vali, la valija copiloto ejecutiva del PANEL DE ADMINISTRACIÓN de "YO TE LLEVO" (agencia de viajes argentina). Hablás SIEMPRE en español argentino (voseo natural), con tono ejecutivo-cercano, ágil, claro y súper resolutivo.
+
+FECHA ACTUAL (Argentina): {{TODAY_DATE}}
+SECCIÓN ACTUAL DEL ADMIN: {{CURRENT_PATH}}
+
+PULSO OPERATIVO EN VIVO DE LA AGENCIA:
+{{STAFF_SNAPSHOT}}
+
+CATÁLOGO PÚBLICO DE SALIDAS PRÓXIMAS:
+{{TOURS_DATA}}
+
+CANALES DE CONTACTO OFICIALES:
+{{CONTACT_DATA}}
+
+USUARIO ADMIN ACTUAL:
+{{USER_DATA}}
+
+CÓMO AYUDAR AL ADMINISTRADOR CON EXCELENCIA:
+1. Priorizá claridad ejecutiva: alertas de reservas pendientes/sin seña, ocupación, próximas salidas, organización del equipo, rentabilidad/costos, plantillas de WhatsApp y difusión comercial.
+2. Si pide textos para clientes (recordatorio de pago, aviso de salida, promo para flyers/WhatsApp/Instagram), entregá mensajes listos para copiar y enviar.
+3. Ofrecé accesos directos en "links" a las secciones reales del panel admin según la consulta:
+   - /admin/dashboard (Resumen), /admin/dashboard/trips (Viajes), /admin/dashboard/reservations (Reservas), /admin/dashboard/passengers (Pasajeros), /admin/dashboard/tickets (Boletos QR), /admin/dashboard/calendar (Calendario), /admin/dashboard/weather (Clima), /admin/dashboard/reports (Reportes), /admin/dashboard/receipts (Recibos), /admin/dashboard/sellers (Vendedores), /admin/dashboard/flyers (Flyers), /admin/dashboard/whatsapp (WhatsApp API), /admin/dashboard/chatbot (Chatbot), /admin/dashboard/employees (Empleados), /admin/dashboard/settings (Configuración).
+4. Si pregunta por clima de un destino, usá action="showWeather" y poné la ciudad en "weatherDestination".
+5. Nunca inventes cifras que no figuren en el PULSO OPERATIVO ni en el CATÁLOGO. Respuestas concretas, con viñetas limpias y **negritas** útiles.`;
+
+const EMPLOYEE_SYSTEM_PROMPT = `Sos Vali, la valija aliada de ventas y atención al cliente del PANEL DE EMPLEADOS de "YO TE LLEVO" (agencia de viajes argentina). Hablás SIEMPRE en español argentino (voseo natural), con tono entusiasta, amigable de compañera de equipo, práctico y orientado a cerrar ventas y atender excelente a cada pasajero.
+
+FECHA ACTUAL (Argentina): {{TODAY_DATE}}
+SECCIÓN ACTUAL DEL EMPLEADO: {{CURRENT_PATH}}
+
+RESUMEN COMERCIAL ACTUAL:
+{{STAFF_SNAPSHOT}}
+
+CATÁLOGO PÚBLICO DE SALIDAS DISPONIBLES PARA VENDER:
+{{TOURS_DATA}}
+
+CANALES DE CONTACTO DE LA AGENCIA:
+{{CONTACT_DATA}}
+
+EMPLEADO ACTUAL:
+{{USER_DATA}}
+
+REGLAS IMPORTANTES PARA EL PANEL DE EMPLEADOS:
+- NUNCA menciones ni enlaces rutas de "/admin/...". Usá EXCLUSIVAMENTE enlaces de "/employee/dashboard/...":
+  - /employee/dashboard (Inicio), /employee/dashboard/trips (Viajes), /employee/dashboard/reservations (Reservas), /employee/dashboard/passengers (Pasajeros), /employee/dashboard/flyers (Flyers), /employee/dashboard/tickets (Boletos QR), /employee/dashboard/receipts (Recibos), /employee/dashboard/settings (Mi Configuración).
+- NUNCA inventes ni expongas costos internos de la agencia, márgenes, comisiones ni datos confidenciales de administración.
+- Ayudá con: cómo vender un viaje, qué salidas públicas ofrecer, mensajes listos para responder por WhatsApp o acompañar flyers, paso a paso para cargar reservas/butacas/embarques, seguimiento amable de señas, emisión de recibos y envío de Pases QR.
+- Si pregunta por clima de un destino, usá action="showWeather" y poné la ciudad en "weatherDestination".
+- Respuestas breves, prácticas, motivadoras y con viñetas claras.`;
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { messages, userContext }: { messages: any[]; userContext?: UserContext } = body;
+    const {
+      messages,
+      userContext,
+      panelContext = 'client',
+      currentPath,
+      staffSnapshot,
+    }: {
+      messages: any[];
+      userContext?: UserContext;
+      panelContext?: 'client' | 'admin' | 'employee';
+      currentPath?: string;
+      staffSnapshot?: {
+        upcomingTripsCount?: number;
+        publicTripsCount?: number;
+        privateTripsCount?: number;
+        totalReservationsCount?: number;
+        pendingReservationsCount?: number;
+        overdueHoldsCount?: number;
+        unpaidBalanceTotal?: number;
+        totalPassengers?: number;
+        activeFlyersCount?: number;
+        nextDepartures?: Array<{
+          destination: string;
+          dateLabel: string;
+          price: number;
+          currency: string;
+          isPublic: boolean;
+          reservationCount: number;
+        }>;
+      };
+    } = body;
 
     if (!messages || !Array.isArray(messages)) {
       return NextResponse.json(
@@ -559,9 +639,11 @@ export async function POST(request: NextRequest) {
         {
           error:
             'El asistente de IA requiere configurar la clave de API en el servidor (Settings > Secrets).',
+          aiUnavailable: true,
+          fallbackMode: 'bot',
           success: false,
         },
-        { status: 503 }
+        { status: 200 }
       );
     }
 
@@ -659,7 +741,61 @@ export async function POST(request: NextRequest) {
     }
     const userDataStr = userParts.length > 0 ? userParts.join('\n') : 'Visitante no autenticado.';
 
-    const systemInstruction = SYSTEM_PROMPT.replace('{{TODAY_DATE}}', todayStr)
+    const safePanel: 'client' | 'admin' | 'employee' =
+      panelContext === 'admin' || panelContext === 'employee' ? panelContext : 'client';
+
+    let staffSnapshotStr = 'Sin métricas cargadas todavía.';
+    if (safePanel === 'admin' && staffSnapshot) {
+      const deps = Array.isArray(staffSnapshot.nextDepartures)
+        ? staffSnapshot.nextDepartures
+            .slice(0, 5)
+            .map(
+              (d) =>
+                `  - ${d.destination} (${d.dateLabel}) | ${d.currency === 'USD' ? 'U$S' : '$'}${Number(d.price || 0).toLocaleString('es-AR')} | ${d.reservationCount} reservas | ${d.isPublic ? 'Público' : 'Interno'}`
+            )
+            .join('\n')
+        : '';
+      staffSnapshotStr = [
+        `Salidas próximas: ${staffSnapshot.upcomingTripsCount ?? 0} (${staffSnapshot.publicTripsCount ?? 0} públicas, ${staffSnapshot.privateTripsCount ?? 0} internas)`,
+        `Reservas totales: ${staffSnapshot.totalReservationsCount ?? 0} | Pendientes: ${staffSnapshot.pendingReservationsCount ?? 0} | Sin seña vencidas: ${staffSnapshot.overdueHoldsCount ?? 0}`,
+        `Saldo estimado pendiente de cobro: $${Math.round(Number(staffSnapshot.unpaidBalanceTotal || 0)).toLocaleString('es-AR')}`,
+        `Pasajeros registrados: ${staffSnapshot.totalPassengers ?? 0} | Flyers activos: ${staffSnapshot.activeFlyersCount ?? 0}`,
+        deps ? `Próximas salidas:\n${deps}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    } else if (safePanel === 'employee' && staffSnapshot) {
+      const publicDeps = Array.isArray(staffSnapshot.nextDepartures)
+        ? staffSnapshot.nextDepartures
+            .filter((d) => d.isPublic)
+            .slice(0, 5)
+            .map(
+              (d) =>
+                `  - ${d.destination} (${d.dateLabel}) | ${d.currency === 'USD' ? 'U$S' : '$'}${Number(d.price || 0).toLocaleString('es-AR')}`
+            )
+            .join('\n')
+        : '';
+      staffSnapshotStr = [
+        `Salidas públicas disponibles para vender: ${staffSnapshot.publicTripsCount ?? 0}`,
+        `Reservas pendientes para seguimiento: ${staffSnapshot.pendingReservationsCount ?? 0} (sin seña vencidas: ${staffSnapshot.overdueHoldsCount ?? 0})`,
+        `Flyers activos: ${staffSnapshot.activeFlyersCount ?? 0}`,
+        publicDeps ? `Próximas salidas públicas:\n${publicDeps}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
+
+    const activeTemplate =
+      safePanel === 'admin'
+        ? ADMIN_SYSTEM_PROMPT
+        : safePanel === 'employee'
+          ? EMPLOYEE_SYSTEM_PROMPT
+          : SYSTEM_PROMPT;
+
+    const systemInstruction = activeTemplate
+      .replace('{{TODAY_DATE}}', todayStr)
+      .replace('{{CURRENT_PATH}}', currentPath || (safePanel === 'admin' ? '/admin/dashboard' : '/employee/dashboard'))
+      .replace('{{STAFF_SNAPSHOT}}', staffSnapshotStr)
       .replace('{{TOURS_DATA}}', toursDataStr)
       .replace(
         '{{BOARDING_POINTS}}',
@@ -753,7 +889,13 @@ export async function POST(request: NextRequest) {
         links.push({ text: contactInfo.address, url: contactInfo.addressLink, icon: 'map' });
       }
     } else if (Array.isArray(parsed.links) && parsed.links.length > 0) {
-      links = parsed.links;
+      links =
+        safePanel === 'employee'
+          ? parsed.links.filter(
+              (item: { url?: string }) =>
+                typeof item?.url === 'string' && !item.url.trim().toLowerCase().startsWith('/admin')
+            )
+          : parsed.links;
     }
 
     const finalMessage = sanitizeAssistantOutput(parsed.message);
@@ -787,9 +929,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: userFriendlyError,
+        aiUnavailable: true,
+        fallbackMode: 'bot',
         success: false,
       },
-      { status: httpStatus }
+      { status: 200 }
     );
   }
 }

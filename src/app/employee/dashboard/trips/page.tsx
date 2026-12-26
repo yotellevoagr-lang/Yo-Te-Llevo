@@ -2,6 +2,7 @@
 "use client"
 
 import { useState, useMemo, useEffect, useCallback } from "react"
+import dynamic from "next/dynamic"
 import { useNotificationHighlight, type NotificationTargetParams } from "@/hooks/use-notification-highlight"
 import {
   Card,
@@ -23,10 +24,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { PlusCircle, MoreHorizontal, Edit, Trash2, FileText, ShieldAlert, Compass, MapPin, Globe, HelpCircle, Crown, UserCheck } from "lucide-react"
+import { PlusCircle, MoreHorizontal, Edit, Trash2, FileText, ShieldAlert, Compass, MapPin, Globe, HelpCircle, Crown, UserCheck, Layers } from "lucide-react"
 import type { Tour, TourCategory, Reservation, LayoutCategory, TransportUnit, BoardingPoint, GeneralSettings, CustomLayoutConfig, Employee } from "@/lib/types"
 import { TOUR_CATEGORY_LABELS } from "@/lib/types"
 import { TripForm } from "@/components/admin/trip-form"
+
+const TripHubDialog = dynamic(
+  () => import("@/components/admin/trip-hub-dialog").then((m) => m.TripHubDialog),
+  { ssr: false }
+);
 import {
   Dialog,
   DialogContent,
@@ -71,6 +77,7 @@ export default function TripsPage() {
   const [layoutConfig, setLayoutConfig] = useState<Record<LayoutCategory, Record<string, CustomLayoutConfig>>>({ vehicles: {}, airplanes: {}, cruises: {} });
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [selectedTour, setSelectedTour] = useState<Tour | null>(null)
+  const [hubTour, setHubTour] = useState<Tour | null>(null)
   
   const [globalTextType, setGlobalTextType] = useState<GlobalTextType>(null);
   const [generalSettings, setGeneralSettings] = useState<GeneralSettings | null>(null);
@@ -446,6 +453,20 @@ export default function TripsPage() {
         boardingPoints={boardingPoints}
         permissions={perms}
       />
+      <TripHubDialog
+        tour={hubTour}
+        capacity={hubTour ? getTourCapacity(hubTour) : undefined}
+        isOpen={Boolean(hubTour)}
+        onOpenChange={(open) => {
+          if (!open) setHubTour(null)
+        }}
+        scope="employee"
+        canViewProfitability={perms.canEditTripCosts}
+        onEditTrip={(t) => {
+          setHubTour(null)
+          handleEdit(t)
+        }}
+      />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -644,7 +665,16 @@ export default function TripsPage() {
                           )}
                         </TableCell>
                       )}
-                      <TableCell className="font-medium">{tour.destination}</TableCell>
+                      <TableCell className="font-medium">
+                        <button
+                          type="button"
+                          onClick={() => setHubTour(tour)}
+                          className="text-left font-semibold text-foreground hover:text-primary hover:underline underline-offset-4 transition-colors"
+                          title="Abrir Centro del Viaje (Reservas, Pasajeros, Check-in, Exportar y Clima)"
+                        >
+                          {tour.destination}
+                        </button>
+                      </TableCell>
                       <TableCell>
                         <Select
                           value={tour.category || 'unassigned'}
@@ -684,6 +714,17 @@ export default function TripsPage() {
                       {activeTransportTypes.includes('airplanes') && <TableCell>{unitsByType.airplanes || 0}</TableCell>}
                       {activeTransportTypes.includes('cruises') && <TableCell>{unitsByType.cruises || 0}</TableCell>}
                       <TableCell className="text-right">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-xs gap-1.5"
+                            onClick={() => setHubTour(tour)}
+                            title="Abrir Centro del Viaje"
+                          >
+                            <Layers className="h-3.5 w-3.5 text-primary" />
+                            <span className="hidden xl:inline">Centro</span>
+                          </Button>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" className="h-8 w-8 p-0">
@@ -692,6 +733,10 @@ export default function TripsPage() {
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
+                              <DropdownMenuItem onClick={() => setHubTour(tour)}>
+                                <Layers className="mr-2 h-4 w-4 text-primary" />
+                                Centro del Viaje
+                              </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleEdit(tour)}>
                                 <Edit className="mr-2 h-4 w-4" />
                                 Editar
@@ -704,6 +749,7 @@ export default function TripsPage() {
                               )}
                             </DropdownMenuContent>
                           </DropdownMenu>
+                        </div>
                       </TableCell>
                     </TableRow>
                   )
