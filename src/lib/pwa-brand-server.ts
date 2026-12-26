@@ -53,7 +53,7 @@ async function fetchFromR2(): Promise<PwaBrandSnapshot | null> {
     const now = Date.now();
     const upcomingTours = Array.isArray(json?.tours)
       ? json.tours
-          .filter((t: any) => t && t.isPublic !== false && t.destination && t.date)
+          .filter((t: any) => Boolean(t && t.isPublic === true && !t.isArchived && t.destination && t.date))
           .map((t: any) => ({
             id: String(t.id || ""),
             destination: String(t.destination),

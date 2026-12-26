@@ -343,6 +343,9 @@ export default function Home() {
       <SiteHeader />
       <FeaturedTripPopup tours={popupTours} />
       <main className="flex-1">
+        {/* Widgets fijados por el usuario: visibles al instante arriba del Inicio */}
+        <PinnedHomeWidgets tours={activeTours} generalSettings={generalSettings} />
+
         {/* Hero Editorial Portada Principal */}
         <section
           data-header-surface="dark"
@@ -447,9 +450,6 @@ export default function Home() {
             </div>
           </div>
         </section>
-
-        {/* Widgets fijados por el usuario en la pantalla de Inicio */}
-        <PinnedHomeWidgets tours={tours} generalSettings={generalSettings} />
 
         {/* Sección: Explorá por Categoría — Showcase Fotográfico Asimétrico Editorial */}
         <section

@@ -6,6 +6,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   ArrowRight,
+  Award,
   Bell,
   BellOff,
   Bot,
@@ -17,9 +18,12 @@ import {
   Compass,
   Droplets,
   ExternalLink,
+  Heart,
   Instagram,
   Facebook,
   ListChecks,
+  Lock,
+  Luggage,
   Mail,
   MapPin,
   MessageCircle,
@@ -31,9 +35,11 @@ import {
   Pin,
   RotateCcw,
   Send,
+  Share2,
   Sparkles,
   Square,
   Thermometer,
+  Ticket,
   Trash2,
   Volume2,
   VolumeX,
@@ -95,9 +101,27 @@ import {
 } from "@/lib/vali-stage2-utils";
 import {
   HOME_WIDGET_CATALOG,
+  HOME_WIDGETS_UPDATED_EVENT,
+  loadPinnedHomeWidgets,
   pinHomeWidget,
   type HomeWidgetId,
 } from "@/lib/home-widgets-store";
+import {
+  VALI_PASSPORT_UPDATED_EVENT,
+  VALI_STAMPS_CATALOG,
+  VALI_WARDROBE_OPTIONS,
+  computeValiLevelSummary,
+  formatItineraryForShare,
+  formatPackingListForShare,
+  isWardrobeOptionUnlocked,
+  loadValiPassport,
+  resolveEffectiveValiOutfit,
+  setValiWardrobePreference,
+  unlockValiPassportStamp,
+  type ValiPassportState,
+  type ValiStampId,
+  type ValiWardrobeChoice,
+} from "@/lib/vali-passport-utils";
 import {
   getAllFromCollection_client,
   getCachedCollectionSync,
@@ -292,6 +316,15 @@ export function ValiCompanion() {
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const speechRecRef = useRef<any>(null);
+  // Stage 3: Pasaporte Vali (stamps, XP levels, custom live wardrobe & shareable travel plans)
+  const [drawerTab, setDrawerTab] = useState<"chat" | "passport">("chat");
+  const [passportState, setPassportState] = useState<ValiPassportState>({
+    unlockedStamps: [],
+    wardrobeChoice: "auto",
+  });
+  const [recentUnlockTitle, setRecentUnlockTitle] = useState<string | null>(null);
+  const [sharedNoticeId, setSharedNoticeId] = useState<string | null>(null);
+  const unlockToastTimerRef = useRef<number | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dataLoadedRef = useRef(false);
@@ -301,6 +334,10 @@ export function ValiCompanion() {
   const memoryChips = useMemo(
     () => buildValiMemorySummary(travelerMemory),
     [travelerMemory]
+  );
+  const passportSummary = useMemo(
+    () => computeValiLevelSummary(passportState),
+    [passportState]
   );
 
   const panelContext = useMemo(() => detectValiPanelContext(pathname), [pathname]);
@@ -332,7 +369,7 @@ export function ValiCompanion() {
     return getValiRoamingStateForSection(activeSection, pathname);
   }, [staffSectionContext, activeSection, pathname]);
 
-  const currentOutfit = useMemo(
+  const autoOutfit = useMemo(
     () =>
       resolveValiOutfit({
         pathname,
@@ -341,6 +378,17 @@ export function ValiCompanion() {
         panelContext,
       }),
     [pathname, urlSearch, activeSection, panelContext]
+  );
+
+  const currentOutfit = useMemo(
+    () =>
+      resolveEffectiveValiOutfit({
+        autoOutfit,
+        wardrobeChoice: passportState.wardrobeChoice,
+        xp: passportSummary.xp,
+        isStaffPanel,
+      }),
+    [autoOutfit, passportState.wardrobeChoice, passportSummary.xp, isStaffPanel]
   );
 
   const showBubble = useCallback(
@@ -387,10 +435,25 @@ export function ValiCompanion() {
       if (localStorage.getItem(VALI_SILENT_BUBBLES_KEY) === "1") setSilentBubbles(true);
       setSoundMuted(isValiSoundMuted());
       setTravelerMemory(loadValiTravelerMemory());
+      setPassportState(loadValiPassport());
       const speechCtor =
         (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       setVoiceSupported(Boolean(speechCtor));
     } catch {}
+
+    const syncPassport = () => setPassportState(loadValiPassport());
+    const syncWidgetsUnlock = () => {
+      if (!isStaffPanel && loadPinnedHomeWidgets().length > 0) {
+        const res = unlockValiPassportStamp("widget-collector");
+        setPassportState(res.state);
+      }
+    };
+    window.addEventListener(VALI_PASSPORT_UPDATED_EVENT, syncPassport);
+    window.addEventListener(HOME_WIDGETS_UPDATED_EVENT, syncWidgetsUnlock);
+    return () => {
+      window.removeEventListener(VALI_PASSPORT_UPDATED_EVENT, syncPassport);
+      window.removeEventListener(HOME_WIDGETS_UPDATED_EVENT, syncWidgetsUnlock);
+    };
   }, [isStaffPanel]);
 
   useEffect(() => {
@@ -1253,18 +1316,60 @@ export function ValiCompanion() {
     playValiSound("snap");
   };
 
+  const grantPassportStamp = useCallback(
+    (stampId: ValiStampId) => {
+      if (isStaffPanel) return;
+      const { state, newlyUnlocked } = unlockValiPassportStamp(stampId);
+      setPassportState(state);
+      if (newlyUnlocked) {
+        setRecentUnlockTitle(`Sello desbloqueado: ${newlyUnlocked.title} (+${newlyUnlocked.xp} XP)`);
+        playValiSound("giggle");
+        if (unlockToastTimerRef.current) window.clearTimeout(unlockToastTimerRef.current);
+        unlockToastTimerRef.current = window.setTimeout(() => setRecentUnlockTitle(null), 4200);
+      }
+    },
+    [isStaffPanel]
+  );
+
+  const handleSelectWardrobe = (choice: ValiWardrobeChoice) => {
+    const next = setValiWardrobePreference(choice);
+    setPassportState(next);
+    triggerHop(false);
+    playValiSound("snap");
+  };
+
+  const handleSharePlan = async (noticeId: string, shareText: string, title: string) => {
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({ title, text: shareText });
+      } else if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText);
+      }
+      setSharedNoticeId(noticeId);
+      grantPassportStamp("smart-planner");
+      playValiSound("snap");
+      window.setTimeout(() => {
+        setSharedNoticeId((prev) => (prev === noticeId ? null : prev));
+      }, 2600);
+    } catch {
+      // user cancelled native share sheet
+    }
+  };
+
   const handleTogglePackItem = (msgId: string, itemId: string) => {
     const key = `${msgId}:${itemId}`;
     setCheckedPackItems((prev) => ({
       ...prev,
       [key]: !prev[key],
     }));
+    grantPassportStamp("packing-pro");
     playValiSound("snap");
   };
 
   const handlePinWidgetFromChat = (msgId: string, widgetId: HomeWidgetId) => {
     pinHomeWidget(widgetId);
     setPinnedInChat((prev) => ({ ...prev, [`${msgId}:${widgetId}`]: true }));
+    grantPassportStamp("widget-collector");
     playValiSound("giggle");
   };
 
@@ -1344,6 +1449,9 @@ export function ValiCompanion() {
         ? getValiStaffPetQuip(panelContext, next)
         : getValiPetQuip(next);
     showBubble(quip, 3200, { force: true });
+    if (next >= 3 && !isStaffPanel) {
+      grantPassportStamp("vali-bestie");
+    }
     if (giggleTimerRef.current) window.clearTimeout(giggleTimerRef.current);
     giggleTimerRef.current = window.setTimeout(() => setIsGiggling(false), 1800);
   };
@@ -1367,7 +1475,10 @@ export function ValiCompanion() {
       setIsSleeping(false);
       isSleepingRef.current = false;
       setIsOpen((prev) => {
-        if (!prev) playValiSound("open");
+        if (!prev) {
+          playValiSound("open");
+          grantPassportStamp("first-chat");
+        }
         return !prev;
       });
       triggerHop(false);
@@ -1530,8 +1641,55 @@ export function ValiCompanion() {
               </div>
             </div>
 
+            {/* Stage 3: Chat / Pasaporte Tab Switcher (client panel) */}
+            {!isStaffPanel && (
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-border/70 bg-card shrink-0">
+                <div className="inline-flex rounded-xl bg-muted/70 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setDrawerTab("chat")}
+                    className={cn(
+                      "px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors",
+                      drawerTab === "chat"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Chat
+                  </button>
+                  <button
+                    type="button"
+                    data-vali-passport-tab="true"
+                    onClick={() => setDrawerTab("passport")}
+                    className={cn(
+                      "px-3 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors",
+                      drawerTab === "passport"
+                        ? "bg-background text-primary shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Award className="w-3 h-3" />
+                    <span>
+                      Pasaporte ({passportSummary.unlockedCount}/{passportSummary.totalStamps})
+                    </span>
+                  </button>
+                </div>
+                <span className="text-[10px] font-semibold text-muted-foreground truncate">
+                  Nv. {passportSummary.level} · {passportSummary.xp} XP
+                </span>
+              </div>
+            )}
+
+            {/* Stage 3: Newly unlocked stamp notification banner */}
+            {recentUnlockTitle && (
+              <div className="flex items-center gap-2 px-3.5 py-2 bg-primary/15 border-b border-primary/25 text-[11px] font-semibold text-primary shrink-0">
+                <Award className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{recentUnlockTitle}</span>
+              </div>
+            )}
+
             {/* Stage 2: Vali Persistent Traveler Memory Bar */}
-            {!isStaffPanel && memoryChips.length > 0 && (
+            {!isStaffPanel && drawerTab === "chat" && memoryChips.length > 0 && (
               <div
                 data-vali-memory-bar="true"
                 className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border/60 bg-muted/40 shrink-0"
@@ -1562,8 +1720,179 @@ export function ValiCompanion() {
               </div>
             )}
 
+            {/* Stage 3: Pasaporte Vali & Guardarropa View */}
+            {!isStaffPanel && drawerTab === "passport" ? (
+              <div
+                data-vali-passport-view="true"
+                className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3.5 bg-background/40"
+              >
+                {/* Level & XP Progress */}
+                <div className="rounded-xl border border-primary/25 bg-card p-3 space-y-2 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
+                        <ValiMascotSvg size={36} mood="celebrating" outfit={currentOutfit} animateFloat={false} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                          Nivel {passportSummary.level}
+                        </p>
+                        <p className="text-sm font-headline font-bold text-foreground truncate">
+                          {passportSummary.title}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-bold text-primary tabular-nums shrink-0">
+                      {passportSummary.xp} XP
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-500"
+                      style={{ width: `${passportSummary.progressPct}%` }}
+                    />
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">
+                    {passportSummary.nextLevelXp
+                      ? `Te faltan ${Math.max(0, passportSummary.nextLevelXp - passportSummary.xp)} XP para el próximo nivel y desbloquear nuevos looks de Vali.`
+                      : "¡Alcanzaste el nivel máximo! Todos los looks de Vali están desbloqueados."}
+                  </p>
+                </div>
+
+                {/* Collectible Travel Stamps */}
+                <div className="space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Sellos del Pasaporte ({passportSummary.unlockedCount}/{passportSummary.totalStamps})
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {VALI_STAMPS_CATALOG.map((stamp) => {
+                      const unlocked = passportState.unlockedStamps.includes(stamp.id);
+                      const StampIcon =
+                        stamp.icon === "luggage"
+                          ? Luggage
+                          : stamp.icon === "pin"
+                            ? Pin
+                            : stamp.icon === "compass"
+                              ? Compass
+                              : stamp.icon === "heart"
+                                ? Heart
+                                : stamp.icon === "share"
+                                  ? Share2
+                                  : Sparkles;
+                      return (
+                        <div
+                          key={stamp.id}
+                          data-vali-stamp={stamp.id}
+                          data-unlocked={unlocked ? "true" : "false"}
+                          className={cn(
+                            "rounded-xl border p-2.5 space-y-1 transition-all",
+                            unlocked
+                              ? "border-primary/40 bg-primary/8 shadow-sm"
+                              : "border-border/70 bg-card/60 opacity-65"
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <StampIcon
+                              className={cn(
+                                "w-3.5 h-3.5",
+                                unlocked ? "text-primary" : "text-muted-foreground"
+                              )}
+                            />
+                            <span className="text-[10px] font-bold tabular-nums text-primary">
+                              {unlocked ? "✓ " : ""}+{stamp.xp} XP
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-bold text-foreground leading-tight">
+                            {stamp.title}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground leading-snug">
+                            {stamp.description}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Vali Wardrobe Picker */}
+                <div className="space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Guardarropa de Vali
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {VALI_WARDROBE_OPTIONS.map((opt) => {
+                      const canUse = isWardrobeOptionUnlocked(opt.id, passportSummary.xp);
+                      const selected = passportState.wardrobeChoice === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={!canUse}
+                          data-vali-wardrobe={opt.id}
+                          onClick={() => handleSelectWardrobe(opt.id)}
+                          className={cn(
+                            "rounded-xl border px-2 py-2 text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 transition-all",
+                            selected
+                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                              : canUse
+                                ? "border-border/80 bg-card text-foreground hover:border-primary/50"
+                                : "border-border/50 bg-muted/50 text-muted-foreground cursor-not-allowed opacity-70"
+                          )}
+                        >
+                          <span className="truncate max-w-full">{opt.label}</span>
+                          {!canUse && (
+                            <span className="inline-flex items-center gap-0.5 text-[9px] opacity-85">
+                              <Lock className="w-2.5 h-2.5" /> {opt.minXp} XP
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
             {/* Messages Stream */}
             <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3.5 bg-background/40">
+              {/* Stage 3: Pre-Departure Trip Readiness Card for logged-in passengers */}
+              {!isStaffPanel && userContext?.upcomingReservations && userContext.upcomingReservations.length > 0 && (
+                <div className="rounded-xl border border-primary/30 bg-primary/8 p-3 space-y-2 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                        Tu próximo viaje confirmado
+                      </p>
+                      <p className="text-xs font-headline font-bold text-foreground truncate">
+                        {userContext.upcomingReservations[0].destination} · {userContext.upcomingReservations[0].date}
+                      </p>
+                    </div>
+                    <Ticket className="w-4 h-4 text-primary shrink-0" />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSendMessage(
+                          `Armame la valija para mi viaje a ${userContext.upcomingReservations![0].destination}`
+                        )
+                      }
+                      className="flex-1 py-1.5 px-2.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold inline-flex items-center justify-center gap-1"
+                    >
+                      <ListChecks className="w-3 h-3" />
+                      <span>Armar valija</span>
+                    </button>
+                    <Link
+                      href="/profile/my-trips"
+                      onClick={() => setIsOpen(false)}
+                      className="flex-1 py-1.5 px-2.5 rounded-lg border border-border bg-card text-foreground text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:border-primary/50"
+                    >
+                      <Ticket className="w-3 h-3 text-primary" />
+                      <span>Mi Pase QR</span>
+                    </Link>
+                  </div>
+                </div>
+              )}
               {messages.map((msg) => (
                 <div
                   key={msg.id}
@@ -1621,14 +1950,44 @@ export function ValiCompanion() {
                           <ListChecks className="w-3.5 h-3.5 text-primary" />
                           Checklist de valija
                         </span>
-                        <span className="text-[11px] font-semibold text-primary tabular-nums">
-                          {
-                            msg.packingList.filter(
-                              (item) => checkedPackItems[`${msg.id}:${item.id}`]
-                            ).length
-                          }
-                          /{msg.packingList.length}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-semibold text-primary tabular-nums">
+                            {
+                              msg.packingList.filter(
+                                (item) => checkedPackItems[`${msg.id}:${item.id}`]
+                              ).length
+                            }
+                            /{msg.packingList.length}
+                          </span>
+                          <button
+                            type="button"
+                            data-vali-share-plan={`pack-${msg.id}`}
+                            onClick={() =>
+                              handleSharePlan(
+                                `pack-${msg.id}`,
+                                formatPackingListForShare(
+                                  msg.packingList!,
+                                  checkedPackItems,
+                                  msg.id
+                                ),
+                                "Checklist de valija · YO TE LLEVO"
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary hover:underline"
+                          >
+                            {sharedNoticeId === `pack-${msg.id}` ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                <span>¡Copiado!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Share2 className="w-3 h-3" />
+                                <span>Compartir</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
                       <div className="space-y-1">
                         {msg.packingList.map((item) => {
@@ -1662,15 +2021,40 @@ export function ValiCompanion() {
                     </div>
                   )}
 
-                  {/* Stage 2: Structured Mini-Itinerary */}
+                  {/* Stage 2 & 3: Structured Mini-Itinerary with 1-Tap Share */}
                   {msg.itinerary && msg.itinerary.length > 0 && (
                     <div
                       data-vali-itinerary="true"
                       className="w-full max-w-[96%] rounded-xl border border-border/80 bg-card p-3 space-y-2 shadow-sm"
                     >
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-foreground border-b border-border/60 pb-1.5">
-                        <CalendarDays className="w-3.5 h-3.5 text-primary" />
-                        <span>Mini-itinerario sugerido</span>
+                      <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                          <CalendarDays className="w-3.5 h-3.5 text-primary" />
+                          <span>Mini-itinerario sugerido</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSharePlan(
+                              `itin-${msg.id}`,
+                              formatItineraryForShare(msg.itinerary!),
+                              "Mini-itinerario · YO TE LLEVO"
+                            )
+                          }
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary hover:underline"
+                        >
+                          {sharedNoticeId === `itin-${msg.id}` ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              <span>¡Copiado!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Share2 className="w-3 h-3" />
+                              <span>Compartir</span>
+                            </>
+                          )}
+                        </button>
                       </div>
                       <div className="space-y-2">
                         {msg.itinerary.map((stop, sIdx) => (
@@ -1950,6 +2334,8 @@ export function ValiCompanion() {
                 </button>
               </div>
             </form>
+              </>
+            )}
           </div>
         </div>
       )}

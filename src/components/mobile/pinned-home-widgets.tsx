@@ -106,16 +106,17 @@ export function PinnedHomeWidgets({
   }, [pinned]);
 
   const upcomingTours = useMemo(() => {
-    const now = Date.now();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
     return tours
-      .filter((t) => t && t.isPublic !== false)
+      .filter((t) => Boolean(t && t.isPublic === true && !(t as Tour & { isArchived?: boolean }).isArchived))
       .map((t) => {
         const d = (t.date as { toDate?: () => Date })?.toDate
           ? (t.date as { toDate: () => Date }).toDate()
           : new Date(t.date as string | Date);
         return { tour: t, date: d };
       })
-      .filter((item) => !Number.isNaN(item.date.getTime()) && item.date.getTime() >= now - 86_400_000)
+      .filter((item) => !Number.isNaN(item.date.getTime()) && item.date.getTime() >= today.getTime())
       .sort((a, b) => a.date.getTime() - b.date.getTime());
   }, [tours]);
 
@@ -202,9 +203,10 @@ export function PinnedHomeWidgets({
 
   return (
     <section
+      id="mis-widgets-inicio"
       data-pinned-home-widgets="true"
       aria-label="Tus widgets fijados en el inicio"
-      className="w-full py-6 sm:py-8 bg-gradient-to-b from-background via-primary/[0.03] to-background border-b border-border/60"
+      className="w-full pt-20 pb-5 sm:pt-24 sm:pb-6 bg-gradient-to-b from-background via-primary/[0.04] to-background border-b border-border/60"
     >
       <div className="container px-4 md:px-6 space-y-4">
         <div className="flex items-center justify-between gap-3">

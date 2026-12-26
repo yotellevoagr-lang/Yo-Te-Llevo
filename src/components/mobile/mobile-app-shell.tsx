@@ -54,6 +54,7 @@ import {
   type HomeWidgetId,
 } from "@/lib/home-widgets-store";
 import { playValiSound } from "@/lib/vali-sound-fx";
+import { unlockValiPassportStamp } from "@/lib/vali-passport-utils";
 
 interface WeatherData {
   city: string;
@@ -279,7 +280,9 @@ export function MobileAppShell() {
 
       if (!active) return;
 
-      const publicTours = fetchedTours.filter((t) => t && t.isPublic !== false);
+      const publicTours = fetchedTours.filter(
+        (t) => Boolean(t && t.isPublic === true && !(t as Tour & { isArchived?: boolean }).isArchived)
+      );
       setTours(publicTours);
       setCatalogLoaded(true);
     };
@@ -291,20 +294,17 @@ export function MobileAppShell() {
   }, [drawerOpen, catalogLoaded]);
 
   const upcomingTours = useMemo(() => {
-    const now = Date.now();
-    const withDate = tours
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return tours
+      .filter((t) => Boolean(t && t.isPublic === true))
       .map((tour) => ({ tour, date: parseTourDate(tour.date) }))
       .filter(
         (item): item is { tour: Tour; date: Date } =>
-          item.date !== null && item.date.getTime() >= now - 86_400_000
+          item.date !== null && item.date.getTime() >= today.getTime()
       )
-      .sort((a, b) => a.date.getTime() - b.date.getTime());
-
-    if (withDate.length > 0) return withDate.slice(0, 6);
-    return tours.slice(0, 6).map((tour) => ({
-      tour,
-      date: parseTourDate(tour.date) || new Date(Date.now() + 14 * 86_400_000),
-    }));
+      .sort((a, b) => a.date.getTime() - b.date.getTime())
+      .slice(0, 6);
   }, [tours]);
 
   useEffect(() => {
@@ -400,6 +400,9 @@ export function MobileAppShell() {
   const handleTogglePin = (widgetId: HomeWidgetId) => {
     const next = togglePinnedHomeWidget(widgetId);
     setPinnedWidgets(next);
+    if (next.includes(widgetId)) {
+      unlockValiPassportStamp("widget-collector");
+    }
     playValiSound("snap");
   };
 
@@ -525,41 +528,74 @@ export function MobileAppShell() {
             {/* Widget Body */}
             <div className="overflow-y-auto px-4 py-4 space-y-3.5">
               {/* Pin-to-Home Toggle Banner */}
-              <div className="flex items-center justify-between gap-2 rounded-2xl bg-primary/8 border border-primary/15 px-3.5 py-2.5">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-foreground">
-                    {isCurrentTabPinned
-                      ? "Este widget ya está fijado en tu Inicio"
-                      : "¿Querés dejar este widget fijo en el Inicio?"}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {pinnedWidgets.length > 0
-                      ? `${pinnedWidgets.length} widget(s) activo(s) en tu pantalla de inicio`
-                      : "Mantené presionado cualquier widget en el inicio para editarlo"}
-                  </p>
+              <div className="rounded-2xl bg-primary/8 border border-primary/15 px-3.5 py-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground">
+                      {isCurrentTabPinned
+                        ? "Este widget ya está fijado en tu Inicio"
+                        : "¿Querés dejar este widget fijo en el Inicio?"}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {pinnedWidgets.length > 0
+                        ? `${pinnedWidgets.length} widget(s) activo(s) arriba en tu pantalla de Inicio`
+                        : "Mantené presionado cualquier widget en el inicio para editarlo"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePin(activeTab)}
+                    className={cn(
+                      "min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors",
+                      isCurrentTabPinned
+                        ? "bg-background border border-primary/30 text-primary"
+                        : "bg-primary text-primary-foreground shadow-sm"
+                    )}
+                  >
+                    {isCurrentTabPinned ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Fijado</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pin className="w-3.5 h-3.5" />
+                        <span>Fijar en Inicio</span>
+                      </>
+                    )}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleTogglePin(activeTab)}
-                  className={cn(
-                    "min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors",
-                    isCurrentTabPinned
-                      ? "bg-background border border-primary/30 text-primary"
-                      : "bg-primary text-primary-foreground shadow-sm"
-                  )}
-                >
-                  {isCurrentTabPinned ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Fijado</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pin className="w-3.5 h-3.5" />
-                      <span>Fijar en Inicio</span>
-                    </>
-                  )}
-                </button>
+                {pinnedWidgets.length > 0 && (
+                  <div className="pt-1 border-t border-primary/10 flex justify-end">
+                    {pathname === "/" ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawerOpen(false);
+                          window.setTimeout(() => {
+                            const target = document.getElementById("mis-widgets-inicio");
+                            if (target) {
+                              target.scrollIntoView({ behavior: "smooth", block: "start" });
+                            } else {
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }
+                          }, 120);
+                        }}
+                        className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+                      >
+                        <span>Ver mis widgets en Inicio →</span>
+                      </button>
+                    ) : (
+                      <Link
+                        href="/#mis-widgets-inicio"
+                        onClick={() => setDrawerOpen(false)}
+                        className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1"
+                      >
+                        <span>Ver mis widgets en Inicio →</span>
+                      </Link>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* TAB 1: COUNTDOWN */}

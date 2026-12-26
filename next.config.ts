@@ -42,6 +42,12 @@ const nextConfig: NextConfig = {
   ],
   async rewrites() {
     return {
+      beforeFiles: [
+        {
+          source: '/manifest.json',
+          destination: '/api/pwa/manifest',
+        },
+      ],
       fallback: [
         {
           source: '/images/travel/:file',

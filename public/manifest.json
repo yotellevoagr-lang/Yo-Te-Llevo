@@ -1,171 +1,96 @@
 {
+  "id": "/",
   "name": "YO TE LLEVO - Agencia de Viajes",
   "short_name": "YO TE LLEVO",
-  "description": "Tu próxima aventura comienza aquí. Explora los destinos más increíbles con YO TE LLEVO.",
-  "start_url": "/",
-  "display": "standalone",
-  "orientation": "any",
-  "background_color": "#faf5f0",
-  "theme_color": "#E95289",
-  "categories": [
-    "travel",
-    "tourism",
-    "lifestyle"
-  ],
-  "lang": "es",
-  "dir": "ltr",
+  "description": "Tu próxima aventura comienza aquí. Explorá destinos, clima en vivo, cuotas y tus viajes con Vali.",
+  "start_url": "/?source=pwa",
   "scope": "/",
-  "id": "/",
-  "icons": [
-    {
-      "src": "/icons/icon-72x72.png",
-      "sizes": "72x72",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-96x96.png",
-      "sizes": "96x96",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-128x128.png",
-      "sizes": "128x128",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-144x144.png",
-      "sizes": "144x144",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-152x152.png",
-      "sizes": "152x152",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-384x384.png",
-      "sizes": "384x384",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-maskable-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "/icons/icon-maskable-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
-  ],
-  "screenshots": [
-    {
-      "src": "/screenshots/screenshot-1-narrow.png",
-      "sizes": "720x1544",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "Captura 1 - Móvil"
-    },
-    {
-      "src": "/screenshots/screenshot-2-narrow.png",
-      "sizes": "720x1538",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "Captura 2 - Móvil"
-    },
-    {
-      "src": "/screenshots/screenshot-3-narrow.png",
-      "sizes": "720x1547",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "Captura 3 - Móvil"
-    },
-    {
-      "src": "/screenshots/screenshot-4-narrow.png",
-      "sizes": "720x1537",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "Captura 4 - Móvil"
-    },
-    {
-      "src": "/screenshots/screenshot-5-narrow.png",
-      "sizes": "720x1543",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "Captura 5 - Móvil"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "Ver Viajes",
-      "short_name": "Viajes",
-      "description": "Explora todos los viajes disponibles",
-      "url": "/tours",
-      "icons": [
-        {
-          "src": "/icons/icon-96x96.png",
-          "sizes": "96x96",
-          "type": "image/png"
-        }
-      ]
-    },
-    {
-      "name": "Ver Flyers",
-      "short_name": "Flyers",
-      "description": "Mira las promociones y ofertas",
-      "url": "/flyers",
-      "icons": [
-        {
-          "src": "/icons/icon-96x96.png",
-          "sizes": "96x96",
-          "type": "image/png"
-        }
-      ]
-    },
-    {
-      "name": "Iniciar Sesión",
-      "short_name": "Login",
-      "description": "Accede a tu cuenta",
-      "url": "/login",
-      "icons": [
-        {
-          "src": "/icons/icon-96x96.png",
-          "sizes": "96x96",
-          "type": "image/png"
-        }
-      ]
-    }
-  ],
-  "prefer_related_applications": false,
+  "display": "standalone",
   "display_override": [
     "window-controls-overlay",
     "standalone",
     "minimal-ui"
   ],
-  "edge_side_panel": {
-    "preferred_width": 400
-  },
+  "orientation": "any",
+  "background_color": "#FAF5F0",
+  "theme_color": "#E95289",
+  "lang": "es",
+  "dir": "ltr",
+  "categories": [
+    "travel",
+    "tourism",
+    "lifestyle"
+  ],
+  "prefer_related_applications": false,
   "launch_handler": {
     "client_mode": "navigate-existing"
-  }
+  },
+  "icons": [
+    { "src": "/api/pwa/icon?size=72", "sizes": "72x72", "type": "image/png", "purpose": "any" },
+    { "src": "/api/pwa/icon?size=96", "sizes": "96x96", "type": "image/png", "purpose": "any" },
+    { "src": "/api/pwa/icon?size=128", "sizes": "128x128", "type": "image/png", "purpose": "any" },
+    { "src": "/api/pwa/icon?size=144", "sizes": "144x144", "type": "image/png", "purpose": "any" },
+    { "src": "/api/pwa/icon?size=152", "sizes": "152x152", "type": "image/png", "purpose": "any" },
+    { "src": "/api/pwa/icon?size=192", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/api/pwa/icon?size=384", "sizes": "384x384", "type": "image/png", "purpose": "any" },
+    { "src": "/api/pwa/icon?size=512", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/api/pwa/icon?size=192&maskable=1", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/api/pwa/icon?size=512&maskable=1", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Widget: Próxima Salida",
+      "short_name": "Próx. Salida",
+      "description": "Abrí la cuenta regresiva en vivo y fijala en tu inicio",
+      "url": "/?widget=countdown",
+      "icons": [{ "src": "/api/pwa/icon?size=96", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Widget: Clima en Vivo",
+      "short_name": "Clima Viaje",
+      "description": "Consultá el clima del destino y el tip de Vali",
+      "url": "/?widget=weather",
+      "icons": [{ "src": "/api/pwa/icon?size=96", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Widget: Cotizar Cuotas",
+      "short_name": "Cuotas",
+      "description": "Calculá seña y cuotas al instante con Vali Express",
+      "url": "/?widget=quote",
+      "icons": [{ "src": "/api/pwa/icon?size=96", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Mi Pase QR y Viajes",
+      "short_name": "Mi Viaje",
+      "description": "Accedé directo a tus reservas y pase de embarque",
+      "url": "/profile/my-trips",
+      "icons": [{ "src": "/api/pwa/icon?size=96", "sizes": "96x96", "type": "image/png" }]
+    }
+  ],
+  "widgets": [
+    {
+      "name": "Próxima Salida · Yo Te Llevo",
+      "short_name": "Próx. Salida",
+      "description": "Cuenta regresiva en vivo hacia la próxima salida grupal de Yo Te Llevo.",
+      "tag": "proxima-salida",
+      "ms_ac_template": "/api/pwa/widgets/proxima-salida",
+      "data": "/api/pwa/widgets/proxima-salida?mode=data",
+      "type": "application/json",
+      "screenshots": [{ "src": "/api/pwa/icon?size=512", "sizes": "512x512", "label": "Widget de Próxima Salida" }],
+      "icons": [{ "src": "/api/pwa/icon?size=96", "sizes": "96x96", "type": "image/png" }],
+      "update": 3600
+    },
+    {
+      "name": "Clima y Vali Express",
+      "short_name": "Clima Vali",
+      "description": "Consultá el clima de nuestros destinos y calculá tu próxima seña.",
+      "tag": "clima-destino",
+      "ms_ac_template": "/api/pwa/widgets/clima-destino",
+      "data": "/api/pwa/widgets/clima-destino?mode=data",
+      "type": "application/json",
+      "screenshots": [{ "src": "/api/pwa/icon?size=512", "sizes": "512x512", "label": "Widget de Clima en Vivo" }],
+      "icons": [{ "src": "/api/pwa/icon?size=96", "sizes": "96x96", "type": "image/png" }],
+      "update": 3600
+    }
+  ]
 }

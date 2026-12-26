@@ -12,8 +12,8 @@ import { getDisplayUrl } from "@/lib/utils";
 import type { ValiMood } from "@/lib/client-experience-utils";
 import { ArrowRight, Compass, Hand } from "lucide-react";
 
-const SESSION_KEY = "ytl_pwa_splash_seen_v2";
 const BASE_DURATION_MS = 7000;
+let hasShownSplashThisBoot = false;
 
 const SPLASH_VALI_REPLIES = [
   "¡Jaja, qué lindo saludarte! Ya tengo las rueditas listas para tu próximo viaje.",
@@ -47,7 +47,7 @@ function readInitialCachedLogoUrl(): string | null {
  * - Tapping Vali or "¡Hola Vali!" triggers a playful hop + giggle reply and extends the splash comfortably.
  */
 export function PwaWelcomeSplash() {
-  const { user, logoUrl, loading: authLoading } = useAuth();
+  const { user, logoUrl } = useAuth();
   const pathname = usePathname() || "/";
   const router = useRouter();
 
@@ -94,18 +94,9 @@ export function PwaWelcomeSplash() {
     const isStandalone = detectIsStandalone();
 
     if (!forcePreview && !isStandalone && !fromPwaLaunch) return;
+    if (!forcePreview && hasShownSplashThisBoot) return;
 
-    try {
-      if (!forcePreview && sessionStorage.getItem(SESSION_KEY) === "1") {
-        return;
-      }
-      if (!forcePreview) {
-        sessionStorage.setItem(SESSION_KEY, "1");
-      }
-    } catch {
-      // ignore private storage restrictions
-    }
-
+    hasShownSplashThisBoot = true;
     startedRef.current = true;
     setCachedLogo(readInitialCachedLogoUrl());
     setWelcomeMsg(getPwaWelcomeMessage(new Date().getHours(), null));
@@ -186,9 +177,7 @@ export function PwaWelcomeSplash() {
         {/* Agency Uploaded Logo — Light Warm Frame (never black fallback) */}
         <div className="flex flex-col items-center gap-3">
           <div className="w-[96px] h-[96px] rounded-[26px] bg-white dark:bg-card shadow-xl ring-2 ring-primary/25 flex items-center justify-center overflow-hidden">
-            {authLoading && !resolvedRawLogo ? (
-              <div className="w-full h-full bg-primary/10 animate-pulse" />
-            ) : !logoImgFailed ? (
+            {!logoImgFailed ? (
               <img
                 src={displayLogoSrc}
                 alt="Logo YO TE LLEVO"
