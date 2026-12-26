@@ -100,12 +100,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
       const catalog = await getPublicCatalog();
-      const gen = catalog?.settings?.general;
-      if (gen) {
-        setLogoUrl(gen.logoUrl || null);
-        setSecurityPolicies(normalizeSecurityPolicies(gen.securityPolicies));
+      if (catalog) {
+        const gen = catalog.settings?.general;
+        if (gen) {
+          setLogoUrl(gen.logoUrl || null);
+          setSecurityPolicies(normalizeSecurityPolicies(gen.securityPolicies));
+        }
+        return;
       }
-      return;
     }
 
     const cachedSettings = getCachedDocSync<GeneralSettings>('settings', 'general');

@@ -76,7 +76,12 @@ export function DynamicTheme() {
                     applySettings(JSON.parse(cached))
                 } else if (isPublicCatalogConfigured()) {
                     const catalog = await getPublicCatalog()
-                    applySettings(catalog?.settings?.general ?? null)
+                    if (catalog) {
+                        applySettings(catalog.settings?.general ?? null)
+                    } else {
+                        const settings = await getDocumentById<GeneralSettings>('settings', 'general')
+                        applySettings(settings)
+                    }
                 } else {
                     const settings = await getDocumentById<GeneralSettings>('settings', 'general')
                     applySettings(settings)

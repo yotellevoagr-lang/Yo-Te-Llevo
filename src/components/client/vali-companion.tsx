@@ -1153,7 +1153,7 @@ export function ValiCompanion() {
                         msg.tours.slice(0, 3).map((tour) => {
                           const imgSrc = tour.backgroundImage
                             ? getDisplayUrl(tour.backgroundImage)
-                            : "/images/travel/hero-horizon.jpg";
+                            : "/api/assets/travel/hero-horizon.jpg";
                           return (
                             <Link
                               key={tour.id}

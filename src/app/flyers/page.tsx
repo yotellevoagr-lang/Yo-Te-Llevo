@@ -113,13 +113,12 @@ export default function FlyersPage() {
           setFlyers(hydrateCatalogFlyers(catalog.flyers));
           setTours(hydrateCatalogTours(catalog.tours));
           setGeneralSettings(catalog.settings?.general ?? null);
+          setIsLoading(false);
+          return;
         }
       } catch (error) {
         console.error("Error al cargar flyers:", error);
-      } finally {
-        setIsLoading(false);
       }
-      return;
     }
 
     const cachedFlyers = getCachedCollectionSync<Flyer>("flyers");

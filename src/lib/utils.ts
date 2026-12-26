@@ -34,17 +34,17 @@ const DELINQUENT_STORAGE_MARKERS: string[] = [];
 
 // Curated high-resolution local fallback photos for trips and tours
 export const CURATED_TRAVEL_FALLBACKS = [
-  '/images/travel/hero-horizon.jpg',
-  '/images/travel/cat-nacional.jpg',
-  '/images/travel/cat-internacional.jpg',
-  '/images/travel/cat-miniturismo.jpg',
-  '/images/travel/about-travelers.jpg',
+  '/api/assets/travel/hero-horizon.jpg',
+  '/api/assets/travel/cat-nacional.jpg',
+  '/api/assets/travel/cat-internacional.jpg',
+  '/api/assets/travel/cat-miniturismo.jpg',
+  '/api/assets/travel/about-travelers.jpg',
 ];
 
 export const CURATED_FLYER_FALLBACKS = [
-  '/images/travel/cat-nacional.jpg',
-  '/images/travel/cat-internacional.jpg',
-  '/images/travel/cat-miniturismo.jpg',
+  '/api/assets/travel/cat-nacional.jpg',
+  '/api/assets/travel/cat-internacional.jpg',
+  '/api/assets/travel/cat-miniturismo.jpg',
 ];
 
 export const isDelinquentStorageUrl = (url: string | null | undefined): boolean => {

@@ -66,7 +66,7 @@ export function FacebookProfileCard({
       {/* Facebook Cover Photo Header */}
       <div className="relative h-32 w-full overflow-hidden bg-slate-900">
         <img
-          src="/images/travel/hero-horizon.jpg"
+          src="/api/assets/travel/hero-horizon.jpg"
           alt={`Portada de Facebook de ${brandName}`}
           referrerPolicy="no-referrer"
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 opacity-90"
@@ -203,9 +203,9 @@ export function InstagramProfileCard({
   const avatarSrc = logoUrl ? getDisplayUrl(logoUrl) : DEFAULT_AVATAR;
 
   const previewTiles = [
-    { src: "/images/travel/cat-nacional.jpg", alt: "Destinos nacionales por Argentina" },
-    { src: "/images/travel/cat-miniturismo.jpg", alt: "Escapadas de miniturismo" },
-    { src: "/images/travel/cat-internacional.jpg", alt: "Viajes internacionales y playas" },
+    { src: "/api/assets/travel/cat-nacional.jpg", alt: "Destinos nacionales por Argentina" },
+    { src: "/api/assets/travel/cat-miniturismo.jpg", alt: "Escapadas de miniturismo" },
+    { src: "/api/assets/travel/cat-internacional.jpg", alt: "Viajes internacionales y playas" },
   ];
 
   return (

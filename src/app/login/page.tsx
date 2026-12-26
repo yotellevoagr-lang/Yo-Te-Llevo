@@ -1756,7 +1756,7 @@ function AuthPageContent() {
       <div className="min-h-screen grid lg:grid-cols-2 bg-background">
         <aside className="hidden lg:flex relative overflow-hidden flex-col justify-between p-12 text-white bg-slate-950">
           <img
-            src="/images/travel/about-travelers.jpg"
+            src="/api/assets/travel/about-travelers.jpg"
             alt="Viajeros disfrutando su próxima aventura con YO TE LLEVO"
             referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full object-cover opacity-55"
@@ -1843,7 +1843,7 @@ function AuthPageContent() {
           >
             {/* Cross-fading local travel photography */}
             <img
-              src="/images/travel/hero-horizon.jpg"
+              src="/api/assets/travel/hero-horizon.jpg"
               alt="Paisaje patagónico al atardecer"
               referrerPolicy="no-referrer"
               className={cn(
@@ -1852,7 +1852,7 @@ function AuthPageContent() {
               )}
             />
             <img
-              src="/images/travel/about-travelers.jpg"
+              src="/api/assets/travel/about-travelers.jpg"
               alt="Grupo de viajeros descubriendo nuevos destinos"
               referrerPolicy="no-referrer"
               className={cn(

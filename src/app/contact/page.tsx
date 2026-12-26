@@ -207,10 +207,18 @@ export default function ContactPage() {
         if (cachedCatalog.settings?.general) setSettings(cachedCatalog.settings.general);
         applyUpcoming(hydrateCatalogTours(cachedCatalog.tours));
       }
-      getPublicCatalog().then((catalog) => {
-        if (!catalog) return;
-        if (catalog.settings?.general) setSettings(catalog.settings.general);
-        applyUpcoming(hydrateCatalogTours(catalog.tours));
+      getPublicCatalog().then(async (catalog) => {
+        if (catalog) {
+          if (catalog.settings?.general) setSettings(catalog.settings.general);
+          applyUpcoming(hydrateCatalogTours(catalog.tours));
+          return;
+        }
+        const [storedSettings, allTours] = await Promise.all([
+          getDocumentById<GeneralSettings>("settings", "general"),
+          getAllFromCollection_client<Tour>("tours"),
+        ]);
+        if (storedSettings) setSettings(storedSettings);
+        applyUpcoming(allTours);
       });
       return;
     }
@@ -318,7 +326,7 @@ export default function ContactPage() {
           className="relative overflow-hidden bg-slate-950 text-white pt-24 pb-14 md:pt-28 md:pb-16"
         >
           <img
-            src="/images/travel/hero-horizon.jpg"
+            src="/api/assets/travel/hero-horizon.jpg"
             alt="Horizonte patagónico al atardecer"
             referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full object-cover opacity-40"

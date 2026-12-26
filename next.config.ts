@@ -40,6 +40,16 @@ const nextConfig: NextConfig = {
     'localhost',
     '127.0.0.1',
   ],
+  async rewrites() {
+    return {
+      fallback: [
+        {
+          source: '/images/travel/:file',
+          destination: '/api/assets/travel/:file',
+        },
+      ],
+    };
+  },
 };
 
 // Unified PWA & Staff Offline Service Worker lives at /public/sw.js and is registered

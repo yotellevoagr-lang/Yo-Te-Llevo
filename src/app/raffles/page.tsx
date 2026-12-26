@@ -115,6 +115,7 @@ export default function ClientRafflesPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      let loadedFromR2 = false;
       if (isPublicCatalogConfigured()) {
         const cached = getCachedPublicCatalogSync();
         if (cached) {
@@ -127,8 +128,10 @@ export default function ClientRafflesPage() {
           setRaffles(hydrateCatalogRaffles(catalog.raffles));
           setPointsConfig(catalog.settings?.travelPointsConfig || DEFAULT_TRAVEL_POINTS_CONFIG);
           setLiveBroadcast(catalog.settings?.tombolaLive || null);
+          loadedFromR2 = true;
         }
-      } else {
+      }
+      if (!loadedFromR2) {
         const [allRaffles, cfg, liveState] = await Promise.all([
           getAllRaffles().catch(() => []),
           getTravelPointsConfig(),

@@ -48,7 +48,7 @@ import {
   type TravelMoodKey,
 } from "@/lib/client-experience-utils"
 
-const HERO_FALLBACK_IMAGE = "/images/travel/hero-horizon.jpg"
+const HERO_FALLBACK_IMAGE = "/api/assets/travel/hero-horizon.jpg"
 
 const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -100,6 +100,7 @@ const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
               src={imageUrl}
               alt={item.title}
               fill
+              unoptimized={imageUrl.startsWith("/api/assets/")}
               sizes="100vw"
               loading="eager"
               fetchPriority={index === 0 ? "high" : "auto"}
@@ -219,8 +220,8 @@ export default function Home() {
       if (catalog) {
         setTours(hydrateCatalogTours(catalog.tours))
         setGeneralSettings(catalog.settings?.general ?? null)
+        return
       }
-      return
     }
 
     const cachedTours = getCachedCollectionSync<Tour>("tours")
@@ -482,9 +483,10 @@ export default function Home() {
                   className="group relative block h-[360px] sm:h-[440px] lg:h-[520px] rounded-3xl overflow-hidden border border-border/70 shadow-lg hover:shadow-2xl transition-all duration-500"
                 >
                   <Image
-                    src="/images/travel/cat-nacional.jpg"
+                    src="/api/assets/travel/cat-nacional.jpg"
                     alt="Viajes Nacionales por Argentina"
                     fill
+                    unoptimized
                     sizes="(max-width: 1024px) 100vw, 58vw"
                     className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                   />
@@ -527,9 +529,10 @@ export default function Home() {
                     className="group relative block h-[248px] rounded-3xl overflow-hidden border border-border/70 shadow-lg hover:shadow-2xl transition-all duration-500"
                   >
                     <Image
-                      src="/images/travel/cat-miniturismo.jpg"
+                      src="/api/assets/travel/cat-miniturismo.jpg"
                       alt="Escapadas de Miniturismo y Termas"
                       fill
+                      unoptimized
                       sizes="(max-width: 1024px) 100vw, 42vw"
                       className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                     />
@@ -567,9 +570,10 @@ export default function Home() {
                     className="group relative block h-[248px] rounded-3xl overflow-hidden border border-border/70 shadow-lg hover:shadow-2xl transition-all duration-500"
                   >
                     <Image
-                      src="/images/travel/cat-internacional.jpg"
+                      src="/api/assets/travel/cat-internacional.jpg"
                       alt="Destinos Internacionales y Playas"
                       fill
+                      unoptimized
                       sizes="(max-width: 1024px) 100vw, 42vw"
                       className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                     />
@@ -1001,10 +1005,11 @@ export default function Home() {
                     )
                   ) : (
                     <Image
-                      src="/images/travel/about-travelers.jpg"
+                      src="/api/assets/travel/about-travelers.jpg"
                       alt="Grupo de viajeros disfrutando un mirador al atardecer"
                       className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
                       fill
+                      unoptimized
                       loading="eager"
                       sizes="(max-width: 768px) 100vw, 45vw"
                     />

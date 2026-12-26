@@ -27,25 +27,25 @@ const CATEGORY_HORIZON_META: Record<
   { image: string; eyebrow: string; title: string; subtitle: string }
 > = {
   all: {
-    image: '/images/travel/hero-horizon.jpg',
+    image: '/api/assets/travel/hero-horizon.jpg',
     eyebrow: 'CATÁLOGO DE SALIDAS GRUPALES',
     title: 'Todos Nuestros Viajes',
     subtitle: 'Explorá el catálogo completo o elegí entre Miniturismo, Nacional e Internacional para encontrar tu próxima experiencia.',
   },
   miniturismo: {
-    image: '/images/travel/cat-miniturismo.jpg',
+    image: '/api/assets/travel/cat-miniturismo.jpg',
     eyebrow: 'ESCAPADAS CORTAS Y TRASLADOS',
     title: 'Miniturismo',
     subtitle: 'Termas, recitales y salidas de fin de semana para desconectar cerca sin complicaciones.',
   },
   nacional: {
-    image: '/images/travel/cat-nacional.jpg',
+    image: '/api/assets/travel/cat-nacional.jpg',
     eyebrow: 'POR TODA ARGENTINA',
     title: 'Viajes Nacionales',
     subtitle: 'Patagonia, Cataratas, Norte y Sierras con bus confortable, alojamiento y coordinación permanente.',
   },
   internacional: {
-    image: '/images/travel/cat-internacional.jpg',
+    image: '/api/assets/travel/cat-internacional.jpg',
     eyebrow: 'DESTINOS DEL MUNDO',
     title: 'Viajes Internacionales',
     subtitle: 'Playas paradisíacas, Brasil y circuitos internacionales organizados de principio a fin.',
@@ -128,9 +128,9 @@ export default function ToursPage() {
             const catalog = await getPublicCatalog();
             if (catalog) {
                 setTours(hydrateCatalogTours(catalog.tours));
+                setIsLoading(false);
+                return;
             }
-            setIsLoading(false);
-            return;
         }
 
         const cached = getCachedCollectionSync<Tour>('tours');
@@ -364,6 +364,7 @@ export default function ToursPage() {
               src={CATEGORY_HORIZON_META[catKey].image}
               alt={CATEGORY_HORIZON_META[catKey].title}
               fill
+              unoptimized
               sizes="100vw"
               priority={catKey === 'all'}
               className={cn(

@@ -78,11 +78,13 @@ export function FixedActionButtons() {
         const fetchSettings = async () => {
             if (isPublicCatalogConfigured()) {
                 const catalog = await getPublicCatalog();
-                const gen = catalog?.settings?.general ?? null;
-                if (gen) {
-                    setSettings(gen);
+                if (catalog) {
+                    const gen = catalog.settings?.general ?? null;
+                    if (gen) {
+                        setSettings(gen);
+                    }
+                    return;
                 }
-                return;
             }
             const fetchedSettings = await getDocumentById<GeneralSettings>('settings', 'general');
             if (fetchedSettings) {

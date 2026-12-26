@@ -194,10 +194,8 @@ export default function CommunityPage() {
         if (!active) return;
         if (catalog) {
           applyCatalogSnapshot(catalog);
-        } else {
-          setLoading(false);
+          return;
         }
-        return;
       }
 
       // Fallback when R2 is not configured yet: one-shot Firestore query (zero public onSnapshot)
