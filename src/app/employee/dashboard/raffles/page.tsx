@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { Trophy, Share2, Check, Loader2, EyeOff, Ticket, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/components/auth/auth-provider";
 import { useFeatureVisibility } from "@/hooks/use-feature-visibility";
 import { useToast } from "@/hooks/use-toast";
 import { getAllRaffles } from "@/lib/raffle-services";
@@ -18,18 +19,26 @@ import type { Raffle } from "@/lib/types";
 import { RafflePrizeVisual } from "@/components/raffles/raffle-prize-visual";
 
 export default function EmployeeRafflesPage() {
+  const { userRole } = useAuth();
   const { visibility, loaded } = useFeatureVisibility();
   const { toast } = useToast();
   const [raffles, setRaffles] = useState<Raffle[]>([]);
   const [loading, setLoading] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const isRafflesAllowed = visibility.rafflesEmployees || userRole === "admin";
+
   useEffect(() => {
+    if (!loaded) return;
+    if (!isRafflesAllowed) {
+      setLoading(false);
+      return;
+    }
     getAllRaffles()
       .then((list) => setRaffles(list.filter((r) => r.status !== "draft")))
       .catch(() => setRaffles([]))
       .finally(() => setLoading(false));
-  }, []);
+  }, [loaded, isRafflesAllowed]);
 
   const handleShare = (raffle: Raffle) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -43,7 +52,16 @@ export default function EmployeeRafflesPage() {
     });
   };
 
-  if (loaded && !visibility.rafflesEmployees) {
+  if (!loaded) {
+    return (
+      <div className="flex items-center justify-center py-16 text-sm text-muted-foreground gap-2">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Verificando permisos...
+      </div>
+    );
+  }
+
+  if (!isRafflesAllowed) {
     return (
       <div className="rounded-xl border border-border bg-card p-10 text-center space-y-2">
         <EyeOff className="h-9 w-9 text-muted-foreground mx-auto" />

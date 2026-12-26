@@ -366,7 +366,22 @@ export default function ClientRafflesPage() {
     }
   };
 
-  if (visLoaded && !visibility.rafflesClients && userRole !== "admin") {
+  if (!visLoaded) {
+    return (
+      <div className="min-h-screen flex flex-col bg-background">
+        <SiteHeader />
+        <main className="flex-1 container max-w-2xl py-16 px-4 flex items-center justify-center">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin text-primary" />
+            Cargando sorteos...
+          </div>
+        </main>
+        <SiteFooter />
+      </div>
+    );
+  }
+
+  if (!visibility.rafflesClients && userRole !== "admin") {
     return (
       <div className="min-h-screen flex flex-col bg-background">
         <SiteHeader />

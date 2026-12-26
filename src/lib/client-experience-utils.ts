@@ -10,7 +10,19 @@ export type ValiMood =
   | 'peeking'
   | 'privacy'
   | 'relieved'
-  | 'rolling';
+  | 'rolling'
+  | 'dizzy'
+  | 'sleeping';
+
+export type ValiOutfit =
+  | 'default'
+  | 'beach'
+  | 'mountain'
+  | 'party'
+  | 'admin'
+  | 'employee'
+  | 'community'
+  | 'vote';
 
 export type TravelMoodKey = 'escapada' | 'montana' | 'playa' | 'relax';
 

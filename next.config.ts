@@ -47,6 +47,10 @@ const nextConfig: NextConfig = {
           source: '/images/travel/:file',
           destination: '/api/assets/travel/:file',
         },
+        {
+          source: '/sw.js',
+          destination: '/api/pwa/sw',
+        },
       ],
     };
   },

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import { initializeApp, getApps, cert, App } from 'firebase-admin/app';
 import { getFirestore, Firestore } from 'firebase-admin/firestore';
 import { getDisplayUrl } from '@/lib/utils';
@@ -558,34 +558,66 @@ async function generateWithRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promi
 }
 
 const CHAT_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
+  type: 'object',
   properties: {
     message: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Respuesta clara, cordial y útil en español argentino para el cliente.',
     },
     action: {
-      type: Type.STRING,
-      description: 'Acción visual a mostrar debajo del mensaje: none, showTours, showContact, showComparison o showWeather.',
+      type: 'string',
+      description:
+        'Acción visual a mostrar debajo del mensaje: none, showTours, showContact, showComparison, showWeather, showPackingList, showItinerary o pinWidget.',
     },
     tourIds: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
+      type: 'array',
+      items: { type: 'string' },
       description: 'IDs exactos de los viajes del catálogo a mostrar (si action es showTours o showComparison).',
     },
     weatherDestination: {
-      type: Type.STRING,
+      type: 'string',
       description: 'Nombre de la ciudad para consultar el clima actual (si action es showWeather).',
     },
-    links: {
-      type: Type.ARRAY,
+    packingList: {
+      type: 'array',
       items: {
-        type: Type.OBJECT,
+        type: 'object',
         properties: {
-          text: { type: Type.STRING },
-          url: { type: Type.STRING },
-          icon: { type: Type.STRING },
+          id: { type: 'string' },
+          label: { type: 'string' },
+          category: { type: 'string' },
         },
+        required: ['id', 'label', 'category'],
+      },
+      description: 'Lista interactiva de valija (5 a 8 ítems) cuando action es showPackingList (category: documentos, ropa o esenciales).',
+    },
+    itinerary: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          day: { type: 'string' },
+          title: { type: 'string' },
+          detail: { type: 'string' },
+        },
+        required: ['day', 'title', 'detail'],
+      },
+      description: 'Mini-itinerario sugerido por día (2 a 5 días) cuando action es showItinerary.',
+    },
+    pinWidgetId: {
+      type: 'string',
+      description: 'ID del widget a sugerir fijar en el inicio (countdown, weather, quote o vali-spark) cuando action es pinWidget.',
+    },
+    links: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          text: { type: 'string' },
+          url: { type: 'string' },
+          icon: { type: 'string' },
+        },
+        required: ['text', 'url'],
       },
       description: 'Accesos rápidos útiles (ej. /profile/my-trips, /tours, /contact).',
     },
@@ -606,7 +638,7 @@ PUNTOS DE EMBARQUE HABITUALES:
 CANALES DE CONTACTO OFICIALES:
 {{CONTACT_DATA}}
 
-INFORMACIÓN DEL CLIENTE ACTUAL:
+INFORMACIÓN Y MEMORIA DEL CLIENTE ACTUAL:
 {{USER_DATA}}
 
 REGLAS DE PRIVACIDAD Y SEGURIDAD (INQUEBRANTABLES):
@@ -615,12 +647,15 @@ REGLAS DE PRIVACIDAD Y SEGURIDAD (INQUEBRANTABLES):
 - Nunca inventes viajes, fechas ni precios que no estén en el CATÁLOGO OFICIAL.
 
 CÓMO RESPONDER CON EXCELENCIA:
-1. Destinos, fechas, presupuestos o comparativas: respondé con precisión usando los datos reales del catálogo. Si recomendás viajes, usá action="showTours" y devolvé sus IDs exactos en "tourIds". Si el usuario pide comparar 2 viajes, usá action="showComparison" con exactamente 2 IDs en "tourIds".
+1. Destinos, fechas, presupuestos o comparativas: respondé con precisión usando los datos reales del catálogo y las preferencias recordadas en MEMORIA DEL CLIENTE. Si recomendás viajes, usá action="showTours" y devolvé sus IDs exactos en "tourIds". Si el usuario pide comparar 2 viajes, usá action="showComparison" con exactamente 2 IDs en "tourIds".
 2. Si el cliente está logueado y pregunta por SU reserva, sus pagos, sus cuotas, su horario, su asiento o su pase de abordo: respondé con los datos reales de INFORMACIÓN DEL CLIENTE ACTUAL e incluí un link a "/profile/my-trips" ("Ver Mis Viajes y Pase QR").
 3. Cómo reservar / señas / pagos: explicá claramente los 4 pasos (elegir viaje → cargar pasajeros y punto de embarque → abonar seña o total → descargar pase de abordo QR desde Mis Viajes).
 4. Clima: si pregunta por el clima de cualquier destino, usá action="showWeather" y poné la ciudad exacta en "weatherDestination".
-5. Contacto / WhatsApp / oficina: usá action="showContact".
-6. Formato: usá párrafos breves y viñetas limpias. Podés usar **negritas** para destacar fechas, precios o destinos. Mantené las respuestas ágiles y fáciles de leer en celular.`;
+5. Armar valija / qué llevar / checklist: usá action="showPackingList" y completá "packingList" con 6-8 ítems prácticos para ese destino/temporada (category: "documentos", "ropa" o "esenciales").
+6. Plan o itinerario sugerido: si pide un plan de viaje o qué hacer día por día, usá action="showItinerary" y devolvé 3-4 pasos claros en "itinerary".
+7. Widgets de inicio: si pregunta cómo fijar widgets en el inicio (clima, cuenta regresiva, cuotas o Vali), usá action="pinWidget" con "pinWidgetId" ("countdown" | "weather" | "quote" | "vali-spark").
+8. Contacto / WhatsApp / oficina: usá action="showContact".
+9. Formato: usá párrafos breves y viñetas limpias. Podés usar **negritas** para destacar fechas, precios o destinos. Mantené las respuestas ágiles y fáciles de leer en celular.`;
 
 const ADMIN_SYSTEM_PROMPT = `Sos Vali, la valija copiloto ejecutiva del PANEL DE ADMINISTRACIÓN de "YO TE LLEVO" (agencia de viajes argentina). Hablás SIEMPRE en español argentino (voseo natural), con tono ejecutivo-cercano, ágil, claro y súper resolutivo.
 
@@ -678,12 +713,19 @@ export async function POST(request: NextRequest) {
     const {
       messages,
       userContext,
+      travelerMemory,
       panelContext = 'client',
       currentPath,
       staffSnapshot,
     }: {
       messages: any[];
       userContext?: UserContext;
+      travelerMemory?: {
+        preferredStyle?: string;
+        passengers?: number;
+        budgetArs?: number;
+        preferredMonth?: string;
+      };
       panelContext?: 'client' | 'admin' | 'employee';
       currentPath?: string;
       staffSnapshot?: {
@@ -820,6 +862,19 @@ export async function POST(request: NextRequest) {
     if (userContext?.pastDestinations?.length) {
       userParts.push(`Viajes anteriores: ${userContext.pastDestinations.join(', ')}`);
     }
+    if (travelerMemory && safePanel === 'client') {
+      const memBits = [
+        travelerMemory.preferredStyle ? `Estilo preferido: ${travelerMemory.preferredStyle}` : null,
+        travelerMemory.passengers ? `Grupo habitual: ${travelerMemory.passengers} pasajero(s)` : null,
+        travelerMemory.budgetArs
+          ? `Presupuesto orientativo: hasta $${Math.round(Number(travelerMemory.budgetArs)).toLocaleString('es-AR')} ARS`
+          : null,
+        travelerMemory.preferredMonth ? `Mes/época deseada: ${travelerMemory.preferredMonth}` : null,
+      ].filter(Boolean);
+      if (memBits.length > 0) {
+        userParts.push(`Preferencias recordadas del viajero: ${memBits.join(' | ')}`);
+      }
+    }
     const userDataStr = userParts.length > 0 ? userParts.join('\n') : 'Visitante no autenticado.';
 
     const safePanel: 'client' | 'admin' | 'employee' =
@@ -894,20 +949,36 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const response = await generateWithRetry(() =>
-      client.models.generateContent({
+    const interactionInput = contents.map((turn) =>
+      turn.role === 'user'
+        ? {
+            type: 'user_input' as const,
+            content: [{ type: 'text' as const, text: turn.parts.map((p) => p.text).join('\n') }],
+          }
+        : {
+            type: 'model_output' as const,
+            content: [{ type: 'text' as const, text: turn.parts.map((p) => p.text).join('\n') }],
+          }
+    );
+
+    const interaction = await generateWithRetry(() =>
+      client.interactions.create({
         model: GEMINI_MODEL,
-        contents,
-        config: {
-          systemInstruction,
-          responseMimeType: 'application/json',
-          responseSchema: CHAT_RESPONSE_SCHEMA,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        input: interactionInput as any,
+        system_instruction: systemInstruction,
+        store: false,
+        generation_config: {
+          thinking_level: 'low',
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: CHAT_RESPONSE_SCHEMA as any,
         },
       })
     );
 
-    const rawText = response.text || '';
+    const rawText = interaction.output_text || '';
     const parsed = parseGeminiChatJson(rawText);
 
     if (!parsed.message) {
@@ -987,6 +1058,9 @@ export async function POST(request: NextRequest) {
       links,
       weather,
       isComparison,
+      packingList: parsed.action === 'showPackingList' ? parsed.packingList || null : null,
+      itinerary: parsed.action === 'showItinerary' ? parsed.itinerary || null : null,
+      pinWidgetId: parsed.action === 'pinWidget' ? parsed.pinWidgetId || null : null,
       success: true,
     });
   } catch (error: any) {

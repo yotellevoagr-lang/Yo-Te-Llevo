@@ -52,17 +52,31 @@ const ValiCompanion = dynamic(
     import("@/components/client/vali-companion").then((m) => m.ValiCompanion),
   { ssr: false }
 );
+const PwaWelcomeSplash = dynamic(
+  () =>
+    import("@/components/pwa-welcome-splash").then((m) => m.PwaWelcomeSplash),
+  { ssr: false }
+);
+const MobileAppShell = dynamic(
+  () =>
+    import("@/components/mobile/mobile-app-shell").then(
+      (m) => m.MobileAppShell
+    ),
+  { ssr: false }
+);
 
 export function RootDeferredWidgets() {
   return (
     <>
       <PwaServiceWorkerRegister />
+      <PwaWelcomeSplash />
       <DevTelemetryMonitor />
       <FirebaseMessaging />
       <PageTracker />
       <CustomScrollbar />
       <FixedActionButtons />
       <ValiCompanion />
+      <MobileAppShell />
       <NotificationPermission />
       <CookieConsent />
     </>

@@ -13,7 +13,10 @@ export type ChatActionType =
   | 'showTours'
   | 'showContact'
   | 'showComparison'
-  | 'showWeather';
+  | 'showWeather'
+  | 'showPackingList'
+  | 'showItinerary'
+  | 'pinWidget';
 
 export interface ParsedChatPayload {
   message: string;
@@ -21,6 +24,9 @@ export interface ParsedChatPayload {
   tourIds?: string[];
   weatherDestination?: string;
   links?: Array<{ text: string; url: string; icon?: string }>;
+  packingList?: Array<{ id: string; label: string; category: 'documentos' | 'ropa' | 'esenciales' }>;
+  itinerary?: Array<{ day: string; title: string; detail: string }>;
+  pinWidgetId?: 'countdown' | 'weather' | 'quote' | 'vali-spark';
 }
 
 export function normalizeSpanishText(text: string): string {
@@ -97,7 +103,12 @@ const VALID_ACTIONS = new Set<ChatActionType>([
   'showContact',
   'showComparison',
   'showWeather',
+  'showPackingList',
+  'showItinerary',
+  'pinWidget',
 ]);
+
+const VALID_PIN_WIDGETS = new Set(['countdown', 'weather', 'quote', 'vali-spark']);
 
 export function parseGeminiChatJson(rawText: string): ParsedChatPayload {
   const cleaned = (rawText || '')
@@ -144,6 +155,33 @@ function normalizeParsedPayload(obj: any, fallbackText: string): ParsedChatPaylo
         (l: any) => l && typeof l.text === 'string' && typeof l.url === 'string'
       )
     : undefined;
+  const packingList = Array.isArray(obj?.packingList)
+    ? obj.packingList
+        .filter((item: any) => item && typeof item.label === 'string' && item.label.trim())
+        .slice(0, 10)
+        .map((item: any, idx: number) => ({
+          id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `pack-${idx}`,
+          label: item.label.trim(),
+          category:
+            item.category === 'documentos' || item.category === 'ropa'
+              ? item.category
+              : 'esenciales',
+        }))
+    : undefined;
+  const itinerary = Array.isArray(obj?.itinerary)
+    ? obj.itinerary
+        .filter((s: any) => s && typeof s.title === 'string' && s.title.trim())
+        .slice(0, 7)
+        .map((s: any, idx: number) => ({
+          day: typeof s.day === 'string' && s.day.trim() ? s.day.trim() : `Día ${idx + 1}`,
+          title: s.title.trim(),
+          detail: typeof s.detail === 'string' ? s.detail.trim() : '',
+        }))
+    : undefined;
+  const pinWidgetId =
+    typeof obj?.pinWidgetId === 'string' && VALID_PIN_WIDGETS.has(obj.pinWidgetId)
+      ? (obj.pinWidgetId as ParsedChatPayload['pinWidgetId'])
+      : undefined;
 
   return {
     message,
@@ -151,6 +189,9 @@ function normalizeParsedPayload(obj: any, fallbackText: string): ParsedChatPaylo
     tourIds,
     weatherDestination,
     links,
+    packingList,
+    itinerary,
+    pinWidgetId,
   };
 }
 

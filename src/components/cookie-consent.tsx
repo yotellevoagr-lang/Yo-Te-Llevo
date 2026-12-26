@@ -142,7 +142,7 @@ export function CookieConsent() {
         <div
           role="region"
           aria-label={t("cookies_banner.aria_label")}
-          className="fixed bottom-0 inset-x-0 z-50 p-3 sm:p-4 pointer-events-none"
+          className="fixed bottom-[64px] md:bottom-0 inset-x-0 z-50 p-3 sm:p-4 pointer-events-none"
         >
           <div className="container max-w-5xl mx-auto pointer-events-auto">
             <div className="bg-card/95 backdrop-blur-md border border-border shadow-xl rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">

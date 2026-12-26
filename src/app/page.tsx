@@ -47,6 +47,7 @@ import {
   pickRecommendedTourForMood,
   type TravelMoodKey,
 } from "@/lib/client-experience-utils"
+import { PinnedHomeWidgets } from "@/components/mobile/pinned-home-widgets"
 
 const HERO_FALLBACK_IMAGE = "/api/assets/travel/hero-horizon.jpg"
 
@@ -446,6 +447,9 @@ export default function Home() {
             </div>
           </div>
         </section>
+
+        {/* Widgets fijados por el usuario en la pantalla de Inicio */}
+        <PinnedHomeWidgets tours={tours} generalSettings={generalSettings} />
 
         {/* Sección: Explorá por Categoría — Showcase Fotográfico Asimétrico Editorial */}
         <section

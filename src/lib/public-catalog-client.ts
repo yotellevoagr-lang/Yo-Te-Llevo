@@ -158,7 +158,24 @@ function persistLocalCatalog(snapshot: PublicCatalogSnapshot): void {
       localStorage.setItem(CATALOG_LS_TS_KEY, String(Date.now()));
     }
     if (snapshot.settings?.general) {
-      localStorage.setItem("ytl_general_settings", JSON.stringify(snapshot.settings.general));
+      let mergedGeneral: Record<string, any> = snapshot.settings.general;
+      try {
+        const prevRaw = localStorage.getItem("ytl_general_settings");
+        if (prevRaw) {
+          const prev = JSON.parse(prevRaw);
+          if (prev && typeof prev === "object") {
+            mergedGeneral = {
+              ...prev,
+              ...snapshot.settings.general,
+              featureVisibility: {
+                ...(prev.featureVisibility || {}),
+                ...(snapshot.settings.general.featureVisibility || {}),
+              },
+            };
+          }
+        }
+      } catch {}
+      localStorage.setItem("ytl_general_settings", JSON.stringify(mergedGeneral));
     }
   } catch {
     // Silent quota fallback; RAM cache still holds the latest snapshot
@@ -168,6 +185,14 @@ function persistLocalCatalog(snapshot: PublicCatalogSnapshot): void {
 export function invalidatePublicCatalogCache(): void {
   memoryCatalog = null;
   inFlightCatalogPromise = null;
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(CATALOG_LS_KEY);
+      localStorage.removeItem(CATALOG_LS_TS_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
 }
 
 /**

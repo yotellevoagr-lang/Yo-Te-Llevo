@@ -105,7 +105,7 @@ export function FixedActionButtons() {
     if (!isClient) return null;
 
     return (
-        <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-5 z-50 flex flex-col items-end gap-2.5">
+        <div className="fixed bottom-[76px] right-3 md:bottom-6 md:right-5 z-40 flex flex-col items-end gap-2.5">
             <div className="relative group/toggle flex items-center">
                 <span className={cn(
                     "absolute right-12 whitespace-nowrap text-xs font-semibold px-2.5 py-1 rounded-lg shadow-md",

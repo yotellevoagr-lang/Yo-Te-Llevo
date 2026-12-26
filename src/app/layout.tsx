@@ -35,16 +35,27 @@ export const metadata: Metadata = {
     title: defaultTitle,
     description: defaultDescription,
   },
-  manifest: "/manifest.json",
+  manifest: "/api/pwa/manifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Yo Te Llevo",
+  },
   icons: {
-    icon: "/favicon.ico",
-    apple: "/favicon.ico",
+    icon: [
+      { url: "/api/pwa/icon?size=192", sizes: "192x192", type: "image/png" },
+      { url: "/favicon.ico" },
+    ],
+    apple: [
+      { url: "/api/pwa/icon?size=192", sizes: "192x192", type: "image/png" },
+    ],
   },
 };
 
 
 export const viewport: Viewport = {
   themeColor: "#E95289",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

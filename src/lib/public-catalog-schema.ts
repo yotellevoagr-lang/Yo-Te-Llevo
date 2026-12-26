@@ -459,11 +459,20 @@ export function sanitizePublicGeneralSettings(
           ...(asOptionalBoolean(raw.featureVisibility.communityClients) !== undefined
             ? { communityClients: Boolean(raw.featureVisibility.communityClients) }
             : {}),
+          ...(asOptionalBoolean(raw.featureVisibility.communityEmployees) !== undefined
+            ? { communityEmployees: Boolean(raw.featureVisibility.communityEmployees) }
+            : {}),
           ...(asOptionalBoolean(raw.featureVisibility.benefitsClients) !== undefined
             ? { benefitsClients: Boolean(raw.featureVisibility.benefitsClients) }
             : {}),
+          ...(asOptionalBoolean(raw.featureVisibility.benefitsEmployees) !== undefined
+            ? { benefitsEmployees: Boolean(raw.featureVisibility.benefitsEmployees) }
+            : {}),
           ...(asOptionalBoolean(raw.featureVisibility.rafflesClients) !== undefined
             ? { rafflesClients: Boolean(raw.featureVisibility.rafflesClients) }
+            : {}),
+          ...(asOptionalBoolean(raw.featureVisibility.rafflesEmployees) !== undefined
+            ? { rafflesEmployees: Boolean(raw.featureVisibility.rafflesEmployees) }
             : {}),
         }
       : undefined;

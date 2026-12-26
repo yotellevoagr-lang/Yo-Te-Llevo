@@ -28,7 +28,14 @@ if (typeof window !== "undefined" && !(window as any).__ytlConsoleErrorPatched) 
       })
       .join(" ");
 
-    if (combined.includes("Encountered a script tag")) {
+    if (
+      combined.includes("Encountered a script tag") ||
+      (combined.includes("Failed to fetch RSC payload") &&
+        combined.includes("Falling back to browser navigation"))
+    ) {
+      if (combined.includes("Failed to fetch RSC payload")) {
+        console.warn(...args);
+      }
       return;
     }
     if (

@@ -273,3 +273,231 @@ export function computeRegisterFormProgress(fields: {
   };
 }
 
+export type ValiOutfitKind =
+  | "default"
+  | "beach"
+  | "mountain"
+  | "party"
+  | "admin"
+  | "employee"
+  | "community"
+  | "vote";
+
+/**
+ * Resolves Vali's contextual outfit & accessories based on current route, query params,
+ * active page section, and staff/client panel context.
+ */
+export function resolveValiOutfit(input: {
+  pathname?: string | null;
+  search?: string | null;
+  activeSection?: string | null;
+  panelContext?: "client" | "admin" | "employee";
+}): ValiOutfitKind {
+  if (input.panelContext === "admin") return "admin";
+  if (input.panelContext === "employee") return "employee";
+
+  const path = (input.pathname || "/").toLowerCase();
+  const query = (input.search || "").toLowerCase();
+  const section = (input.activeSection || "").toLowerCase();
+
+  if (path.startsWith("/admin")) return "admin";
+  if (path.startsWith("/employee")) return "employee";
+  if (path.startsWith("/raffles")) return "party";
+  if (path.startsWith("/community")) return "community";
+  if (path.startsWith("/vote-zone")) return "vote";
+
+  if (
+    query.includes("internacional") ||
+    query.includes("playa") ||
+    query.includes("brasil") ||
+    query.includes("caribe")
+  ) {
+    return "beach";
+  }
+
+  if (
+    query.includes("nacional") ||
+    query.includes("montana") ||
+    query.includes("miniturismo") ||
+    query.includes("bariloche")
+  ) {
+    return "mountain";
+  }
+
+  if (section === "mood") return "beach";
+  if (section === "categories") return "mountain";
+
+  return "default";
+}
+
+export interface PointerAngleSample {
+  angleRad: number;
+  timeMs: number;
+}
+
+/**
+ * Detects rapid circular mouse movement around Vali (easter egg -> dizzy state).
+ * Triggers when cumulative unwrapped angular sweep reaches >= 1.85 full turns within windowMs.
+ */
+export function detectCircularMouseSpin(
+  samples: PointerAngleSample[],
+  nowMs: number,
+  windowMs = 1800,
+  requiredTurns = 1.85
+): boolean {
+  const recent = samples.filter((s) => nowMs - s.timeMs <= windowMs);
+  if (recent.length < 8) return false;
+
+  let totalAngle = 0;
+  for (let i = 1; i < recent.length; i++) {
+    let delta = recent[i].angleRad - recent[i - 1].angleRad;
+    // Unwrap [-PI, PI]
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    totalAngle += delta;
+  }
+
+  return Math.abs(totalAngle) >= requiredTurns * Math.PI * 2;
+}
+
+/**
+ * Determines whether Vali should auto-tuck into a sleek edge pocket tab on mobile
+ * so she never covers buttons, text, or active form inputs.
+ */
+export function shouldAutoDockValiMobile(input: {
+  viewportWidth: number;
+  scrollSpeedPxPerSec: number;
+  isInputFocused: boolean;
+  isChatOpen: boolean;
+}): boolean {
+  if (input.isChatOpen) return false;
+  if (input.viewportWidth >= 768) return false;
+  if (input.isInputFocused) return true;
+  return Math.abs(input.scrollSpeedPxPerSec) >= 240;
+}
+
+const DIZZY_QUIPS = [
+  "¡Ay, paré un segundo que me mareé las rueditas!",
+  "¡Jaja, basta de dar vueltas que se me mezcla el equipaje!",
+  "¡Whoa! Parezco valija en cinta de aeropuerto turbo.",
+];
+
+const WAKE_UP_QUIPS = [
+  "¡Mmm! ¿Ya salimos? ¡Me había pegado una siestita viajera!",
+  "¡Uy, acá estoy! Rueditas despiertas y listas para ayudarte.",
+  "¡Bostezo cortito! ¿Vemos destinos juntos?",
+];
+
+export function getValiDizzyQuip(count: number): string {
+  return DIZZY_QUIPS[Math.abs(count) % DIZZY_QUIPS.length];
+}
+
+export function getValiWakeUpQuip(count: number): string {
+  return WAKE_UP_QUIPS[Math.abs(count) % WAKE_UP_QUIPS.length];
+}
+
+/**
+ * Generates a warm, time-of-day aware Spanish welcome message from Vali for the PWA splash screen.
+ */
+export function getPwaWelcomeMessage(hour: number, userName?: string | null): {
+  greeting: string;
+  subtitle: string;
+} {
+  const firstName = userName?.trim().split(/\s+/)[0] || "";
+  const suffix = firstName ? `, ${firstName}` : "";
+
+  if (hour >= 5 && hour < 12) {
+    return {
+      greeting: `¡Buen día${suffix}! Soy Vali`,
+      subtitle: "Tu app de Yo Te Llevo está lista. ¿Arrancamos a planear tu próxima escapada?",
+    };
+  }
+  if (hour >= 12 && hour < 20) {
+    return {
+      greeting: `¡Hola${suffix}! Qué lindo verte por acá`,
+      subtitle: "Soy Vali y ya tengo tus salidas, pases y clima listos para vos.",
+    };
+  }
+  return {
+    greeting: `¡Buenas noches${suffix}! Soy Vali`,
+    subtitle: "Siempre lista para tu próximo viaje con Yo Te Llevo.",
+  };
+}
+
+/**
+ * Breaks a future target date into days, hours, and minutes for the Mobile Countdown Widget.
+ */
+export function formatCountdownParts(
+  targetDate: Date | string | number,
+  now: Date = new Date()
+): { days: number; hours: number; minutes: number; isToday: boolean; isPast: boolean } {
+  const target = targetDate instanceof Date ? targetDate : new Date(targetDate);
+  if (Number.isNaN(target.getTime())) {
+    return { days: 0, hours: 0, minutes: 0, isToday: false, isPast: true };
+  }
+  const diffMs = target.getTime() - now.getTime();
+  if (diffMs <= 0) {
+    const sameDay =
+      target.getFullYear() === now.getFullYear() &&
+      target.getMonth() === now.getMonth() &&
+      target.getDate() === now.getDate();
+    return { days: 0, hours: 0, minutes: 0, isToday: sameDay, isPast: !sameDay };
+  }
+  const totalMinutes = Math.floor(diffMs / 60_000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  return {
+    days,
+    hours,
+    minutes,
+    isToday: days === 0,
+    isPast: false,
+  };
+}
+
+/**
+ * Pure calculator for the Mobile Vali Express Quote & Installment Widget.
+ */
+export function calculateQuickInstallmentQuote(input: {
+  price: number;
+  passengers: number;
+  depositPercent?: number;
+  installments: number;
+}): {
+  unitPrice: number;
+  passengers: number;
+  subtotal: number;
+  depositPercent: number;
+  depositAmount: number;
+  remainingAmount: number;
+  installments: number;
+  installmentAmount: number;
+  perPersonInstallment: number;
+} {
+  const unitPrice = Math.max(0, Number(input.price) || 0);
+  const passengers = clamp(Math.round(Number(input.passengers) || 1), 1, 12);
+  const depositPercent = clamp(Math.round(Number(input.depositPercent ?? 30)), 0, 100);
+  const installments = clamp(Math.round(Number(input.installments) || 1), 1, 12);
+
+  const subtotal = Math.round(unitPrice * passengers);
+  const depositAmount = Math.round((subtotal * depositPercent) / 100);
+  const remainingAmount = Math.max(0, subtotal - depositAmount);
+  const installmentAmount =
+    installments === 1 ? subtotal : Math.round(remainingAmount / installments);
+  const perPersonInstallment = Math.round(installmentAmount / passengers);
+
+  return {
+    unitPrice,
+    passengers,
+    subtotal,
+    depositPercent,
+    depositAmount,
+    remainingAmount,
+    installments,
+    installmentAmount,
+    perPersonInstallment,
+  };
+}
+
+

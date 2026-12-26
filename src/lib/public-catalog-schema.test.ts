@@ -107,6 +107,14 @@ test("sanitizePublicGeneralSettings strips admin policies, offlineConfig, employ
       realtimeSeatSelection: true,
       graduatedFlags: ["showCommunity", "showBilling"],
     },
+    featureVisibility: {
+      communityClients: false,
+      communityEmployees: false,
+      benefitsClients: true,
+      benefitsEmployees: false,
+      rafflesClients: false,
+      rafflesEmployees: true,
+    },
   });
 
   assert.ok(sanitized);
@@ -125,6 +133,14 @@ test("sanitizePublicGeneralSettings strips admin policies, offlineConfig, employ
   assert.equal((sanitized.devFeatures as any)?.groupedAdminSections, undefined);
   assert.equal(sanitized.devFeatures?.showCommunity, true);
   assert.deepEqual(sanitized.devFeatures?.graduatedFlags, ["showCommunity"]);
+  assert.deepEqual(sanitized.featureVisibility, {
+    communityClients: false,
+    communityEmployees: false,
+    benefitsClients: true,
+    benefitsEmployees: false,
+    rafflesClients: false,
+    rafflesEmployees: true,
+  });
 });
 
 test("sanitizePublicRaffle hides secretCodes, trivia answers, drawSeed, and winner passengerIds", () => {

@@ -6,24 +6,37 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   ArrowRight,
+  Bell,
+  BellOff,
   Bot,
   Calendar,
+  CalendarDays,
+  Check,
+  CheckSquare,
   CloudSun,
   Compass,
   Droplets,
   ExternalLink,
   Instagram,
   Facebook,
+  ListChecks,
   Mail,
   MapPin,
   MessageCircle,
+  Mic,
+  MicOff,
   MousePointer2,
   Pause,
   Phone,
+  Pin,
   RotateCcw,
   Send,
   Sparkles,
+  Square,
   Thermometer,
+  Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -51,12 +64,40 @@ import {
 } from "@/lib/vali-staff-utils";
 import {
   computeRespectfulFollowTarget,
+  detectCircularMouseSpin,
   getSectionWaypoint,
+  getValiDizzyQuip,
   getValiPetQuip,
+  getValiWakeUpQuip,
+  resolveValiOutfit,
+  shouldAutoDockValiMobile,
   stepValiKinematics,
+  type PointerAngleSample,
   type ValiKinematicState,
   type Vec2,
 } from "@/lib/vali-physics-utils";
+import {
+  isValiSoundMuted,
+  playValiSound,
+  setValiSoundMuted,
+} from "@/lib/vali-sound-fx";
+import {
+  buildLocalPackingChecklist,
+  buildValiMemorySummary,
+  clearValiTravelerMemory,
+  detectWidgetPinIntent,
+  extractMemoryPreferencesFromMessage,
+  loadValiTravelerMemory,
+  saveValiTravelerMemory,
+  type ValiItineraryStop,
+  type ValiPackingItem,
+  type ValiTravelerMemory,
+} from "@/lib/vali-stage2-utils";
+import {
+  HOME_WIDGET_CATALOG,
+  pinHomeWidget,
+  type HomeWidgetId,
+} from "@/lib/home-widgets-store";
 import {
   getAllFromCollection_client,
   getCachedCollectionSync,
@@ -75,6 +116,8 @@ import { cn, getDisplayUrl } from "@/lib/utils";
 const VALI_MINIMIZED_KEY = "ytl_vali_minimized_v2";
 const VALI_MODE_KEY = "ytl_vali_motion_mode_v2";
 const VALI_STAFF_MODE_KEY = "ytl_vali_motion_mode_staff_v1";
+const VALI_SILENT_BUBBLES_KEY = "ytl_vali_silent_bubbles_v1";
+const IDLE_NAP_MS = 45_000;
 
 type ValiMotionMode = "follow" | "sections" | "parked";
 
@@ -109,6 +152,9 @@ interface ValiChatMessage {
   weather?: WeatherData | null;
   isComparison?: boolean;
   quickOptions?: ValiQuickOption[];
+  packingList?: ValiPackingItem[];
+  itinerary?: ValiItineraryStop[];
+  pinWidgetId?: HomeWidgetId | null;
 }
 
 function renderFormattedText(text: string): React.ReactNode {
@@ -168,15 +214,32 @@ export function ValiCompanion() {
   const [isMinimized, setIsMinimized] = useState(false);
   const [motionMode, setMotionMode] = useState<ValiMotionMode>("follow");
 
-  // Section awareness & playful reactions
+  // Section awareness & playful Vali 2.0 micro-interactions
   const [activeSection, setActiveSection] = useState<string>("hero");
   const [speechText, setSpeechText] = useState<string | null>(null);
   const [isHopping, setIsHopping] = useState(false);
   const [isGiggling, setIsGiggling] = useState(false);
+  const [isDizzy, setIsDizzy] = useState(false);
+  const [isSleeping, setIsSleeping] = useState(false);
+  const [isCtaExcited, setIsCtaExcited] = useState(false);
+  const [isMobileDocked, setIsMobileDocked] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(false);
+  const [silentBubbles, setSilentBubbles] = useState(false);
+  const [urlSearch, setUrlSearch] = useState("");
   const [petCount, setPetCount] = useState(0);
+  const dizzyCountRef = useRef(0);
+  const wakeCountRef = useRef(0);
+  const spinSamplesRef = useRef<PointerAngleSample[]>([]);
+  const lastActivityRef = useRef<number>(Date.now());
+  const isSleepingRef = useRef<boolean>(false);
+  const isDizzyRef = useRef<boolean>(false);
+  const isInputFocusedRef = useRef<boolean>(false);
   const bubbleTimerRef = useRef<number | null>(null);
   const hopTimerRef = useRef<number | null>(null);
   const giggleTimerRef = useRef<number | null>(null);
+  const dizzyTimerRef = useRef<number | null>(null);
+  const ctaTimerRef = useRef<number | null>(null);
+  const mobileDockTimerRef = useRef<number | null>(null);
   const clickTimerRef = useRef<number | null>(null);
 
   // Physics refs + throttled rig visual state
@@ -222,11 +285,23 @@ export function ValiCompanion() {
   const [activeMood, setActiveMood] = useState<ValiMood>("waving");
   const [lastMode, setLastMode] = useState<"ai" | "bot" | "hybrid">("hybrid");
   const [surpriseSeed, setSurpriseSeed] = useState(1);
+  // Stage 2: Persistent traveler memory, interactive checklists, widget pins & voice input
+  const [travelerMemory, setTravelerMemory] = useState<ValiTravelerMemory>({});
+  const [checkedPackItems, setCheckedPackItems] = useState<Record<string, boolean>>({});
+  const [pinnedInChat, setPinnedInChat] = useState<Record<string, boolean>>({});
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const speechRecRef = useRef<any>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dataLoadedRef = useRef(false);
   const staffDataLoadedRef = useRef(false);
   const lastPanelRef = useRef<string | null>(null);
+
+  const memoryChips = useMemo(
+    () => buildValiMemorySummary(travelerMemory),
+    [travelerMemory]
+  );
 
   const panelContext = useMemo(() => detectValiPanelContext(pathname), [pathname]);
   const isStaffPanel = panelContext !== "client";
@@ -257,24 +332,49 @@ export function ValiCompanion() {
     return getValiRoamingStateForSection(activeSection, pathname);
   }, [staffSectionContext, activeSection, pathname]);
 
-  const showBubble = useCallback((text: string, durationMs = 4200) => {
-    setSpeechText(text);
-    if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
-    bubbleTimerRef.current = window.setTimeout(() => setSpeechText(null), durationMs);
-  }, []);
+  const currentOutfit = useMemo(
+    () =>
+      resolveValiOutfit({
+        pathname,
+        search: urlSearch,
+        activeSection,
+        panelContext,
+      }),
+    [pathname, urlSearch, activeSection, panelContext]
+  );
 
-  const triggerHop = useCallback(() => {
+  const showBubble = useCallback(
+    (text: string, durationMs = 4200, opts?: { force?: boolean }) => {
+      if (silentBubbles && !opts?.force) return;
+      setSpeechText(text);
+      if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
+      bubbleTimerRef.current = window.setTimeout(() => setSpeechText(null), durationMs);
+    },
+    [silentBubbles]
+  );
+
+  const triggerHop = useCallback((withSound = false) => {
     setIsHopping(true);
+    if (withSound) playValiSound("hop");
     if (hopTimerRef.current) window.clearTimeout(hopTimerRef.current);
     hopTimerRef.current = window.setTimeout(() => setIsHopping(false), 620);
   }, []);
 
-  // Hydrate initial position & panel-appropriate motion preferences
+  // Sync URL query params for contextual outfit switching (e.g. ?category=internacional -> beach)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setUrlSearch(window.location.search || "");
+  }, [pathname]);
+
+  // Hydrate initial position & panel-appropriate motion/comfort preferences
   useEffect(() => {
     setMounted(true);
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const initialPos = getSectionWaypoint("hero", { width: w, height: h });
+    const initialPos =
+      w < 768 && !isStaffPanel
+        ? { x: 46, y: h - 122 }
+        : getSectionWaypoint("hero", { width: w, height: h });
     kinematicRef.current = {
       ...kinematicRef.current,
       x: initialPos.x,
@@ -284,7 +384,21 @@ export function ValiCompanion() {
 
     try {
       if (localStorage.getItem(VALI_MINIMIZED_KEY) === "1") setIsMinimized(true);
+      if (localStorage.getItem(VALI_SILENT_BUBBLES_KEY) === "1") setSilentBubbles(true);
+      setSoundMuted(isValiSoundMuted());
+      setTravelerMemory(loadValiTravelerMemory());
+      const speechCtor =
+        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      setVoiceSupported(Boolean(speechCtor));
     } catch {}
+  }, [isStaffPanel]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        speechRecRef.current?.stop?.();
+      } catch {}
+    };
   }, []);
 
   // Sync motion mode whenever switching between client and staff panels (staff defaults to calm parked corner!)
@@ -322,18 +436,153 @@ export function ValiCompanion() {
     return () => window.removeEventListener("ytl:open-vali", openVali);
   }, []);
 
-  // Track mouse pointer globally for cursor-following & 2.5D Yeti look tracking
+  // Track mouse pointer globally for cursor-following, 2.5D Yeti look tracking, Dizzy Easter Egg & Idle Nap wake
   useEffect(() => {
     if (!mounted || !shouldRender || isMinimized) return;
+
+    const wakeIfSleeping = () => {
+      lastActivityRef.current = Date.now();
+      if (isSleepingRef.current) {
+        isSleepingRef.current = false;
+        setIsSleeping(false);
+        wakeCountRef.current += 1;
+        triggerHop(false);
+        playValiSound("wake");
+        showBubble(getValiWakeUpQuip(wakeCountRef.current), 3600);
+      }
+    };
+
     const onPointerMove = (e: PointerEvent) => {
+      wakeIfSleeping();
       if (e.pointerType === "touch") return;
       pointerRef.current = { x: e.clientX, y: e.clientY };
-      lastPointerMoveRef.current = performance.now();
+      const nowPerf = performance.now();
+      lastPointerMoveRef.current = nowPerf;
       hasPointerMovedRef.current = true;
+
+      // Dizzy spin detector when user rapidly orbits cursor around Vali
+      if (!isOpen && !isDizzyRef.current) {
+        const dx = e.clientX - kinematicRef.current.x;
+        const dy = e.clientY - kinematicRef.current.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist >= 22 && dist <= 185) {
+          const angleRad = Math.atan2(dy, dx);
+          const samples = spinSamplesRef.current;
+          samples.push({ angleRad, timeMs: nowPerf });
+          if (samples.length > 48) samples.splice(0, samples.length - 48);
+          if (detectCircularMouseSpin(samples, nowPerf)) {
+            spinSamplesRef.current = [];
+            isDizzyRef.current = true;
+            setIsDizzy(true);
+            dizzyCountRef.current += 1;
+            playValiSound("dizzy");
+            showBubble(getValiDizzyQuip(dizzyCountRef.current), 3400, { force: true });
+            if (dizzyTimerRef.current) window.clearTimeout(dizzyTimerRef.current);
+            dizzyTimerRef.current = window.setTimeout(() => {
+              isDizzyRef.current = false;
+              setIsDizzy(false);
+            }, 3200);
+          }
+        }
+      }
     };
+
+    const onMouseOver = (e: MouseEvent) => {
+      if (isOpen || isStaffPanel) return;
+      const target = e.target as HTMLElement | null;
+      const bookingCta = target?.closest?.('a[href^="/booking"], [data-vali-cta="true"]');
+      if (bookingCta) {
+        setIsCtaExcited(true);
+        if (ctaTimerRef.current) window.clearTimeout(ctaTimerRef.current);
+        ctaTimerRef.current = window.setTimeout(() => setIsCtaExcited(false), 1400);
+      }
+    };
+
+    // Idle nap check every 5s (falls asleep after 45s of no activity)
+    const napInterval = window.setInterval(() => {
+      if (isOpen || isDizzyRef.current || isSleepingRef.current) return;
+      if (Date.now() - lastActivityRef.current >= IDLE_NAP_MS) {
+        isSleepingRef.current = true;
+        setIsSleeping(true);
+        setSpeechText(null);
+      }
+    }, 5000);
+
+    // Smart Mobile Pocket Dock: auto-tuck on fast scroll or active form input
+    let lastScrollY = window.scrollY;
+    let lastScrollTime = performance.now();
+
+    const onScroll = () => {
+      wakeIfSleeping();
+      const now = performance.now();
+      const dt = Math.max(16, now - lastScrollTime);
+      const speedPxPerSec = ((window.scrollY - lastScrollY) / dt) * 1000;
+      lastScrollY = window.scrollY;
+      lastScrollTime = now;
+
+      const shouldDock = shouldAutoDockValiMobile({
+        viewportWidth: window.innerWidth,
+        scrollSpeedPxPerSec: speedPxPerSec,
+        isInputFocused: isInputFocusedRef.current,
+        isChatOpen: isOpen,
+      });
+
+      if (shouldDock) {
+        setIsMobileDocked(true);
+        if (mobileDockTimerRef.current) window.clearTimeout(mobileDockTimerRef.current);
+        mobileDockTimerRef.current = window.setTimeout(() => {
+          if (!isInputFocusedRef.current) setIsMobileDocked(false);
+        }, 900);
+      }
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      wakeIfSleeping();
+      const el = e.target as HTMLElement | null;
+      if (!el) return;
+      const tag = el.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        isInputFocusedRef.current = true;
+        if (
+          shouldAutoDockValiMobile({
+            viewportWidth: window.innerWidth,
+            scrollSpeedPxPerSec: 0,
+            isInputFocused: true,
+            isChatOpen: isOpen,
+          })
+        ) {
+          setIsMobileDocked(true);
+        }
+      }
+    };
+
+    const onFocusOut = () => {
+      isInputFocusedRef.current = false;
+      if (mobileDockTimerRef.current) window.clearTimeout(mobileDockTimerRef.current);
+      mobileDockTimerRef.current = window.setTimeout(() => {
+        setIsMobileDocked(false);
+      }, 280);
+    };
+
     window.addEventListener("pointermove", onPointerMove, { passive: true });
-    return () => window.removeEventListener("pointermove", onPointerMove);
-  }, [mounted, shouldRender, isMinimized]);
+    window.addEventListener("pointerdown", wakeIfSleeping, { passive: true });
+    window.addEventListener("keydown", wakeIfSleeping, { passive: true });
+    window.addEventListener("mouseover", onMouseOver, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("focusin", onFocusIn, { passive: true });
+    window.addEventListener("focusout", onFocusOut, { passive: true });
+
+    return () => {
+      window.clearInterval(napInterval);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerdown", wakeIfSleeping);
+      window.removeEventListener("keydown", wakeIfSleeping);
+      window.removeEventListener("mouseover", onMouseOver);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("focusout", onFocusOut);
+    };
+  }, [mounted, shouldRender, isMinimized, isOpen, isStaffPanel, showBubble, triggerHop]);
 
   // Detect active page section on scroll (client pages only)
   useEffect(() => {
@@ -434,13 +683,18 @@ export function ValiCompanion() {
             : 70;
 
       // Determine target waypoint based on mode & open chat state
+      const mobileBottomMargin = isCompact && !isStaffPanel ? 124 : 76;
       let target: Vec2;
       let parked = prefersReduced || motionMode === "parked";
 
       if (isOpen) {
-        // When chatting, smoothly park Vali at bottom-left corner with comfortable breathing room
-        target = { x: isCompact ? 56 : 74, y: h - 76 };
+        // When chatting, smoothly park Vali at bottom-left corner above mobile bottom nav
+        target = { x: isCompact ? 50 : 74, y: h - mobileBottomMargin };
         parked = false;
+      } else if (isCompact && !isStaffPanel) {
+        // On mobile client screens, park neatly above the mobile bottom app bar so she never collides with nav/CTAs
+        target = { x: 46, y: h - mobileBottomMargin };
+        parked = Math.hypot(target.x - current.x, target.y - current.y) < 6;
       } else if (parked) {
         target = { x: staffDockX, y: h - 78 };
         if (Math.hypot(target.x - current.x, target.y - current.y) > 8 && !prefersReduced) {
@@ -474,9 +728,9 @@ export function ValiCompanion() {
         bounds: {
           width: w,
           height: h,
-          marginX: isCompact ? 48 : 58,
+          marginX: isCompact ? 42 : 58,
           marginTop: 96,
-          marginBottom: 72,
+          marginBottom: isCompact && !isStaffPanel ? 114 : 72,
         },
         dtSec,
         parked,
@@ -529,6 +783,9 @@ export function ValiCompanion() {
       if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
       if (hopTimerRef.current) window.clearTimeout(hopTimerRef.current);
       if (giggleTimerRef.current) window.clearTimeout(giggleTimerRef.current);
+      if (dizzyTimerRef.current) window.clearTimeout(dizzyTimerRef.current);
+      if (ctaTimerRef.current) window.clearTimeout(ctaTimerRef.current);
+      if (mobileDockTimerRef.current) window.clearTimeout(mobileDockTimerRef.current);
       if (clickTimerRef.current) window.clearTimeout(clickTimerRef.current);
     };
   }, []);
@@ -789,6 +1046,45 @@ export function ValiCompanion() {
         });
       }
 
+      const wantsPacking = /(valija|llevar|equipaje|checklist|armar\s+la\s+valija)/i.test(query);
+      const detectedPinWidget = detectWidgetPinIntent(query);
+
+      if (wantsPacking && !opts?.flowOption) {
+        const localPack = buildLocalPackingChecklist(query);
+        setActiveMood("excited");
+        setLastMode("bot");
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `vali-pack-${Date.now()}`,
+            role: "assistant",
+            content:
+              "¡Anotado! Te armé una checklist interactiva para que vayas tildando todo antes de subir al micro:",
+            mode: "bot",
+            packingList: localPack,
+            pinWidgetId: detectedPinWidget,
+          },
+        ]);
+        return;
+      }
+
+      if (detectedPinWidget && !opts?.flowOption) {
+        const widgetMeta = HOME_WIDGET_CATALOG.find((w) => w.id === detectedPinWidget);
+        setActiveMood("celebrating");
+        setLastMode("bot");
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `vali-pin-${Date.now()}`,
+            role: "assistant",
+            content: `¡Excelente idea! Podés fijar el widget **${widgetMeta?.title || "especial"}** en tu pantalla de Inicio con un solo toque:`,
+            mode: "bot",
+            pinWidgetId: detectedPinWidget,
+          },
+        ]);
+        return;
+      }
+
       setActiveMood(botReply.mood);
       setLastMode("bot");
       setMessages((prev) => [
@@ -801,6 +1097,7 @@ export function ValiCompanion() {
           tours: botReply.tours,
           links: botReply.links,
           quickOptions: botReply.quickOptions,
+          pinWidgetId: detectedPinWidget,
         },
       ]);
     },
@@ -820,6 +1117,15 @@ export function ValiCompanion() {
   const handleSendMessage = async (rawText?: string) => {
     const text = (rawText ?? inputValue).trim();
     if (!text || isThinking) return;
+
+    let nextMemory = travelerMemory;
+    if (!isStaffPanel) {
+      nextMemory = extractMemoryPreferencesFromMessage(text, travelerMemory);
+      if (nextMemory !== travelerMemory) {
+        setTravelerMemory(nextMemory);
+        saveValiTravelerMemory(nextMemory);
+      }
+    }
 
     setInputValue("");
     const userMsg: ValiChatMessage = {
@@ -848,6 +1154,7 @@ export function ValiCompanion() {
         body: JSON.stringify({
           messages: apiMessages,
           userContext: userContext || undefined,
+          travelerMemory: !isStaffPanel ? nextMemory : undefined,
           panelContext,
           currentPath: pathname || "/",
           staffSnapshot: isStaffPanel && staffSnapshot ? staffSnapshot : undefined,
@@ -857,8 +1164,19 @@ export function ValiCompanion() {
       const data = await res.json().catch(() => null);
 
       if (res.ok && data?.success && data?.message) {
+        const localPackingFallback =
+          !isStaffPanel &&
+          (!Array.isArray(data.packingList) || data.packingList.length === 0) &&
+          /(valija|llevar|equipaje|checklist)/i.test(text)
+            ? buildLocalPackingChecklist(text)
+            : undefined;
+        const resolvedPinWidget: HomeWidgetId | null =
+          !isStaffPanel
+            ? (data.pinWidgetId as HomeWidgetId | null) || detectWidgetPinIntent(text)
+            : null;
+
         setLastMode("ai");
-        setActiveMood(data.tours?.length ? "celebrating" : "excited");
+        setActiveMood(data.tours?.length || data.packingList?.length ? "celebrating" : "excited");
         setMessages((prev) => [
           ...prev,
           {
@@ -871,6 +1189,15 @@ export function ValiCompanion() {
             weather: data.weather || null,
             isComparison: Boolean(data.isComparison),
             quickOptions: staffSectionContext ? staffSectionContext.quickOptions.slice(0, 3) : undefined,
+            packingList:
+              !isStaffPanel && Array.isArray(data.packingList) && data.packingList.length > 0
+                ? data.packingList
+                : localPackingFallback,
+            itinerary:
+              !isStaffPanel && Array.isArray(data.itinerary) && data.itinerary.length > 0
+                ? data.itinerary
+                : undefined,
+            pinWidgetId: resolvedPinWidget,
           },
         ]);
         return;
@@ -882,6 +1209,63 @@ export function ValiCompanion() {
     } finally {
       setIsThinking(false);
     }
+  };
+
+  const handleToggleVoice = () => {
+    if (typeof window === "undefined") return;
+    if (isListening) {
+      try {
+        speechRecRef.current?.stop?.();
+      } catch {}
+      setIsListening(false);
+      return;
+    }
+    const SpeechCtor =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechCtor) return;
+    try {
+      const rec = new SpeechCtor();
+      rec.lang = "es-AR";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (event: any) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript;
+        if (typeof transcript === "string" && transcript.trim()) {
+          setInputValue(transcript.trim());
+          playValiSound("snap");
+        }
+        setIsListening(false);
+      };
+      rec.onerror = () => setIsListening(false);
+      rec.onend = () => setIsListening(false);
+      speechRecRef.current = rec;
+      setIsListening(true);
+      playValiSound("hop");
+      rec.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
+
+  const handleClearMemory = () => {
+    clearValiTravelerMemory();
+    setTravelerMemory({});
+    playValiSound("snap");
+  };
+
+  const handleTogglePackItem = (msgId: string, itemId: string) => {
+    const key = `${msgId}:${itemId}`;
+    setCheckedPackItems((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+    playValiSound("snap");
+  };
+
+  const handlePinWidgetFromChat = (msgId: string, widgetId: HomeWidgetId) => {
+    pinHomeWidget(widgetId);
+    setPinnedInChat((prev) => ({ ...prev, [`${msgId}:${widgetId}`]: true }));
+    playValiSound("giggle");
   };
 
   const handleResetChat = () => {
@@ -925,21 +1309,51 @@ export function ValiCompanion() {
     });
   };
 
+  const toggleSoundMute = () => {
+    setSoundMuted((prev) => {
+      const next = !prev;
+      setValiSoundMuted(next);
+      if (!next) playValiSound("snap");
+      return next;
+    });
+  };
+
+  const toggleSilentBubbles = () => {
+    setSilentBubbles((prev) => {
+      const next = !prev;
+      try {
+        if (next) localStorage.setItem(VALI_SILENT_BUBBLES_KEY, "1");
+        else localStorage.removeItem(VALI_SILENT_BUBBLES_KEY);
+      } catch {}
+      if (next) setSpeechText(null);
+      playValiSound("snap");
+      return next;
+    });
+  };
+
   const handlePetVali = () => {
     const next = petCount + 1;
     setPetCount(next);
     setIsGiggling(true);
-    triggerHop();
+    setIsSleeping(false);
+    isSleepingRef.current = false;
+    triggerHop(false);
+    playValiSound("giggle");
     const quip =
       panelContext === "admin" || panelContext === "employee"
         ? getValiStaffPetQuip(panelContext, next)
         : getValiPetQuip(next);
-    showBubble(quip, 3200);
+    showBubble(quip, 3200, { force: true });
     if (giggleTimerRef.current) window.clearTimeout(giggleTimerRef.current);
     giggleTimerRef.current = window.setTimeout(() => setIsGiggling(false), 1800);
   };
 
   const handleActorClick = () => {
+    if (isMobileDocked) {
+      setIsMobileDocked(false);
+      playValiSound("snap");
+      return;
+    }
     if (clickTimerRef.current) {
       // Double-click -> tickle / pet Vali!
       window.clearTimeout(clickTimerRef.current);
@@ -950,8 +1364,13 @@ export function ValiCompanion() {
     clickTimerRef.current = window.setTimeout(() => {
       clickTimerRef.current = null;
       setSpeechText(null);
-      setIsOpen((prev) => !prev);
-      triggerHop();
+      setIsSleeping(false);
+      isSleepingRef.current = false;
+      setIsOpen((prev) => {
+        if (!prev) playValiSound("open");
+        return !prev;
+      });
+      triggerHop(false);
     }, 220);
   };
 
@@ -959,30 +1378,36 @@ export function ValiCompanion() {
 
   if (isMinimized) {
     return (
-      <div className="fixed bottom-4 left-4 z-50 no-print">
+      <div className={cn("fixed left-3 sm:left-4 z-50 no-print", isStaffPanel ? "bottom-4" : "bottom-[76px] md:bottom-4")}>
         <button
           type="button"
           onClick={handleRestore}
           aria-label={panelIdentity.minimizedAriaLabel}
           title={`Abrir a ${panelIdentity.tagLabel}`}
-          className="group inline-flex items-center gap-2 rounded-full bg-card/95 backdrop-blur-md border border-border/80 px-3 py-2 text-xs font-semibold text-foreground shadow-lg hover:border-primary/50 hover:text-primary transition-all duration-200 hover:-translate-y-0.5"
+          className="group inline-flex items-center gap-2 rounded-full bg-card/95 backdrop-blur-md border border-border/80 px-3 py-2 text-xs font-semibold text-foreground shadow-lg hover:border-primary/50 hover:text-primary transition-all duration-200 hover:-translate-y-0.5 min-h-[44px]"
         >
-          <ValiMascotSvg size={28} mood="waving" animateFloat={false} />
+          <ValiMascotSvg size={28} mood="waving" outfit={currentOutfit} animateFloat={false} />
           <span className="hidden sm:inline">{panelIdentity.tagLabel}</span>
         </button>
       </div>
     );
   }
 
-  const currentMood = isGiggling
-    ? "giggle"
-    : isOpen
-      ? isThinking
-        ? "curious"
-        : activeMood
-      : rigVisual.isMoving
-        ? "rolling"
-        : roamingState.mood;
+  const currentMood = isDizzy
+    ? "dizzy"
+    : isGiggling
+      ? "giggle"
+      : isSleeping && !isOpen
+        ? "sleeping"
+        : isCtaExcited && !isOpen
+          ? "excited"
+          : isOpen
+            ? isThinking
+              ? "curious"
+              : activeMood
+            : rigVisual.isMoving
+              ? "rolling"
+              : roamingState.mood;
 
   const motionModeLabel =
     motionMode === "follow"
@@ -993,13 +1418,18 @@ export function ValiCompanion() {
 
   return (
     <>
-      {/* Unified Vali AI + Programmed Travel Bot Drawer (anchored cleanly above Vali at bottom-left) */}
+      {/* Unified Vali AI + Programmed Travel Bot Drawer (anchored cleanly above Vali & mobile bottom bar) */}
       {isOpen && (
-        <div className="fixed bottom-[106px] left-4 sm:bottom-[112px] sm:left-5 z-[70] no-print">
+        <div
+          className={cn(
+            "fixed left-4 sm:left-5 z-[70] no-print",
+            isStaffPanel ? "bottom-[106px] sm:bottom-[112px]" : "bottom-[152px] md:bottom-[112px]"
+          )}
+        >
           <div
             role="dialog"
             aria-label={panelIdentity.title}
-            className="w-[calc(100vw-2rem)] sm:w-[392px] max-h-[min(560px,74vh)] rounded-2xl border border-border bg-card shadow-2xl flex flex-col overflow-hidden ytl-pop-in"
+            className="w-[calc(100vw-2rem)] sm:w-[392px] max-h-[min(540px,68vh)] sm:max-h-[min(560px,74vh)] rounded-2xl border border-border bg-card shadow-2xl flex flex-col overflow-hidden ytl-pop-in"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-border/70 bg-primary/10 shrink-0">
@@ -1008,6 +1438,7 @@ export function ValiCompanion() {
                   <ValiMascotSvg
                     size={42}
                     mood={isThinking ? "curious" : activeMood}
+                    outfit={currentOutfit}
                     lookX={rigVisual.lookX * 0.7}
                     lookY={rigVisual.lookY * 0.7}
                     animateFloat={false}
@@ -1037,13 +1468,39 @@ export function ValiCompanion() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleSoundMute}
+                  title={soundMuted ? "Activar sonidos suaves de Vali" : "Silenciar sonidos de Vali"}
+                  aria-label={soundMuted ? "Activar sonidos de Vali" : "Silenciar sonidos de Vali"}
+                  className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background/80 transition-colors"
+                >
+                  {soundMuted ? (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5 text-primary" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleSilentBubbles}
+                  title={silentBubbles ? "Activar globos de diálogo" : "Silenciar globos automáticos"}
+                  aria-label={silentBubbles ? "Activar globos de diálogo" : "Silenciar globos automáticos"}
+                  className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background/80 transition-colors"
+                >
+                  {silentBubbles ? (
+                    <BellOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Bell className="w-3.5 h-3.5 text-primary" />
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={cycleMotionMode}
                   title={`Modo movimiento: ${motionModeLabel} (tocá para cambiar)`}
                   aria-label={`Cambiar modo de movimiento de Vali (${motionModeLabel})`}
-                  className="h-7 px-2 rounded-lg inline-flex items-center gap-1 text-[10px] font-semibold text-muted-foreground hover:text-foreground hover:bg-background/80 transition-colors"
+                  className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background/80 transition-colors"
                 >
                   {motionMode === "follow" ? (
                     <MousePointer2 className="w-3.5 h-3.5 text-primary" />
@@ -1072,6 +1529,38 @@ export function ValiCompanion() {
                 </button>
               </div>
             </div>
+
+            {/* Stage 2: Vali Persistent Traveler Memory Bar */}
+            {!isStaffPanel && memoryChips.length > 0 && (
+              <div
+                data-vali-memory-bar="true"
+                className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border/60 bg-muted/40 shrink-0"
+              >
+                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-primary shrink-0">
+                    Memoria:
+                  </span>
+                  {memoryChips.map((chip) => (
+                    <span
+                      key={chip}
+                      className="text-[10px] font-medium text-foreground/85 bg-background border border-border/70 rounded-md px-1.5 py-0.5 truncate max-w-[140px]"
+                    >
+                      {chip}
+                    </span>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClearMemory}
+                  title="Borrar memoria de preferencias"
+                  aria-label="Borrar memoria de Vali"
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-muted-foreground hover:text-destructive shrink-0 transition-colors"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Olvidar</span>
+                </button>
+              </div>
+            )}
 
             {/* Messages Stream */}
             <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3.5 bg-background/40">
@@ -1120,6 +1609,117 @@ export function ValiCompanion() {
                       )}
                     </div>
                   )}
+
+                  {/* Stage 2: Interactive Packing Checklist */}
+                  {msg.packingList && msg.packingList.length > 0 && (
+                    <div
+                      data-vali-packing-list="true"
+                      className="w-full max-w-[96%] rounded-xl border border-border/80 bg-card p-3 space-y-2 shadow-sm"
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                          <ListChecks className="w-3.5 h-3.5 text-primary" />
+                          Checklist de valija
+                        </span>
+                        <span className="text-[11px] font-semibold text-primary tabular-nums">
+                          {
+                            msg.packingList.filter(
+                              (item) => checkedPackItems[`${msg.id}:${item.id}`]
+                            ).length
+                          }
+                          /{msg.packingList.length}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        {msg.packingList.map((item) => {
+                          const isChecked = Boolean(checkedPackItems[`${msg.id}:${item.id}`]);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => handleTogglePackItem(msg.id, item.id)}
+                              className="w-full flex items-center gap-2 text-left rounded-lg px-2 py-1.5 text-xs hover:bg-muted/60 transition-colors"
+                            >
+                              {isChecked ? (
+                                <CheckSquare className="w-4 h-4 text-primary shrink-0" />
+                              ) : (
+                                <Square className="w-4 h-4 text-muted-foreground shrink-0" />
+                              )}
+                              <span
+                                className={cn(
+                                  "flex-1 leading-snug",
+                                  isChecked
+                                    ? "line-through text-muted-foreground"
+                                    : "text-foreground"
+                                )}
+                              >
+                                {item.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Stage 2: Structured Mini-Itinerary */}
+                  {msg.itinerary && msg.itinerary.length > 0 && (
+                    <div
+                      data-vali-itinerary="true"
+                      className="w-full max-w-[96%] rounded-xl border border-border/80 bg-card p-3 space-y-2 shadow-sm"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-foreground border-b border-border/60 pb-1.5">
+                        <CalendarDays className="w-3.5 h-3.5 text-primary" />
+                        <span>Mini-itinerario sugerido</span>
+                      </div>
+                      <div className="space-y-2">
+                        {msg.itinerary.map((stop, sIdx) => (
+                          <div
+                            key={`${stop.day}-${sIdx}`}
+                            className="border-l-2 border-primary/50 pl-2.5 space-y-0.5"
+                          >
+                            <p className="text-[11px] font-bold text-primary">
+                              {stop.day} · {stop.title}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground leading-snug">
+                              {stop.detail}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Stage 2: 1-Tap Pin Widget to Home Screen */}
+                  {msg.pinWidgetId && !isStaffPanel && (() => {
+                    const widgetMeta = HOME_WIDGET_CATALOG.find((w) => w.id === msg.pinWidgetId);
+                    const isPinnedDone = Boolean(pinnedInChat[`${msg.id}:${msg.pinWidgetId}`]);
+                    return (
+                      <button
+                        type="button"
+                        data-vali-pin-widget={msg.pinWidgetId}
+                        onClick={() => handlePinWidgetFromChat(msg.id, msg.pinWidgetId!)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all shadow-sm",
+                          isPinnedDone
+                            ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                            : "bg-primary/10 border-primary/35 text-primary hover:bg-primary hover:text-primary-foreground"
+                        )}
+                      >
+                        {isPinnedDone ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Widget {widgetMeta?.title || ""} fijado en el Inicio</span>
+                          </>
+                        ) : (
+                          <>
+                            <Pin className="w-3.5 h-3.5" />
+                            <span>Fijar widget {widgetMeta?.title || ""} en Inicio</span>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })()}
 
                   {/* Tour Comparison or Tour Cards */}
                   {msg.tours && msg.tours.length > 0 && (
@@ -1267,16 +1867,62 @@ export function ValiCompanion() {
               }}
               className="p-2.5 border-t border-border/70 bg-card shrink-0 space-y-1.5"
             >
-              <div className="flex items-center gap-2">
+              {!isStaffPanel && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <button
+                    type="button"
+                    disabled={isThinking}
+                    onClick={() => handleSendMessage("Armame la valija para mi próximo viaje")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                  >
+                    <ListChecks className="w-3 h-3 text-primary" />
+                    <span>Armar valija</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThinking}
+                    onClick={() => handleSendMessage("Fijá el widget de clima en mi inicio")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                  >
+                    <Pin className="w-3 h-3 text-primary" />
+                    <span>Fijar clima</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThinking}
+                    onClick={() => handleSendMessage("¿Cómo funciona el plan de cuotas?")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                  >
+                    <Sparkles className="w-3 h-3 text-primary" />
+                    <span>Ver cuotas</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-1.5">
                 <input
                   ref={inputRef}
                   type="text"
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
-                  placeholder={panelIdentity.inputPlaceholder}
+                  placeholder={isListening ? "Escuchando tu voz..." : panelIdentity.inputPlaceholder}
                   disabled={isThinking}
                   className="flex-1 h-9 px-3 rounded-xl border border-input bg-background text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
+                {voiceSupported && (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant={isListening ? "destructive" : "outline"}
+                    onClick={handleToggleVoice}
+                    disabled={isThinking}
+                    aria-label={isListening ? "Detener dictado de voz" : "Hablar con Vali por voz"}
+                    title={isListening ? "Detener micrófono" : "Hablar por voz"}
+                    className="h-9 w-9 rounded-xl shrink-0"
+                  >
+                    {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  </Button>
+                )}
                 <Button
                   type="submit"
                   size="icon"
@@ -1308,23 +1954,25 @@ export function ValiCompanion() {
         </div>
       )}
 
-      {/* FREE-STANDING LIVING VALI CHARACTER STAGE (60fps Rolling + Cursor-Following + 2.5D Yeti Rig) */}
+      {/* FREE-STANDING LIVING VALI CHARACTER STAGE (60fps Rolling + Cursor-Following + 2.5D Yeti Rig + Mobile Smart Pocket Dock) */}
       <div className="pointer-events-none fixed inset-0 z-[45] overflow-hidden no-print">
         <div
           ref={actorRef}
           data-vali-actor="true"
           data-vali-motion={motionMode}
+          data-vali-outfit={currentOutfit}
+          data-vali-docked={isMobileDocked ? "true" : "false"}
           style={{
             transform: `translate3d(${Math.round(kinematicRef.current.x - 44)}px, ${Math.round(kinematicRef.current.y - 46)}px, 0)`,
             willChange: "transform",
           }}
           className="pointer-events-none absolute top-0 left-0 flex flex-col items-center"
         >
-          {/* Floating Speech Bubble directly over Vali's head */}
-          {!isOpen && speechText && (
+          {/* Floating Speech Bubble directly over Vali's head (hidden when docked on mobile) */}
+          {!isOpen && !isMobileDocked && speechText && (
             <div
               role="status"
-              className="pointer-events-auto relative mb-1.5 max-w-[225px] rounded-2xl rounded-bl-sm border border-border/80 bg-card/95 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-foreground shadow-xl ytl-pop-in"
+              className="pointer-events-auto relative mb-1.5 max-w-[220px] rounded-2xl rounded-bl-sm border border-border/80 bg-card/95 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-foreground shadow-xl ytl-pop-in"
             >
               <button
                 type="button"
@@ -1341,19 +1989,25 @@ export function ValiCompanion() {
             </div>
           )}
 
-          {/* Free-standing Interactive Vali Character (click to chat, double-click to tickle!) */}
-          <div className="pointer-events-auto group relative flex flex-col items-center">
+          {/* Free-standing Interactive Vali Character (auto-tucks cleanly into left edge pocket on mobile fast scroll / form input) */}
+          <div
+            className={cn(
+              "pointer-events-auto group relative flex flex-col items-center transition-all duration-300 ease-out",
+              isMobileDocked && "-translate-x-9 scale-75 opacity-80"
+            )}
+          >
             <button
               type="button"
               onClick={handleActorClick}
               aria-expanded={isOpen}
               aria-label={panelIdentity.ariaLabel}
               title="Clic para chatear · Doble clic para hacerle cosquillas a Vali"
-              className="relative flex items-center justify-center rounded-full p-1 transition-transform duration-200 hover:scale-110 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="relative flex items-center justify-center rounded-full p-1 transition-transform duration-200 hover:scale-110 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary min-w-[44px] min-h-[44px]"
             >
               <ValiMascotSvg
-                size={isStaffPanel ? 74 : 84}
+                size={isStaffPanel ? 72 : 80}
                 mood={currentMood}
+                outfit={currentOutfit}
                 lookX={rigVisual.lookX}
                 lookY={rigVisual.lookY}
                 wheelAngle={rigVisual.wheelAngle}
@@ -1363,12 +2017,12 @@ export function ValiCompanion() {
                 speedRatio={rigVisual.speedRatio}
                 hop={isHopping}
                 animateFloat={!rigVisual.isMoving}
-                className="drop-shadow-[0_10px_14px_rgba(15,23,42,0.28)]"
+                className="drop-shadow-[0_10px_14px_rgba(15,23,42,0.28)] max-md:w-[64px] max-md:h-[64px]"
               />
             </button>
 
-            {/* Sleek tiny floating tag beneath Vali's wheels (hidden when chat drawer is open) */}
-            {!isOpen && (
+            {/* Sleek tiny floating tag beneath Vali's wheels (hidden when chat drawer is open or mobile-docked) */}
+            {!isOpen && !isMobileDocked && (
               <div className="mt-0.5 flex items-center gap-1 rounded-full border border-border/80 bg-card/95 backdrop-blur-md px-2 py-0.5 text-[10px] font-bold text-foreground shadow-md transition-all duration-200 opacity-85 group-hover:opacity-100 group-hover:border-primary/50">
                 <Sparkles className="w-2.5 h-2.5 text-primary shrink-0" />
                 <span>{panelIdentity.tagLabel}</span>

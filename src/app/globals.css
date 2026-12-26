@@ -873,6 +873,57 @@ html[data-theme-variant="dark-plum"] {
   animation: ytlValiDust 420ms ease-in-out infinite;
 }
 
+@keyframes ytlValiDizzy {
+  0%, 100% {
+    transform: rotate(0deg) translateX(0px);
+  }
+  25% {
+    transform: rotate(-8deg) translateX(-3px);
+  }
+  50% {
+    transform: rotate(0deg) translateY(-2px);
+  }
+  75% {
+    transform: rotate(8deg) translateX(3px);
+  }
+}
+
+@keyframes ytlValiSleep {
+  0%, 100% {
+    transform: translateY(3px) scaleY(0.97) scaleX(1.02);
+  }
+  50% {
+    transform: translateY(1px) scaleY(1.01) scaleX(0.99);
+  }
+}
+
+@keyframes ytlValiZzz {
+  0%, 100% {
+    opacity: 0.45;
+    transform: translateY(0px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-5px);
+  }
+}
+
+.ytl-vali-dizzy {
+  animation: ytlValiDizzy 560ms ease-in-out infinite;
+}
+
+.ytl-vali-sleep {
+  animation: ytlValiSleep 3.2s ease-in-out infinite;
+}
+
+.ytl-vali-zzz {
+  animation: ytlValiZzz 2.4s ease-in-out infinite;
+}
+
+.pb-safe {
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+}
+
 @keyframes ytlHeroKenBurns {
   0% {
     transform: scale(1.0);
@@ -928,6 +979,9 @@ html[data-theme-variant="dark-plum"] {
   .ytl-vali-hop,
   .ytl-vali-wave-arm,
   .ytl-vali-dust,
+  .ytl-vali-dizzy,
+  .ytl-vali-sleep,
+  .ytl-vali-zzz,
   .ytl-hero-kenburns {
     animation: none !important;
   }

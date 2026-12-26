@@ -32,7 +32,9 @@ export function DevTelemetryMonitor() {
         lower.includes("hmr") ||
         lower.includes("_next/webpack-hmr") ||
         lower.includes("download the react devtools") ||
-        lower.includes("extra attributes from the server")
+        lower.includes("extra attributes from the server") ||
+        lower.includes("failed to fetch rsc payload") ||
+        lower.includes("falling back to browser navigation")
       );
     };
 

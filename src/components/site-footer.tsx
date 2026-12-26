@@ -43,7 +43,7 @@ export function SiteFooter() {
     : null
 
   return (
-    <footer className="relative bg-card border-t border-border/80 w-full mt-auto overflow-hidden">
+    <footer className="relative bg-card border-t border-border/80 w-full mt-auto overflow-hidden pb-20 md:pb-0">
       <div
         aria-hidden="true"
         className="h-[3px] w-full bg-gradient-to-r from-transparent via-primary/65 to-transparent"

@@ -28,7 +28,7 @@ import { useFeatureVisibility } from "@/hooks/use-feature-visibility"
 
 export function SiteHeader() {
   const { user, userRole, availableRoles } = useAuth();
-  const { visibility } = useFeatureVisibility();
+  const { visibility, ready: visReady } = useFeatureVisibility();
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useTranslation();
@@ -87,8 +87,8 @@ export function SiteHeader() {
     { href: "/", label: t('nav.home') },
     { href: "/tours", label: t('nav.trips') },
     { href: "/flyers", label: t('nav.flyers') },
-    ...(visibility.communityClients ? [{ href: "/community", label: "Comunidad" }] : []),
-    ...(visibility.rafflesClients ? [{ href: "/raffles", label: "Sorteos" }] : []),
+    ...(visReady && visibility.communityClients ? [{ href: "/community", label: "Comunidad" }] : []),
+    ...(visReady && visibility.rafflesClients ? [{ href: "/raffles", label: "Sorteos" }] : []),
     { href: "/contact", label: t('nav.contact') },
   ]
 
@@ -110,7 +110,7 @@ export function SiteHeader() {
             : "border-border/60 bg-background/85 backdrop-blur-xl text-foreground"
       )}
     >
-      <div className="container flex items-center justify-between gap-4 h-[68px] max-w-screen-2xl">
+      <div className="container flex items-center justify-between gap-3 md:gap-4 h-14 md:h-[68px] max-w-screen-2xl">
         <div className="flex items-center gap-6 min-w-0">
           <Logo inverted={overDarkSurface} />
 
@@ -243,13 +243,13 @@ export function SiteHeader() {
                         {userRole === 'employee' && <button onClick={() => handleNavigation('/employee/dashboard')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><LayoutDashboard className="w-4 h-4 text-primary" />{t('employee_panel')}</button>}
                         <button onClick={() => handleNavigation('/profile')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><UserCog className="w-4 h-4 text-primary" />{t('my_profile')}</button>
                         <button onClick={() => handleNavigation('/profile/my-trips')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Plane className="w-4 h-4 text-primary" />{t('my_trips')}</button>
-                        {visibility.benefitsClients && (
+                        {visReady && visibility.benefitsClients && (
                           <button onClick={() => handleNavigation('/profile/benefits')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Gift className="w-4 h-4 text-primary" />Mis Beneficios</button>
                         )}
-                        {visibility.communityClients && (
+                        {visReady && visibility.communityClients && (
                           <button onClick={() => handleNavigation('/community')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><MessageCircle className="w-4 h-4 text-primary" />Comunidad</button>
                         )}
-                        {visibility.rafflesClients && (
+                        {visReady && visibility.rafflesClients && (
                           <button onClick={() => handleNavigation('/raffles')} className="w-full text-left flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium text-foreground hover:text-primary hover:bg-muted/50"><Trophy className="w-4 h-4 text-primary" />Sorteos</button>
                         )}
                         {availableRoles.length > 1 && (
@@ -340,17 +340,17 @@ export function SiteHeader() {
                         <DropdownMenuItem asChild>
                            <Link href="/profile/my-trips"><Plane className="mr-2 h-4 w-4"/>{t('my_trips')}</Link>
                         </DropdownMenuItem>
-                        {visibility.benefitsClients && (
+                        {visReady && visibility.benefitsClients && (
                           <DropdownMenuItem asChild>
                             <Link href="/profile/benefits"><Gift className="mr-2 h-4 w-4"/>Mis Beneficios</Link>
                           </DropdownMenuItem>
                         )}
-                        {visibility.communityClients && (
+                        {visReady && visibility.communityClients && (
                           <DropdownMenuItem asChild>
                             <Link href="/community"><MessageCircle className="mr-2 h-4 w-4"/>Comunidad</Link>
                           </DropdownMenuItem>
                         )}
-                        {visibility.rafflesClients && (
+                        {visReady && visibility.rafflesClients && (
                           <DropdownMenuItem asChild>
                             <Link href="/raffles"><Trophy className="mr-2 h-4 w-4"/>Sorteos</Link>
                           </DropdownMenuItem>

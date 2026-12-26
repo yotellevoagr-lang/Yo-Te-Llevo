@@ -2,10 +2,11 @@
 
 import React, { useId } from "react";
 import { cn } from "@/lib/utils";
-import type { ValiMood } from "@/lib/client-experience-utils";
+import type { ValiMood, ValiOutfit } from "@/lib/client-experience-utils";
 
 export interface ValiMascotSvgProps {
   mood?: ValiMood | "giggle" | "error";
+  outfit?: ValiOutfit;
   size?: number;
   /** Legacy pixel eye offset (automatically converted to normalized look vector if lookX/lookY omitted) */
   eyeOffset?: { x: number; y: number };
@@ -45,6 +46,7 @@ function clampVal(v: number, min: number, max: number) {
  */
 export function ValiMascotSvg({
   mood = "waving",
+  outfit = "default",
   size = 76,
   eyeOffset,
   lookX,
@@ -83,21 +85,23 @@ export function ValiMascotSvg({
   );
 
   const isPrivacy = coverEyes || mood === "privacy";
+  const isDizzy = !isPrivacy && mood === "dizzy";
+  const isSleeping = !isPrivacy && mood === "sleeping";
   const isRelieved = !isPrivacy && mood === "relieved";
   const isPeeking = !isPrivacy && mood === "peeking";
   const isGiggle = !isPrivacy && mood === "giggle";
   const isError = !isPrivacy && mood === "error";
-  const isCelebrating = !isPrivacy && (mood === "celebrating" || mood === "excited" || isGiggle);
-  const isWaving = !isPrivacy && mood === "waving";
-  const isRolling = !isPrivacy && (mood === "rolling" || speedRatio > 0.22);
+  const isCelebrating = !isPrivacy && !isDizzy && !isSleeping && (mood === "celebrating" || mood === "excited" || isGiggle);
+  const isWaving = !isPrivacy && !isDizzy && !isSleeping && mood === "waving";
+  const isRolling = !isPrivacy && !isSleeping && (mood === "rolling" || speedRatio > 0.22);
 
   // 2.5D Parallax offsets (Yeti head-turn illusion!)
-  const backShiftX = -nx * 2.8;
-  const backShiftY = -ny * 1.4;
-  const bodyShiftX = nx * 1.8;
-  const bodyTilt = clampVal(nx * 4.5 + leanDeg, -18, 18);
-  const faceShiftX = (isPrivacy ? (peekOneEye ? 1.5 : -2.8) : nx * 6.8);
-  const faceShiftY = (isPrivacy ? -1.2 : ny * 4.4);
+  const backShiftX = isSleeping ? 0 : -nx * 2.8;
+  const backShiftY = isSleeping ? 1.5 : -ny * 1.4;
+  const bodyShiftX = isSleeping ? 0 : nx * 1.8;
+  const bodyTilt = isSleeping ? -3 : clampVal(nx * 4.5 + leanDeg, -18, 18);
+  const faceShiftX = isSleeping ? 0 : (isPrivacy ? (peekOneEye ? 1.5 : -2.8) : nx * 6.8);
+  const faceShiftY = isSleeping ? 2.6 : (isPrivacy ? -1.2 : ny * 4.4);
   const pupilX = clampVal(isPrivacy && peekOneEye ? 1.4 : nx * 3.8, -4.0, 4.0);
   const pupilY = clampVal(isPrivacy && peekOneEye ? 0.8 : ny * 2.9, -3.1, 3.1);
 
@@ -135,6 +139,7 @@ export function ValiMascotSvg({
           : "Vali, la valija viajera de YO TE LLEVO"
       }
       data-vali-mood={isPrivacy ? (peekOneEye ? "privacy-peek" : "privacy") : mood}
+      data-vali-outfit={outfit}
       className={cn("select-none overflow-visible", className)}
     >
       <defs>
@@ -184,7 +189,7 @@ export function ValiMascotSvg({
         className={animateFloat && !isRolling ? "ytl-vali-shadow" : undefined}
       />
 
-      {/* Dynamic rolling dust/wind trails when moving fast */}
+      {/* Dynamic rolling dust/wind & sparkle trails when moving fast */}
       {isRolling && (
         <g opacity={clampVal(0.35 + speedRatio * 0.65, 0.4, 0.95)} className="ytl-vali-dust">
           <circle cx={leanDeg >= 0 ? 18 : 122} cy="126" r="3.4" fill="hsl(var(--primary) / 0.35)" />
@@ -196,13 +201,26 @@ export function ValiMascotSvg({
             strokeLinecap="round"
             opacity="0.6"
           />
+          {speedRatio > 0.28 && (
+            <path
+              d={
+                leanDeg >= 0
+                  ? "M13 88L14.6 91.6L18.2 93.2L14.6 94.8L13 98.4L11.4 94.8L7.8 93.2L11.4 91.6L13 88Z"
+                  : "M127 88L128.6 91.6L132.2 93.2L128.6 94.8L127 98.4L125.4 94.8L121.8 93.2L125.4 91.6L127 88Z"
+              }
+              fill="#fbbf24"
+              opacity="0.88"
+            />
+          )}
         </g>
       )}
 
-      {/* Main Articulated Rig Group (float + shake + hop + physics lean + squash/stretch) */}
+      {/* Main Articulated Rig Group (float + sleep + dizzy + shake + hop + physics lean + squash/stretch) */}
       <g
         className={cn(
-          animateFloat && !isRolling && "ytl-vali-float",
+          animateFloat && !isRolling && !isSleeping && !isDizzy && "ytl-vali-float",
+          isSleeping && "ytl-vali-sleep",
+          isDizzy && "ytl-vali-dizzy",
           shake && "ytl-vali-shake",
           hop && "ytl-vali-hop"
         )}
@@ -383,7 +401,31 @@ export function ValiMascotSvg({
             )}
 
             {/* Glossy Pixar/Yeti Eyes */}
-            {isRelieved || isGiggle ? (
+            {isSleeping ? (
+              <g>
+                <path d="M49 74.5C52.5 79 59.5 79 63 74.5" stroke="#ffffff" strokeWidth="3.3" strokeLinecap="round" />
+                <path d="M77 74.5C80.5 79 87.5 79 91 74.5" stroke="#ffffff" strokeWidth="3.3" strokeLinecap="round" />
+              </g>
+            ) : isDizzy ? (
+              <g>
+                <circle cx="56" cy="73.5" r="8.2" fill="#ffffff" />
+                <path
+                  d="M56 73.5 C57.5 72 58.5 74 56.8 75.5 C54.2 77 52.2 74.2 53.8 71.5 C56 68.5 60.4 70 60.6 73.8"
+                  stroke="#0f172a"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <circle cx="84" cy="73.5" r="8.2" fill="#ffffff" />
+                <path
+                  d="M84 73.5 C85.5 72 86.5 74 84.8 75.5 C82.2 77 80.2 74.2 81.8 71.5 C84 68.5 88.4 70 88.6 73.8"
+                  stroke="#0f172a"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+              </g>
+            ) : isRelieved || isGiggle ? (
               <g>
                 <path d="M49 74C52.5 68 59.5 68 63 74" stroke="#ffffff" strokeWidth="3.6" strokeLinecap="round" />
                 <path d="M77 74C80.5 68 87.5 68 91 74" stroke="#ffffff" strokeWidth="3.6" strokeLinecap="round" />
@@ -414,8 +456,29 @@ export function ValiMascotSvg({
               </g>
             )}
 
+            {/* Beach Outfit Sunglasses (layered cleanly over eyes unless sleeping or privacy) */}
+            {outfit === "beach" && !isPrivacy && !isSleeping && !isDizzy && (
+              <g opacity="0.96">
+                <rect x="44.5" y="66.5" width="22.5" height="14.2" rx="6" fill="#0f172a" fillOpacity="0.86" stroke="#fbbf24" strokeWidth="2" />
+                <rect x="73" y="66.5" width="22.5" height="14.2" rx="6" fill="#0f172a" fillOpacity="0.86" stroke="#fbbf24" strokeWidth="2" />
+                <path d="M67 72.5H73" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" />
+                <path d="M49 70.5L54 76.5" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" opacity="0.65" />
+                <path d="M77.5 70.5L82.5 76.5" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" opacity="0.65" />
+              </g>
+            )}
+
             {/* Expressive Mouth */}
-            {isPrivacy ? (
+            {isSleeping ? (
+              <ellipse cx="70" cy="87.5" rx="3.2" ry="2.4" fill="#0f172a" stroke="#ffffff" strokeWidth="1.8" />
+            ) : isDizzy ? (
+              <path
+                d="M61 88C63.5 85 66.5 90.5 70 87.5C73.5 84.5 76.5 90 79 87"
+                stroke="#ffffff"
+                strokeWidth="2.9"
+                strokeLinecap="round"
+                fill="none"
+              />
+            ) : isPrivacy ? (
               <ellipse
                 cx="70"
                 cy="88.5"
@@ -525,6 +588,108 @@ export function ValiMascotSvg({
             </g>
           </g>
 
+          {/* CONTEXTUAL OUTFITS & ACCESSORIES (Vali 2.0) */}
+          {!isPrivacy && outfit === "beach" && (
+            <g transform="translate(23 28) rotate(-14)">
+              <circle cx="9" cy="9" r="4.8" fill="#fb7185" />
+              <circle cx="15.5" cy="9" r="4.8" fill="#f43f5e" />
+              <circle cx="12.2" cy="4.2" r="4.6" fill="#fda4af" />
+              <circle cx="12.2" cy="13.8" r="4.6" fill="#fb7185" />
+              <circle cx="12.2" cy="9" r="2.7" fill="#fef08a" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "mountain" && (
+            <g>
+              {/* Cozy striped knit beanie perched on suitcase top */}
+              <g transform="translate(36 16) rotate(-6)">
+                <path d="M5 24C7 10 18 4 30 4C42 4 53 10 55 24Z" fill="#0f766e" stroke="#134e4a" strokeWidth="1.8" />
+                <path d="M8 17C16 14 44 14 52 17" stroke="#fef08a" strokeWidth="3.2" strokeLinecap="round" />
+                <rect x="3" y="21" width="54" height="7" rx="3.5" fill="#115e59" stroke="#134e4a" strokeWidth="1.5" />
+                <circle cx="30" cy="3" r="5" fill="#fef08a" stroke="#d97706" strokeWidth="1.4" />
+              </g>
+              {/* Warm woven scarf below chin */}
+              <path d="M40 100C54 106 86 106 100 100" stroke="#0d9488" strokeWidth="7.5" strokeLinecap="round" />
+              <path d="M46 102C58 106 82 106 94 102" stroke="#fef08a" strokeWidth="2" strokeDasharray="4 4" strokeLinecap="round" />
+              <rect x="82" y="101" width="9" height="16" rx="3.5" fill="#0f766e" stroke="#134e4a" strokeWidth="1.3" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "party" && (
+            <g>
+              {/* Festive party hat on top-left */}
+              <g transform="translate(27 8) rotate(-18)">
+                <path d="M16 3L3 30H29L16 3Z" fill="#f59e0b" stroke="#b45309" strokeWidth="1.7" strokeLinejoin="round" />
+                <path d="M10 16L24 21M7 24L27 27" stroke="#ec4899" strokeWidth="2.8" strokeLinecap="round" />
+                <circle cx="16" cy="2.5" r="4" fill="#ec4899" />
+              </g>
+              {/* Mini confetti accents */}
+              <circle cx="122" cy="28" r="2.6" fill="#38bdf8" />
+              <rect x="115" y="17" width="5" height="3" rx="1" fill="#fbbf24" transform="rotate(24 115 17)" />
+              <circle cx="18" cy="48" r="2.4" fill="#a855f7" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "admin" && (
+            <g>
+              {/* Admin golden star emblem + brass magnifying glass */}
+              <g transform="translate(100 28)">
+                <circle cx="10" cy="10" r="9.5" fill="#0f172a" stroke="#fbbf24" strokeWidth="1.7" />
+                <path d="M10 4.5L11.6 8.1L15.5 8.5L12.5 11L13.4 14.8L10 12.8L6.6 14.8L7.5 11L4.5 8.5L8.4 8.1L10 4.5Z" fill="#fbbf24" />
+              </g>
+              <g transform="translate(6 68) rotate(-18)">
+                <circle cx="9" cy="9" r="7" fill="#e0f2fe" fillOpacity="0.88" stroke="#d97706" strokeWidth="2.4" />
+                <line x1="14.2" y1="14.2" x2="20" y2="20" stroke="#92400e" strokeWidth="3.2" strokeLinecap="round" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "employee" && (
+            <g>
+              {/* Staff coordinator lanyard & ID badge */}
+              <path d="M54 98L70 110L86 98" stroke="#0284c7" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+              <rect x="61.5" y="105" width="17" height="12" rx="2.5" fill="#f8fafc" stroke="#0284c7" strokeWidth="1.6" />
+              <rect x="64" y="108" width="12" height="2.4" rx="1" fill="#0284c7" />
+              <rect x="64" y="112" width="8" height="2" rx="1" fill="#94a3b8" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "community" && (
+            <g transform="translate(96 29) rotate(10)">
+              <circle cx="11" cy="11" r="10" fill="#fff1f2" stroke="#f43f5e" strokeWidth="1.8" />
+              <path
+                d="M11 15.8C11 15.8 6.2 12.6 6.2 9.4C6.2 7.8 7.4 6.6 8.9 6.6C9.9 6.6 10.6 7.1 11 7.8C11.4 7.1 12.1 6.6 13.1 6.6C14.6 6.6 15.8 7.8 15.8 9.4C15.8 12.6 11 15.8 11 15.8Z"
+                fill="#f43f5e"
+              />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "vote" && (
+            <g transform="translate(106 54) rotate(-14)">
+              <path d="M3 10L16 4V18L3 12V10Z" fill="#fbbf24" stroke="#b45309" strokeWidth="1.6" strokeLinejoin="round" />
+              <rect x="1" y="9" width="4" height="4" rx="1" fill="#0f172a" />
+              <path d="M19 8L23 6M19 11H24M19 14L23 16" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" />
+            </g>
+          )}
+
+          {/* DIZZY ORBITING STARS */}
+          {isDizzy && (
+            <g className="ytl-vali-spark">
+              <path d="M34 22L35.8 25.8L39.6 27.6L35.8 29.4L34 33.2L32.2 29.4L28.4 27.6L32.2 25.8L34 22Z" fill="#fbbf24" />
+              <path d="M106 20L107.6 23.4L111 25L107.6 26.6L106 30L104.4 26.6L101 25L104.4 23.4L106 20Z" fill="#f59e0b" />
+              <ellipse cx="70" cy="24" rx="30" ry="6" stroke="#fbbf24" strokeWidth="1.6" strokeDasharray="5 5" opacity="0.7" />
+            </g>
+          )}
+
+          {/* SLEEPING FLOATING Zzz BUBBLES */}
+          {isSleeping && (
+            <g className="ytl-vali-zzz" fill="#ffffff" stroke="hsl(var(--primary))" strokeWidth="0.7" fontWeight="800">
+              <text x="95" y="34" fontSize="11">Z</text>
+              <text x="106" y="23" fontSize="14">z</text>
+              <text x="116" y="12" fontSize="10">z</text>
+            </g>
+          )}
+
           {/* PRIVACY GOLDEN PADLOCK BADGE */}
           {isPrivacy && (
             <g transform="translate(10 22)" className="ytl-pop-in">
@@ -540,7 +705,7 @@ export function ValiMascotSvg({
           )}
 
           {/* CELEBRATORY / GIGGLE SPARKLES */}
-          {!isPrivacy && (isCelebrating || isWaving || isRelieved) && (
+          {!isPrivacy && !isSleeping && !isDizzy && (isCelebrating || isWaving || isRelieved) && (
             <g className="ytl-vali-spark">
               <path
                 d="M16 26L18 31.2L23.2 33.2L18 35.2L16 40.4L14 35.2L8.8 33.2L14 31.2L16 26Z"

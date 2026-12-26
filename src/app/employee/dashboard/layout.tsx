@@ -87,7 +87,7 @@ export default function EmployeeDashboardLayout({
   const pathname = usePathname();
   const router = useRouter();
   const { user, userRole, loading } = useAuth();
-  const { visibility } = useFeatureVisibility();
+  const { visibility, ready: visReady } = useFeatureVisibility();
   const { t } = useTranslation();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -105,7 +105,7 @@ export default function EmployeeDashboardLayout({
       }
     };
     readCached();
-    getDocumentById<GeneralSettings>("settings", "general")
+    getDocumentById<GeneralSettings>("settings", "general", { forceRefresh: true })
       .then((doc) => {
         if (doc) setGeneralSettings(doc);
       })
@@ -178,7 +178,7 @@ export default function EmployeeDashboardLayout({
             },
           ]
         : []),
-      ...(visibility.communityEmployees && moduleVisibility.community
+      ...(visReady && visibility.communityEmployees && moduleVisibility.community
         ? [
             {
               href: "/employee/dashboard/community",
@@ -188,7 +188,7 @@ export default function EmployeeDashboardLayout({
             },
           ]
         : []),
-      ...(visibility.benefitsEmployees && moduleVisibility.benefits
+      ...(visReady && visibility.benefitsEmployees && moduleVisibility.benefits
         ? [
             {
               href: "/employee/dashboard/benefits",
@@ -198,7 +198,7 @@ export default function EmployeeDashboardLayout({
             },
           ]
         : []),
-      ...(visibility.rafflesEmployees && moduleVisibility.raffles
+      ...(visReady && visibility.rafflesEmployees && moduleVisibility.raffles
         ? [
             {
               href: "/employee/dashboard/raffles",
@@ -233,6 +233,7 @@ export default function EmployeeDashboardLayout({
     ],
     [
       t,
+      visReady,
       visibility.communityEmployees,
       visibility.benefitsEmployees,
       visibility.rafflesEmployees,

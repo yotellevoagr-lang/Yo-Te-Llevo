@@ -9,10 +9,10 @@
  * - Does not conflict with /firebase-messaging-sw.js (FCM uses its own push scope).
  */
 
-const SW_VERSION = "v5";
-const ASSETS_CACHE = "ytl-pwa-assets-v5";
-const STAFF_PAGES_CACHE = "ytl-pwa-staff-pages-v5";
-const SHELL_CACHE = "ytl-pwa-shell-v5";
+const SW_VERSION = "v6";
+const ASSETS_CACHE = "ytl-pwa-assets-v6";
+const STAFF_PAGES_CACHE = "ytl-pwa-staff-pages-v6";
+const SHELL_CACHE = "ytl-pwa-shell-v6";
 
 const ACTIVE_CACHES = new Set([ASSETS_CACHE, STAFF_PAGES_CACHE, SHELL_CACHE]);
 
@@ -21,7 +21,8 @@ function isDevPreviewHost() {
   return (
     host === "localhost" ||
     host === "127.0.0.1" ||
-    host.startsWith("ais-dev-")
+    host.startsWith("ais-dev-") ||
+    host.startsWith("ais-pre-")
   );
 }
 
@@ -186,8 +187,13 @@ self.addEventListener("fetch", (event) => {
 
   const { pathname } = url;
 
-  // Never intercept API routes, auth callbacks, or Next.js dev HMR/webpack hot-update endpoints
+  // Never intercept API routes, auth callbacks, Next.js dev HMR, or public Next.js RSC payloads
+  const isPublicRsc =
+    !isStaffPath(pathname) &&
+    (request.headers.get("RSC") === "1" || url.searchParams.has("_rsc"));
+
   if (
+    isPublicRsc ||
     pathname.startsWith("/api/") ||
     pathname.includes("webpack-hmr") ||
     pathname.includes("hot-update") ||
