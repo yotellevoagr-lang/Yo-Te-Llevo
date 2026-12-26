@@ -6,6 +6,11 @@ import { onAuthStateChanged, signOut, User as FirebaseAuthUser } from 'firebase/
 import { auth, messaging } from '@/lib/firebase';
 import { getToken } from "firebase/messaging";
 import { getDocumentById, getCachedDocSync, seedInitialAdmin, saveDocument, clearCachedUserProfiles } from '@/lib/firestore-services';
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  isPublicCatalogConfigured,
+} from '@/lib/public-catalog-client';
 import { isStaffOfflineVaultActiveSync, vaultGetDoc } from '@/lib/offline-vault-db';
 import {
   normalizeSecurityPolicies,
@@ -78,6 +83,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadInitialData = useCallback(async () => {
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+    const isStaffOrAuthRoute =
+      pathname.startsWith('/admin') ||
+      pathname.startsWith('/employee') ||
+      pathname.startsWith('/dev') ||
+      pathname.startsWith('/login');
+
+    if (!isStaffOrAuthRoute && isPublicCatalogConfigured()) {
+      const cachedCatalog = getCachedPublicCatalogSync();
+      const cachedGen = cachedCatalog?.settings?.general;
+      if (cachedGen) {
+        if (cachedGen.logoUrl) setLogoUrl(cachedGen.logoUrl);
+        if (cachedGen.securityPolicies) {
+          setSecurityPolicies(normalizeSecurityPolicies(cachedGen.securityPolicies));
+        }
+      }
+      const catalog = await getPublicCatalog();
+      const gen = catalog?.settings?.general;
+      if (gen) {
+        setLogoUrl(gen.logoUrl || null);
+        setSecurityPolicies(normalizeSecurityPolicies(gen.securityPolicies));
+      }
+      return;
+    }
+
     const cachedSettings = getCachedDocSync<GeneralSettings>('settings', 'general');
     if (cachedSettings) {
       if (cachedSettings.logoUrl) setLogoUrl(cachedSettings.logoUrl);
@@ -95,7 +125,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {}
     }
 
-    if (typeof sessionStorage !== 'undefined' && !sessionStorage.getItem('ytl_admin_seeded')) {
+    if (
+      isStaffOrAuthRoute &&
+      typeof sessionStorage !== 'undefined' &&
+      !sessionStorage.getItem('ytl_admin_seeded')
+    ) {
       sessionStorage.setItem('ytl_admin_seeded', '1');
       seedInitialAdmin().catch(() => {});
     }

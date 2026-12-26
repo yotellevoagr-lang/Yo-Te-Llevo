@@ -59,6 +59,7 @@ import {
   getVisibleHubTabs,
   resolveModuleVisibility,
 } from "@/lib/agency-operations-utils";
+import { PublishCatalogButton } from "@/components/admin/publish-catalog-button";
 
 import {
   SidebarProvider,
@@ -866,6 +867,7 @@ export default function DashboardLayout({
                     <h1 className="text-base sm:text-xl font-semibold truncate">{t("admin_panel")}</h1>
                   </div>
                   <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <PublishCatalogButton />
                     <OfflineStatusBar role="admin" />
                     <StaffNotificationBell role="admin" />
                     <LanguageToggle />

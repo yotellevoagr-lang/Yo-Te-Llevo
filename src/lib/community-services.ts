@@ -20,6 +20,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { trackActiveListener } from './dev-telemetry';
+import { schedulePublicCatalogPublish } from './public-catalog-sync';
 import type {
   CommunityPost,
   CommunityComment,
@@ -83,6 +84,7 @@ export async function createCommunityPost(
     commentCount: 0,
   });
   const docRef = await addDoc(collection(db, POSTS_COLLECTION), payload);
+  schedulePublicCatalogPublish('create:community_posts');
   return docRef.id;
 }
 
@@ -96,6 +98,7 @@ export async function updateCommunityPost(
     updatedAt: serverTimestamp(),
   });
   await updateDoc(postRef, payload);
+  schedulePublicCatalogPublish('update:community_posts');
 }
 
 export async function togglePinCommunityPost(postId: string, pinned: boolean): Promise<void> {
@@ -103,6 +106,7 @@ export async function togglePinCommunityPost(postId: string, pinned: boolean): P
     pinned,
     updatedAt: serverTimestamp(),
   });
+  schedulePublicCatalogPublish('pin:community_posts');
 }
 
 export async function toggleArchiveCommunityPost(postId: string, archived: boolean): Promise<void> {
@@ -110,6 +114,7 @@ export async function toggleArchiveCommunityPost(postId: string, archived: boole
     status: archived ? 'archived' : 'active',
     updatedAt: serverTimestamp(),
   });
+  schedulePublicCatalogPublish('archive:community_posts');
 }
 
 async function safeDeletePostSubcollection(
@@ -145,6 +150,7 @@ export async function deleteCommunityPost(postId: string): Promise<void> {
   ]);
 
   await deleteDoc(doc(db, POSTS_COLLECTION, postId));
+  schedulePublicCatalogPublish('delete:community_posts');
 }
 
 export async function deleteCommunityPostsByBenefitId(benefitId: string): Promise<number> {

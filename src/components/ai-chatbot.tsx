@@ -42,6 +42,11 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { useAuth } from "@/components/auth/auth-provider";
 import { getAllFromCollection_client, getDocumentById, getReservationsForPassenger } from "@/lib/firestore-services";
+import {
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
 import type { Reservation, Tour, BoardingPoint } from "@/lib/types";
 
 const WhatsAppIcon = ({ className }: { className?: string }) => (
@@ -218,6 +223,17 @@ export default function AIChatbot() {
     } catch {
       // ignore
     }
+    if (isPublicCatalogConfigured()) {
+      getPublicCatalog()
+        .then((catalog) => {
+          const num = catalog?.settings?.general?.mainWhatsappNumber;
+          if (num) {
+            setWhatsappNumber(String(num).replace(/\D/g, ""));
+          }
+        })
+        .catch(() => {});
+      return;
+    }
     getDocumentById<{ mainWhatsappNumber?: string }>("settings", "general")
       .then((d) => {
         if (d?.mainWhatsappNumber) {
@@ -231,11 +247,27 @@ export default function AIChatbot() {
     if (authLoading || !user) return undefined;
     const displayName = (user as any).fullName || (user as any).name || (user as any).firstName || undefined;
     try {
-      const [myRes, allTours, allBps] = await Promise.all([
-        getReservationsForPassenger(user.id),
-        getAllFromCollection_client<Tour>("tours"),
-        getAllFromCollection_client<BoardingPoint>("boarding_points"),
-      ]);
+      let myRes: Reservation[];
+      let allTours: Tour[];
+      let allBps: BoardingPoint[];
+      if (isPublicCatalogConfigured()) {
+        const [resList, catalog] = await Promise.all([
+          getReservationsForPassenger(user.id),
+          getPublicCatalog(),
+        ]);
+        myRes = resList;
+        allTours = hydrateCatalogTours(catalog?.tours);
+        allBps = catalog?.boardingPoints || [];
+      } else {
+        const [resList, toursList, bpsList] = await Promise.all([
+          getReservationsForPassenger(user.id),
+          getAllFromCollection_client<Tour>("tours"),
+          getAllFromCollection_client<BoardingPoint>("boarding_points"),
+        ]);
+        myRes = resList;
+        allTours = toursList;
+        allBps = bpsList;
+      }
 
       const tourMap = new Map<string, Tour>();
       for (const t of allTours) tourMap.set(t.id, t);

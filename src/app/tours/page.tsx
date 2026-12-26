@@ -8,6 +8,12 @@ import type { Tour, TourCategory, Reservation, CustomLayoutConfig, LayoutCategor
 import { Card } from '@/components/ui/card';
 import { Filter, X, Search, Calendar, Compass, Sparkles, MapPin, Globe, LayoutGrid, SlidersHorizontal } from 'lucide-react';
 import { getAllFromCollection_client, getCachedCollectionSync, getDocumentById } from '@/lib/firestore-services';
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from '@/lib/public-catalog-client';
 import { useDevFeatureFlags } from '@/lib/dev-feature-flags';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
@@ -63,6 +69,15 @@ export default function ToursPage() {
   useEffect(() => {
     if (!devFlags.realtimeSeatSelection) return;
     let mounted = true;
+    if (isPublicCatalogConfigured()) {
+      getPublicCatalog().then((catalog) => {
+        if (!mounted) return;
+        if (catalog?.settings?.layouts) setLayoutConfig(catalog.settings.layouts);
+      });
+      return () => {
+        mounted = false;
+      };
+    }
     Promise.all([
       getAllFromCollection_client<Reservation>('reservations').catch(() => [] as Reservation[]),
       getDocumentById<Record<LayoutCategory, Record<string, CustomLayoutConfig>>>('settings', 'layouts').catch(() => null),
@@ -102,6 +117,22 @@ export default function ToursPage() {
       }));
 
     const fetchData = async () => {
+        if (isPublicCatalogConfigured()) {
+            const cachedCatalog = getCachedPublicCatalogSync();
+            if (cachedCatalog && cachedCatalog.tours.length > 0) {
+                setTours(hydrateCatalogTours(cachedCatalog.tours));
+                setIsLoading(false);
+            } else {
+                setIsLoading(true);
+            }
+            const catalog = await getPublicCatalog();
+            if (catalog) {
+                setTours(hydrateCatalogTours(catalog.tours));
+            }
+            setIsLoading(false);
+            return;
+        }
+
         const cached = getCachedCollectionSync<Tour>('tours');
         if (cached && cached.length > 0) {
             setTours(processTours(cached));

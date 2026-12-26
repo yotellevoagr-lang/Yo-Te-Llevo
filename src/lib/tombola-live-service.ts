@@ -5,6 +5,7 @@ import {
   TOMBOLA_LIVE_DOC_ID,
   type LiveBroadcastState,
 } from "./tombola-live-utils";
+import { schedulePublicCatalogPublish } from "./public-catalog-sync";
 
 const LIVE_DOC_REF = () => doc(db, "settings", TOMBOLA_LIVE_DOC_ID);
 
@@ -17,6 +18,7 @@ export async function publishLiveBroadcastState(
 ): Promise<LiveBroadcastState> {
   const sanitized = sanitizeLiveBroadcastState(state);
   await setDoc(LIVE_DOC_REF(), sanitized, { merge: true });
+  schedulePublicCatalogPublish("settings:tombola_live");
   return sanitized;
 }
 

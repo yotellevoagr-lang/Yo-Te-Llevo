@@ -21,6 +21,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAuth } from "@/components/auth/auth-provider";
 import { dispatchNotificationHighlightEvent } from "@/hooks/use-notification-highlight";
 import { getAllFromCollection_client, getDocumentById, getReservationsForPassenger } from "@/lib/firestore-services";
+import {
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
 import type { Tour, Reservation, GeneralSettings } from "@/lib/types";
 import {
   buildClientNotifications,
@@ -104,6 +109,25 @@ export function ClientNotificationBell({ inverted = false }: { inverted?: boolea
   const loadNotifications = useCallback(async () => {
     setLoading(true);
     try {
+      if (isPublicCatalogConfigured()) {
+        const [catalog, reservations] = await Promise.all([
+          getPublicCatalog(),
+          isClientSession
+            ? getReservationsForPassenger(userId).catch(() => [] as Reservation[])
+            : Promise.resolve([] as Reservation[]),
+        ]);
+        const built = buildClientNotifications({
+          user: userRef.current,
+          tours: hydrateCatalogTours(catalog?.tours),
+          reservations,
+          generalSettings: catalog?.settings?.general ?? null,
+          securityPolicies: policiesRef.current,
+          manualNotifications: catalog?.notifications || [],
+        });
+        setNotifications(built);
+        return;
+      }
+
       const [tours, reservations, generalSettings, manual] = await Promise.all([
         getAllFromCollection_client<Tour>("tours").catch(() => [] as Tour[]),
         isClientSession

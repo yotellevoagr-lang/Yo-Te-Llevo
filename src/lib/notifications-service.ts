@@ -2,6 +2,7 @@ import { collection, addDoc, getDocs, query, orderBy, limit, deleteDoc, doc } fr
 import { db } from './firebase';
 import type { ManualNotificationDoc } from './notifications-utils';
 import { recordFirestoreOp } from './dev-telemetry';
+import { schedulePublicCatalogPublish } from './public-catalog-sync';
 
 const NOTIFICATIONS_COLLECTION = 'notifications';
 
@@ -197,6 +198,9 @@ export async function publishManualNotification(
   );
   const ref = await addDoc(collection(db, NOTIFICATIONS_COLLECTION), firestoreData);
   clearManualNotifsCache();
+  if (cleanPayload.target === 'clients' || cleanPayload.target === 'all') {
+    schedulePublicCatalogPublish('create:notifications');
+  }
   return { id: ref.id, ...cleanPayload };
 }
 
@@ -205,5 +209,6 @@ export async function deleteManualNotification(id: string): Promise<void> {
   try {
     await deleteDoc(doc(db, NOTIFICATIONS_COLLECTION, id));
     clearManualNotifsCache();
+    schedulePublicCatalogPublish('delete:notifications');
   } catch {}
 }

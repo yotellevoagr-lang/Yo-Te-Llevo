@@ -24,6 +24,11 @@ import {
   getDocumentById,
   saveDocument,
 } from "@/lib/firestore-services";
+import {
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
 import type {
   BoardingPoint,
   GeneralSettings,
@@ -114,6 +119,30 @@ export default function VoteZonePage() {
   useEffect(() => {
     let active = true;
     async function loadReferenceData() {
+      if (isPublicCatalogConfigured()) {
+        const catalog = await getPublicCatalog();
+        if (!active || !catalog) return;
+        const sortedBps = [...(catalog.boardingPoints || [])].sort((a, b) =>
+          (a.name || "").localeCompare(b.name || "", "es")
+        );
+        setBoardingPoints(sortedBps);
+
+        const uniqueDests = Array.from(
+          new Set(
+            hydrateCatalogTours(catalog.tours)
+              .filter((t) => t.isPublic !== false && t.destination)
+              .map((t) => t.destination.trim())
+              .filter(Boolean)
+          )
+        ).sort((a, b) => a.localeCompare(b, "es"));
+        setTourDestinations(uniqueDests);
+
+        if (catalog.settings?.general?.mainWhatsappNumber) {
+          setMainWhatsapp(catalog.settings.general.mainWhatsappNumber);
+        }
+        return;
+      }
+
       const [bpRes, toursRes, generalRes] = await Promise.allSettled([
         getAllFromCollection_client<BoardingPoint>("boarding_points"),
         getAllFromCollection_client<Tour>("tours"),

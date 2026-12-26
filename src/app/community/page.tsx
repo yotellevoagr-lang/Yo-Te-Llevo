@@ -56,7 +56,7 @@ import {
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import {
-  subscribeToCommunityPosts,
+  getCommunityPosts,
   toggleReaction,
   addComment,
   getComments,
@@ -72,6 +72,14 @@ import {
   getPassengerBenefits,
 } from "@/lib/benefits-services";
 import { getDocumentById } from "@/lib/firestore-services";
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  hydrateCatalogBenefits,
+  hydrateCatalogCommunityPosts,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
 import type {
   CommunityPost,
   CommunityComment,
@@ -153,11 +161,52 @@ export default function CommunityPage() {
       return;
     }
 
-    const postVis = user ? "all" : "public";
-    const unsubscribe = subscribeToCommunityPosts(
-      (newPosts) => {
+    let active = true;
+
+    const applyCatalogSnapshot = (catalog: NonNullable<ReturnType<typeof getCachedPublicCatalogSync>>) => {
+      const publicPosts = sortCommunityPosts(hydrateCatalogCommunityPosts(catalog.communityPosts));
+      const benefitsById = new Map(hydrateCatalogBenefits(catalog.benefits).map((b) => [b.id, b]));
+      const toursById = new Map(hydrateCatalogTours(catalog.tours).map((t) => [t.id, t]));
+
+      const nextBenefits: Record<string, Benefit> = {};
+      const nextTrips: Record<string, Tour> = {};
+      for (const post of publicPosts) {
+        if (post.benefitId && benefitsById.has(post.benefitId)) {
+          nextBenefits[post.id] = benefitsById.get(post.benefitId)!;
+        }
+        if (post.tripId && toursById.has(post.tripId)) {
+          nextTrips[post.id] = toursById.get(post.tripId)!;
+        }
+      }
+      setPosts(publicPosts);
+      setPostBenefits((prev) => ({ ...prev, ...nextBenefits }));
+      setPostTrips((prev) => ({ ...prev, ...nextTrips }));
+      setLoading(false);
+    };
+
+    const loadPosts = async () => {
+      if (isPublicCatalogConfigured()) {
+        const cached = getCachedPublicCatalogSync();
+        if (cached && active) {
+          applyCatalogSnapshot(cached);
+        }
+        const catalog = await getPublicCatalog();
+        if (!active) return;
+        if (catalog) {
+          applyCatalogSnapshot(catalog);
+        } else {
+          setLoading(false);
+        }
+        return;
+      }
+
+      // Fallback when R2 is not configured yet: one-shot Firestore query (zero public onSnapshot)
+      try {
+        const postVis = user ? "all" : "public";
+        const fetched = await getCommunityPosts({ visibility: postVis, status: "active", limitCount: 60 });
+        if (!active) return;
         const filteredPosts = sortCommunityPosts(
-          user ? newPosts : newPosts.filter((p) => p.visibility === "public")
+          user ? fetched : fetched.filter((p) => p.visibility === "public")
         );
         setPosts(filteredPosts);
         setLoading(false);
@@ -165,22 +214,26 @@ export default function CommunityPage() {
         filteredPosts.forEach(async (post) => {
           if (post.benefitId) {
             const benefit = await getBenefitById(post.benefitId).catch(() => null);
-            if (benefit) {
+            if (benefit && active) {
               setPostBenefits((prev) => ({ ...prev, [post.id]: benefit }));
             }
           }
           if (post.tripId) {
             const trip = await getDocumentById<Tour>("tours", post.tripId).catch(() => null);
-            if (trip) {
+            if (trip && active) {
               setPostTrips((prev) => ({ ...prev, [post.id]: trip }));
             }
           }
         });
-      },
-      { visibility: postVis, status: "active" }
-    );
+      } catch {
+        if (active) setLoading(false);
+      }
+    };
 
-    return () => unsubscribe();
+    loadPosts();
+    return () => {
+      active = false;
+    };
   }, [user, visLoaded, canViewCommunity]);
 
   useEffect(() => {

@@ -46,6 +46,7 @@ import {
   getAllRaffles,
   getEntriesForPassenger,
   getPassengerPointLedger,
+  getRaffleById,
   getTravelPointsConfig,
 } from "@/lib/raffle-services";
 import {
@@ -69,8 +70,14 @@ import type {
 } from "@/lib/types";
 import { RafflePrizeVisual } from "@/components/raffles/raffle-prize-visual";
 import { RaffleTombolaPreviewDialog } from "@/components/raffles/raffle-tombola-preview-dialog";
-import { subscribeLiveBroadcastState } from "@/lib/tombola-live-service";
+import { getLiveBroadcastState } from "@/lib/tombola-live-service";
 import type { LiveBroadcastState } from "@/lib/tombola-live-utils";
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  hydrateCatalogRaffles,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
 import { cn } from "@/lib/utils";
 
 type ClientRaffleTab = "active" | "upcoming" | "drawn" | "mine";
@@ -108,15 +115,32 @@ export default function ClientRafflesPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [allRaffles, cfg] = await Promise.all([
-        getAllRaffles().catch(() => []),
-        getTravelPointsConfig(),
-      ]);
-      const visibleRaffles = allRaffles.filter(
-        (r) => r.status !== "draft" && r.status !== "cancelled"
-      );
-      setRaffles(visibleRaffles);
-      setPointsConfig(cfg);
+      if (isPublicCatalogConfigured()) {
+        const cached = getCachedPublicCatalogSync();
+        if (cached) {
+          setRaffles(hydrateCatalogRaffles(cached.raffles));
+          setPointsConfig(cached.settings?.travelPointsConfig || DEFAULT_TRAVEL_POINTS_CONFIG);
+          setLiveBroadcast(cached.settings?.tombolaLive || null);
+        }
+        const catalog = await getPublicCatalog();
+        if (catalog) {
+          setRaffles(hydrateCatalogRaffles(catalog.raffles));
+          setPointsConfig(catalog.settings?.travelPointsConfig || DEFAULT_TRAVEL_POINTS_CONFIG);
+          setLiveBroadcast(catalog.settings?.tombolaLive || null);
+        }
+      } else {
+        const [allRaffles, cfg, liveState] = await Promise.all([
+          getAllRaffles().catch(() => []),
+          getTravelPointsConfig(),
+          getLiveBroadcastState().catch(() => null),
+        ]);
+        const visibleRaffles = allRaffles.filter(
+          (r) => r.status !== "draft" && r.status !== "cancelled"
+        );
+        setRaffles(visibleRaffles);
+        setPointsConfig(cfg);
+        setLiveBroadcast(liveState);
+      }
 
       if (userId) {
         const [entriesList, resList, txList] = await Promise.all([
@@ -143,13 +167,6 @@ export default function ClientRafflesPage() {
       loadData();
     }
   }, [authLoading, loadData]);
-
-  useEffect(() => {
-    const unsubscribe = subscribeLiveBroadcastState((state) => {
-      setLiveBroadcast(state);
-    });
-    return () => unsubscribe();
-  }, []);
 
   const pointsSummary = useMemo(
     () =>
@@ -241,8 +258,22 @@ export default function ClientRafflesPage() {
       return;
     }
 
+    // Secret codes and trivia answers are intentionally stripped from public R2 catalogo.json.
+    // Load the authoritative single raffle document ONLY when an authenticated user validates a code or trivia answer.
+    let raffleForValidation = raffle;
+    if (
+      (method === "code" && (!raffle.secretCodes || raffle.secretCodes.length === 0)) ||
+      (method === "trivia_question" &&
+        (!raffle.triviaAcceptedAnswers || raffle.triviaAcceptedAnswers.length === 0))
+    ) {
+      const fullRaffle = await getRaffleById(raffle.id).catch(() => null);
+      if (fullRaffle) {
+        raffleForValidation = fullRaffle;
+      }
+    }
+
     const check = evaluateEntryMethodEligibility({
-      raffle,
+      raffle: raffleForValidation,
       method,
       quantity: qty,
       secretCodeInput: method === "code" ? codeInput : undefined,

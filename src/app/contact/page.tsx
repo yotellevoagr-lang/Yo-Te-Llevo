@@ -32,6 +32,12 @@ import {
   getCachedDocSync,
   getDocumentById,
 } from "@/lib/firestore-services";
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
 import { isTourUpcomingArgentina } from "@/lib/chat-utils";
 import {
   buildMapLocation,
@@ -185,6 +191,30 @@ export default function ContactPage() {
   const [waError, setWaError] = useState<string | null>(null);
 
   useEffect(() => {
+    const applyUpcoming = (allTours: Tour[]) => {
+      const upcoming = allTours
+        .filter((t) => t.isPublic === true && isTourUpcomingArgentina(t.date))
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+      setPublicTours(upcoming);
+      if (upcoming.length > 0) {
+        setSelectedTourId((prev) => prev || upcoming[0].id);
+      }
+    };
+
+    if (isPublicCatalogConfigured()) {
+      const cachedCatalog = getCachedPublicCatalogSync();
+      if (cachedCatalog) {
+        if (cachedCatalog.settings?.general) setSettings(cachedCatalog.settings.general);
+        applyUpcoming(hydrateCatalogTours(cachedCatalog.tours));
+      }
+      getPublicCatalog().then((catalog) => {
+        if (!catalog) return;
+        if (catalog.settings?.general) setSettings(catalog.settings.general);
+        applyUpcoming(hydrateCatalogTours(catalog.tours));
+      });
+      return;
+    }
+
     const cached = getCachedDocSync<GeneralSettings>("settings", "general");
     if (cached) {
       setSettings(cached);
@@ -197,13 +227,7 @@ export default function ContactPage() {
       if (storedSettings) {
         setSettings(storedSettings);
       }
-      const upcoming = allTours
-        .filter((t) => t.isPublic === true && isTourUpcomingArgentina(t.date))
-        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-      setPublicTours(upcoming);
-      if (upcoming.length > 0) {
-        setSelectedTourId(upcoming[0].id);
-      }
+      applyUpcoming(allTours);
     };
     fetchData();
   }, []);

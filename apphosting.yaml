@@ -18,3 +18,27 @@ env:
     value: "1:757700586305:web:2ed893413499c39fc50fc0"
   - variable: GOOGLE_GENAI_API_KEY
     secret: GOOGLE_GENAI_API_KEY
+  - variable: R2_ACCOUNT_ID
+    secret: R2_ACCOUNT_ID
+    availability:
+      - RUNTIME
+  - variable: R2_ACCESS_KEY_ID
+    secret: R2_ACCESS_KEY_ID
+    availability:
+      - RUNTIME
+  - variable: R2_SECRET_ACCESS_KEY
+    secret: R2_SECRET_ACCESS_KEY
+    availability:
+      - RUNTIME
+  - variable: R2_BUCKET_NAME
+    secret: R2_BUCKET_NAME
+    availability:
+      - RUNTIME
+  - variable: R2_CATALOG_KEY
+    value: "catalogo.json"
+    availability:
+      - RUNTIME
+  - variable: CF_PUBLIC_CATALOG_URL
+    value: "https://cdn.yotellevo.cc/catalogo.json"
+  - variable: NEXT_PUBLIC_CF_PUBLIC_CATALOG_URL
+    value: "https://cdn.yotellevo.cc/catalogo.json"

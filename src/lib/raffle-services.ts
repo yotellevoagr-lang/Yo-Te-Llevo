@@ -14,6 +14,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { schedulePublicCatalogPublish } from './public-catalog-sync';
 import type {
   Raffle,
   RaffleEntry,
@@ -199,6 +200,7 @@ export async function saveTravelPointsConfig(
     }),
     { merge: true }
   );
+  schedulePublicCatalogPublish('settings:raffle_points');
   return normalized;
 }
 
@@ -307,6 +309,7 @@ export async function createRaffle(
       updatedAt: serverTimestamp(),
     })
   );
+  schedulePublicCatalogPublish('create:raffles');
   return docRef.id;
 }
 
@@ -331,10 +334,12 @@ export async function updateRaffle(
       updatedAt: serverTimestamp(),
     })
   );
+  schedulePublicCatalogPublish('update:raffles');
 }
 
 export async function deleteRaffle(raffleId: string): Promise<void> {
   await deleteDoc(doc(db, RAFFLES_COLLECTION, raffleId));
+  schedulePublicCatalogPublish('delete:raffles');
 }
 
 // ==========================================
@@ -577,6 +582,7 @@ export async function executeOfficialRaffleDraw(params: {
       updatedAt: serverTimestamp(),
     })
   );
+  schedulePublicCatalogPublish('draw:raffles');
 
   return {
     newWinners: result.winners,

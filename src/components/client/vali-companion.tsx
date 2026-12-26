@@ -63,6 +63,11 @@ import {
   getDocumentById,
   getReservationsForPassenger,
 } from "@/lib/firestore-services";
+import {
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
 import { useAuth } from "@/components/auth/auth-provider";
 import type { ChatbotNode, Flyer, GeneralSettings, Passenger, Reservation, Tour } from "@/lib/types";
 import { cn, getDisplayUrl } from "@/lib/utils";
@@ -643,19 +648,34 @@ export function ValiCompanion() {
 
     if (!dataLoadedRef.current) {
       dataLoadedRef.current = true;
-      Promise.all([
-        getAllFromCollection_client<Tour>("tours").catch(() => [] as Tour[]),
-        getAllFromCollection_client<ChatbotNode>("chatbot_flows").catch(() => [] as ChatbotNode[]),
-        getDocumentById<GeneralSettings>("settings", "general").catch(() => null),
-      ]).then(([fetchedTours, fetchedFlows, fetchedSettings]) => {
-        const upcoming = filterUpcoming(fetchedTours);
-        setTours(upcoming);
-        setFlows(fetchedFlows);
-        setSettings(fetchedSettings);
-        setMessages((prev) =>
-          prev.length === 0 ? [createWelcomeMessage(fetchedFlows)] : prev
-        );
-      });
+      if (isPublicCatalogConfigured()) {
+        getPublicCatalog().then((catalog) => {
+          const fetchedTours = catalog ? hydrateCatalogTours(catalog.tours) : [];
+          const fetchedFlows = catalog?.chatbotFlows || [];
+          const fetchedSettings = catalog?.settings?.general ?? null;
+          const upcoming = filterUpcoming(fetchedTours);
+          setTours(upcoming);
+          setFlows(fetchedFlows);
+          setSettings(fetchedSettings);
+          setMessages((prev) =>
+            prev.length === 0 ? [createWelcomeMessage(fetchedFlows)] : prev
+          );
+        });
+      } else {
+        Promise.all([
+          getAllFromCollection_client<Tour>("tours").catch(() => [] as Tour[]),
+          getAllFromCollection_client<ChatbotNode>("chatbot_flows").catch(() => [] as ChatbotNode[]),
+          getDocumentById<GeneralSettings>("settings", "general").catch(() => null),
+        ]).then(([fetchedTours, fetchedFlows, fetchedSettings]) => {
+          const upcoming = filterUpcoming(fetchedTours);
+          setTours(upcoming);
+          setFlows(fetchedFlows);
+          setSettings(fetchedSettings);
+          setMessages((prev) =>
+            prev.length === 0 ? [createWelcomeMessage(fetchedFlows)] : prev
+          );
+        });
+      }
     } else if (messages.length === 0) {
       setMessages([createWelcomeMessage(flows)]);
     }

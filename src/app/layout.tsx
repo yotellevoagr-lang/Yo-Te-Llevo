@@ -52,8 +52,18 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const publicCatalogUrl =
+    process.env.CF_PUBLIC_CATALOG_URL?.trim() ||
+    process.env.NEXT_PUBLIC_CF_PUBLIC_CATALOG_URL?.trim() ||
+    "";
+
   return (
     <html lang="es" suppressHydrationWarning>
+      <head>
+        {publicCatalogUrl ? (
+          <meta name="ytl-catalog-url" content={publicCatalogUrl} />
+        ) : null}
+      </head>
       <body className={`${plusJakarta.variable} ${lilitaOne.variable} font-body antialiased`}>
         <I18nProvider>
           <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="ytl-theme-client">

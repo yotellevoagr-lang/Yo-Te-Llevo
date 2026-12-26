@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { GeneralSettings } from "./types";
 import { getDocumentById } from "./firestore-services";
+import { getPublicCatalog, isPublicCatalogConfigured } from "./public-catalog-client";
 
 export type DevLabFlagKey =
   | "realtimeSeatSelection"
@@ -270,7 +271,19 @@ export function useDevFeatureFlags(): {
 
     const hydrate = async () => {
       try {
-        const settings = await getDocumentById<GeneralSettings>("settings", "general");
+        const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+        const isStaffRoute =
+          pathname.startsWith("/admin") ||
+          pathname.startsWith("/employee") ||
+          pathname.startsWith("/dev");
+
+        let settings: GeneralSettings | null = null;
+        if (!isStaffRoute && isPublicCatalogConfigured()) {
+          const catalog = await getPublicCatalog();
+          settings = catalog?.settings?.general ?? null;
+        } else {
+          settings = await getDocumentById<GeneralSettings>("settings", "general");
+        }
         if (!active) return;
         setFlags(resolveFeatureFlags(settings?.devFeatures));
       } catch {

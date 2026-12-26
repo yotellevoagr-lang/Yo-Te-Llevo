@@ -49,6 +49,13 @@ import {
   getCachedCollectionSync,
   getDocumentById,
 } from "@/lib/firestore-services";
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  hydrateCatalogFlyers,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
 import { getDisplayUrl, cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import type { Flyer, GeneralSettings, Tour } from "@/lib/types";
@@ -90,6 +97,31 @@ export default function FlyersPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
+    if (isPublicCatalogConfigured()) {
+      const cachedCatalog = getCachedPublicCatalogSync();
+      if (cachedCatalog) {
+        setFlyers(hydrateCatalogFlyers(cachedCatalog.flyers));
+        setTours(hydrateCatalogTours(cachedCatalog.tours));
+        setGeneralSettings(cachedCatalog.settings?.general ?? null);
+        setIsLoading(false);
+      } else {
+        setIsLoading(true);
+      }
+      try {
+        const catalog = await getPublicCatalog();
+        if (catalog) {
+          setFlyers(hydrateCatalogFlyers(catalog.flyers));
+          setTours(hydrateCatalogTours(catalog.tours));
+          setGeneralSettings(catalog.settings?.general ?? null);
+        }
+      } catch (error) {
+        console.error("Error al cargar flyers:", error);
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
     const cachedFlyers = getCachedCollectionSync<Flyer>("flyers");
     const cachedTours = getCachedCollectionSync<Tour>("tours");
     if (cachedFlyers && cachedFlyers.length > 0) {

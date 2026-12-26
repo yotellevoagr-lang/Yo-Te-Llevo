@@ -12,6 +12,12 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { useToast } from "@/hooks/use-toast"
 import { getTourById, savePassenger, saveReservation, getAllFromCollection_client, getDocumentById, getCachedDocSync, saveDocument, getReservationsByTripId, getPassengersForUser, getPassengersByDnis } from "@/lib/firestore-services"
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client"
 import type { Tour, TourCategory, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote, AssignedSeat } from "@/lib/types"
 import { DatePicker } from "@/components/ui/date-picker"
 import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2, CreditCard } from "lucide-react"
@@ -545,20 +551,46 @@ export default function BookingPage() {
         }
       };
 
-      const cachedTour = getCachedDocSync<Tour>('tours', id as string);
-      const cachedLayouts = getCachedDocSync<any>('settings', 'layouts');
-      if (cachedLayouts) setLayoutConfig(cachedLayouts);
-      if (cachedTour) {
-        applyTourData(cachedTour);
-        setIsLoading(false);
+      const useR2Catalog = isPublicCatalogConfigured();
+      if (useR2Catalog) {
+        const cachedCatalog = getCachedPublicCatalogSync();
+        if (cachedCatalog) {
+          if (cachedCatalog.settings?.layouts) setLayoutConfig(cachedCatalog.settings.layouts);
+          const foundTour = hydrateCatalogTours(cachedCatalog.tours).find((t) => t.id === id);
+          if (foundTour) {
+            applyTourData(foundTour);
+            setIsLoading(false);
+          }
+        }
+      } else {
+        const cachedTour = getCachedDocSync<Tour>('tours', id as string);
+        const cachedLayouts = getCachedDocSync<any>('settings', 'layouts');
+        if (cachedLayouts) setLayoutConfig(cachedLayouts);
+        if (cachedTour) {
+          applyTourData(cachedTour);
+          setIsLoading(false);
+        }
       }
       
       const fetchData = async () => {
           try {
-              const [tourDataRaw, layoutsData] = await Promise.all([
-                  getTourById(id as string),
-                  getDocumentById<any>('settings', 'layouts'),
-              ]);
+              let tourDataRaw: Tour | null = null;
+              let layoutsData: any = null;
+
+              if (useR2Catalog) {
+                  const catalog = await getPublicCatalog();
+                  if (catalog) {
+                      tourDataRaw = hydrateCatalogTours(catalog.tours).find((t) => t.id === id) || null;
+                      layoutsData = catalog.settings?.layouts ?? null;
+                  }
+              } else {
+                  const [fetchedTour, fetchedLayouts] = await Promise.all([
+                      getTourById(id as string),
+                      getDocumentById<any>('settings', 'layouts'),
+                  ]);
+                  tourDataRaw = fetchedTour;
+                  layoutsData = fetchedLayouts;
+              }
               
               if (!isMounted) return;
               
@@ -566,13 +598,17 @@ export default function BookingPage() {
               applyTourData(tourDataRaw);
               setIsLoading(false);
 
-              // Targeted queries: only reservations for THIS trip + logged-in user's family (avoids scanning entire agency DB)
+              // Targeted queries: only fetch private reservations/family when relevant; sellers only for logged-in staff
               const [passengersData, reservationsData, sellersData] = await Promise.all([
                   loggedInUser?.id
                     ? getPassengersForUser(loggedInUser.id).catch(() => [] as Passenger[])
                     : Promise.resolve([] as Passenger[]),
-                  getReservationsByTripId(id as string).catch(() => [] as Reservation[]),
-                  getAllFromCollection_client<Seller>('sellers').catch(() => [] as Seller[]),
+                  tourDataRaw?.allowClientSeatSelection || sellerIdFromStorage
+                    ? getReservationsByTripId(id as string).catch(() => [] as Reservation[])
+                    : Promise.resolve([] as Reservation[]),
+                  sellerIdFromStorage
+                    ? getAllFromCollection_client<Seller>('sellers').catch(() => [] as Seller[])
+                    : Promise.resolve([] as Seller[]),
               ]);
               if (!isMounted) return;
               setAllPassengers(passengersData);

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { GeoSettings, GeneralSettings, Passenger } from "@/lib/types";
 import { getDocumentById, savePassenger } from "@/lib/firestore-services";
+import { getPublicCatalog, isPublicCatalogConfigured } from "@/lib/public-catalog-client";
 import { useAuth } from "@/components/auth/auth-provider";
 
 export type GeoAccessStatus = "loading" | "allowed" | "denied" | "prompting" | "checking";
@@ -151,10 +152,20 @@ export const useGeoAccess = () => {
       }
       
       try {
-        const [general, geo] = await Promise.all([
-          getDocumentById<GeneralSettings>('settings', 'general'),
-          getDocumentById<GeoSettings>('settings', 'geo')
-        ]);
+        let general: GeneralSettings | null = null;
+        let geo: GeoSettings | null = null;
+        if (isPublicCatalogConfigured()) {
+          const catalog = await getPublicCatalog();
+          general = catalog?.settings?.general ?? null;
+          geo = catalog?.settings?.geo ?? null;
+        } else {
+          const [g1, g2] = await Promise.all([
+            getDocumentById<GeneralSettings>('settings', 'general'),
+            getDocumentById<GeoSettings>('settings', 'geo')
+          ]);
+          general = g1;
+          geo = g2;
+        }
         
         if (general) setMainWhatsappNumber(general.mainWhatsappNumber);
         if (geo) setGeoSettings(geo);
@@ -220,7 +231,12 @@ export const useGeoAccess = () => {
     let settings = geoSettings;
     if (!settings) {
       try {
-        settings = await getDocumentById<GeoSettings>('settings', 'geo');
+        if (isPublicCatalogConfigured()) {
+          const catalog = await getPublicCatalog();
+          settings = catalog?.settings?.geo ?? null;
+        } else {
+          settings = await getDocumentById<GeoSettings>('settings', 'geo');
+        }
         if (settings) setGeoSettings(settings);
       } catch {
         setStatus("allowed");
@@ -268,7 +284,12 @@ export const useGeoAccess = () => {
     let settings = geoSettings;
     if (!settings) {
       try {
-        settings = await getDocumentById<GeoSettings>('settings', 'geo');
+        if (isPublicCatalogConfigured()) {
+          const catalog = await getPublicCatalog();
+          settings = catalog?.settings?.geo ?? null;
+        } else {
+          settings = await getDocumentById<GeoSettings>('settings', 'geo');
+        }
         if (settings) setGeoSettings(settings);
       } catch {}
     }

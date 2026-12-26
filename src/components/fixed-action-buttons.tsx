@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Instagram, Facebook, ChevronUp, ChevronDown } from 'lucide-react';
 import { InstallPwaButton } from '@/components/install-pwa-button';
 import { getDocumentById } from '@/lib/firestore-services';
+import { getPublicCatalog, isPublicCatalogConfigured } from '@/lib/public-catalog-client';
 import type { GeneralSettings } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -75,6 +76,14 @@ export function FixedActionButtons() {
         }
 
         const fetchSettings = async () => {
+            if (isPublicCatalogConfigured()) {
+                const catalog = await getPublicCatalog();
+                const gen = catalog?.settings?.general ?? null;
+                if (gen) {
+                    setSettings(gen);
+                }
+                return;
+            }
             const fetchedSettings = await getDocumentById<GeneralSettings>('settings', 'general');
             if (fetchedSettings) {
                 setSettings(fetchedSettings);

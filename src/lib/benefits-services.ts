@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { deleteCommunityPostsByBenefitId } from './community-services';
+import { schedulePublicCatalogPublish } from './public-catalog-sync';
 import type {
   Benefit,
   BenefitRedemption,
@@ -65,6 +66,7 @@ export async function createBenefit(
     validUntil: benefit.validUntil,
   });
   const docRef = await addDoc(collection(db, BENEFITS_COLLECTION), payload);
+  schedulePublicCatalogPublish('create:benefits');
   return docRef.id;
 }
 
@@ -78,6 +80,7 @@ export async function updateBenefit(
     ...(updates.code ? { code: updates.code.trim().toUpperCase() } : {}),
   });
   await updateDoc(benefitRef, payload);
+  schedulePublicCatalogPublish('update:benefits');
 }
 
 export async function deleteBenefit(
@@ -90,6 +93,7 @@ export async function deleteBenefit(
   } catch (err) {
     console.warn('[Benefits] Could not cascade-delete linked community posts:', err);
   }
+  schedulePublicCatalogPublish('delete:benefits');
   return { deletedCommunityPosts };
 }
 

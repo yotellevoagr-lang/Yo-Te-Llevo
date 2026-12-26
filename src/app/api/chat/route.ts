@@ -354,6 +354,82 @@ let chatCatalogInflight: Promise<{
   boardingPointNames: string[];
 }> | null = null;
 
+async function getCatalogFromCloudflareR2(): Promise<{
+  tours: TourData[];
+  contactInfo: ContactData | null;
+  boardingPointNames: string[];
+} | null> {
+  const catalogUrl =
+    process.env.CF_PUBLIC_CATALOG_URL?.trim() ||
+    process.env.NEXT_PUBLIC_CF_PUBLIC_CATALOG_URL?.trim();
+  if (!catalogUrl || !/^https?:\/\//i.test(catalogUrl)) return null;
+
+  try {
+    const res = await fetch(catalogUrl, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const snapshot = (await res.json()) as Record<string, any>;
+    if (!snapshot || !Array.isArray(snapshot.tours)) return null;
+
+    const tours: TourData[] = snapshot.tours
+      .map((t: any): TourData => ({
+        id: String(t.id || ''),
+        destination: String(t.destination || ''),
+        date: typeof t.date === 'string' ? t.date : '',
+        price: Number(t.price) || 0,
+        currency: String(t.currency || 'ARS'),
+        days: typeof t.days === 'number' ? t.days : undefined,
+        nights: typeof t.nights === 'number' ? t.nights : undefined,
+        category: t.category,
+        backgroundImage: t.backgroundImage ? getDisplayUrl(t.backgroundImage) : undefined,
+        gallery: Array.isArray(t.gallery)
+          ? t.gallery.map((g: any) => ({
+              url: g?.url ? getDisplayUrl(g.url) : '',
+              type: g?.type || 'image',
+            }))
+          : undefined,
+        isFeatured: Boolean(t.isFeatured),
+        isPublic: t.isPublic !== false,
+        availableSeats: typeof t.availableSeats === 'number' ? t.availableSeats : undefined,
+        tags: Array.isArray(t.tags) ? t.tags : undefined,
+        description: t.description,
+        cancellationPolicy: t.cancellationPolicy,
+        departureTime: t.departureTime,
+        presentationTime: t.presentationTime,
+        departurePoint: t.departurePoint,
+      }))
+      .filter((t) => t.id && t.destination && t.isPublic === true && isTourUpcomingArgentina(t.date));
+
+    const c = snapshot.settings?.general?.contact;
+    const contactInfo: ContactData | null = c
+      ? {
+          phone: c.phone || snapshot.settings?.general?.mainWhatsappNumber,
+          email: c.email,
+          address: c.address,
+          addressLink: c.addressLink,
+          instagram: c.instagram,
+          facebook: c.facebook,
+          hours: c.hours,
+        }
+      : snapshot.settings?.general?.mainWhatsappNumber
+        ? { phone: snapshot.settings.general.mainWhatsappNumber }
+        : null;
+
+    const boardingPointNames: string[] = Array.isArray(snapshot.boardingPoints)
+      ? snapshot.boardingPoints
+          .map((bp: any) => (typeof bp?.name === 'string' ? bp.name.trim() : ''))
+          .filter(Boolean)
+      : [];
+
+    return { tours, contactInfo, boardingPointNames };
+  } catch {
+    return null;
+  }
+}
+
 async function getCachedChatCatalog(): Promise<{
   tours: TourData[];
   contactInfo: ContactData | null;
@@ -368,23 +444,28 @@ async function getCachedChatCatalog(): Promise<{
   }
   if (chatCatalogInflight) return chatCatalogInflight;
 
-  chatCatalogInflight = Promise.all([
-    getAllPublicUpcomingTours(),
-    getContactInfo(),
-    getBoardingPointsREST(),
-  ])
-    .then(([tours, contactInfo, boardingPointNames]) => {
-      chatCatalogCache = {
-        tours,
-        contactInfo,
-        boardingPointNames,
-        ts: Date.now(),
-      };
-      return { tours, contactInfo, boardingPointNames };
-    })
-    .finally(() => {
-      chatCatalogInflight = null;
-    });
+  chatCatalogInflight = (async () => {
+    const r2Catalog = await getCatalogFromCloudflareR2();
+    if (r2Catalog) {
+      chatCatalogCache = { ...r2Catalog, ts: Date.now() };
+      return r2Catalog;
+    }
+
+    const [tours, contactInfo, boardingPointNames] = await Promise.all([
+      getAllPublicUpcomingTours(),
+      getContactInfo(),
+      getBoardingPointsREST(),
+    ]);
+    chatCatalogCache = {
+      tours,
+      contactInfo,
+      boardingPointNames,
+      ts: Date.now(),
+    };
+    return { tours, contactInfo, boardingPointNames };
+  })().finally(() => {
+    chatCatalogInflight = null;
+  });
 
   return chatCatalogInflight;
 }

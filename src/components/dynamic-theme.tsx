@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { getDocumentById } from '@/lib/firestore-services'
+import { getPublicCatalog, isPublicCatalogConfigured } from '@/lib/public-catalog-client'
 import type { GeneralSettings } from '@/lib/types'
 
 function hexToHsl(hex: string): string {
@@ -73,6 +74,9 @@ export function DynamicTheme() {
                 const cached = localStorage.getItem('ytl_general_settings')
                 if (cached) {
                     applySettings(JSON.parse(cached))
+                } else if (isPublicCatalogConfigured()) {
+                    const catalog = await getPublicCatalog()
+                    applySettings(catalog?.settings?.general ?? null)
                 } else {
                     const settings = await getDocumentById<GeneralSettings>('settings', 'general')
                     applySettings(settings)

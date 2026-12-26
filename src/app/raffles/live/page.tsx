@@ -26,7 +26,8 @@ import {
   RaffleBolilleroCanvas,
   type BolilleroPhase,
 } from "@/components/raffles/raffle-bolillero-canvas";
-import { subscribeLiveBroadcastState } from "@/lib/tombola-live-service";
+import { getLiveBroadcastState } from "@/lib/tombola-live-service";
+import { getPublicCatalog, isPublicCatalogConfigured } from "@/lib/public-catalog-client";
 import {
   computeSpinCountdown,
   resolveSpectatorPhase,
@@ -99,18 +100,38 @@ function TombolaLiveViewerContent() {
     }
   }, [user, cheerAuthor]);
 
-  // Subscribe to Firestore live broadcast state (settings/tombola_live)
+  // Load live broadcast state from Cloudflare R2 catalog (0 Firestore onSnapshot listeners)
   useEffect(() => {
-    const unsubscribe = subscribeLiveBroadcastState(
-      (state) => {
-        setLiveState(state);
-        setLoading(false);
-      },
-      () => {
-        setLoading(false);
+    let active = true;
+    const pullLiveState = async (forceRefresh = false) => {
+      try {
+        if (isPublicCatalogConfigured()) {
+          const catalog = await getPublicCatalog({ forceRefresh });
+          if (active) {
+            setLiveState(catalog?.settings?.tombolaLive ?? null);
+            setLoading(false);
+          }
+          return;
+        }
+        const state = await getLiveBroadcastState();
+        if (active) {
+          setLiveState(state);
+          setLoading(false);
+        }
+      } catch {
+        if (active) setLoading(false);
       }
-    );
-    return () => unsubscribe();
+    };
+
+    pullLiveState(false);
+    const interval = window.setInterval(() => {
+      pullLiveState(true);
+    }, 5000);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
   }, []);
 
   // Subscribe to real-time SSE hub for viewers count, reactions & cheers

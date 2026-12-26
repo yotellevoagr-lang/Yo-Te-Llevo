@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { getDocumentById, saveDocument } from '@/lib/firestore-services';
+import { getPublicCatalog, isPublicCatalogConfigured } from '@/lib/public-catalog-client';
 import type { GeneralSettings } from '@/lib/types';
 import {
   DEFAULT_FEATURE_VISIBILITY,
@@ -65,7 +66,20 @@ export function useFeatureVisibility() {
 
   const refresh = useCallback(async () => {
     try {
-      const settings = await getDocumentById<GeneralSettings>('settings', 'general');
+      const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+      const isStaffRoute =
+        pathname.startsWith('/admin') ||
+        pathname.startsWith('/employee') ||
+        pathname.startsWith('/dev');
+
+      let settings: GeneralSettings | null = null;
+      if (!isStaffRoute && isPublicCatalogConfigured()) {
+        const catalog = await getPublicCatalog();
+        settings = catalog?.settings?.general ?? null;
+      } else {
+        settings = await getDocumentById<GeneralSettings>('settings', 'general');
+      }
+
       const resolved = resolveFeatureVisibility(settings?.featureVisibility);
       setVisibility(resolved);
       if (typeof window !== 'undefined' && settings) {

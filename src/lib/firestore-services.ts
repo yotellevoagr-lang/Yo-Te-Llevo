@@ -41,6 +41,8 @@ import {
     type OfflineUserRole,
 } from "./offline-vault-utils";
 import { recordFirestoreOp } from "./dev-telemetry";
+import { isPublicCatalogTarget } from "./public-catalog-schema";
+import { schedulePublicCatalogPublish } from "./public-catalog-sync";
 
 // --- Offline Cache & Sync Queue Engine ---
 
@@ -1737,6 +1739,9 @@ export async function saveDocument<T extends object>(collectionName: string, dat
         enqueueOfflineMutation('save', collectionName, finalId, cleanedData);
     } else {
         removeOfflineQueueItem(collectionName, finalId);
+        if (isPublicCatalogTarget(collectionName, finalId)) {
+            schedulePublicCatalogPublish(`save:${collectionName}:${finalId}`);
+        }
     }
 
     return finalId;
@@ -1919,6 +1924,9 @@ export async function deleteDocument(collectionName: string, id: string): Promis
         enqueueOfflineMutation('delete', collectionName, id);
     } else {
         removeOfflineQueueItem(collectionName, id);
+        if (isPublicCatalogTarget(collectionName, id)) {
+            schedulePublicCatalogPublish(`delete:${collectionName}:${id}`);
+        }
     }
 }
 

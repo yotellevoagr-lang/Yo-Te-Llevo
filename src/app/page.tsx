@@ -32,6 +32,12 @@ import { SearchableSelect } from "@/components/searchable-select"
 import { cn, getDisplayUrl } from "@/lib/utils"
 import { useTranslation } from "react-i18next"
 import { getAllFromCollection_client, getDocumentById, getCachedCollectionSync, getCachedDocSync } from "@/lib/firestore-services"
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client"
 import { FeaturedTripPopup } from "@/components/featured-trip-popup"
 import { resolveHeroCarouselSlides, type HeroCarouselSlide } from "@/lib/carousel-utils"
 import { ValiMascotSvg } from "@/components/client/vali-mascot-svg"
@@ -199,6 +205,24 @@ export default function Home() {
     })
 
   const loadData = async () => {
+    if (isPublicCatalogConfigured()) {
+      const cachedCatalog = getCachedPublicCatalogSync()
+      if (cachedCatalog) {
+        if (cachedCatalog.tours.length > 0) {
+          setTours(hydrateCatalogTours(cachedCatalog.tours))
+        }
+        if (cachedCatalog.settings?.general) {
+          setGeneralSettings(cachedCatalog.settings.general)
+        }
+      }
+      const catalog = await getPublicCatalog()
+      if (catalog) {
+        setTours(hydrateCatalogTours(catalog.tours))
+        setGeneralSettings(catalog.settings?.general ?? null)
+      }
+      return
+    }
+
     const cachedTours = getCachedCollectionSync<Tour>("tours")
     if (cachedTours && cachedTours.length > 0) {
       setTours(processTourDates(cachedTours))
