@@ -6,6 +6,7 @@ import {
   SOCIAL_SESSION_COOKIE,
   type SocialOAuthProvider,
 } from "@/lib/social-oauth";
+import { requireAdminCaller } from "@/lib/server-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "Solicitud rechazada por validación de origen." },
       { status: 403 }
+    );
+  }
+
+  const authResult = await requireAdminCaller(request);
+  if (!authResult.ok) {
+    return NextResponse.json(
+      { error: authResult.error },
+      { status: authResult.status, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -42,8 +51,8 @@ export async function POST(request: NextRequest) {
   if (!getSocialSession(sid)) {
     response.cookies.set(SOCIAL_SESSION_COOKIE, "", {
       httpOnly: true,
-      secure: true,
-      sameSite: "none",
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
       path: "/",
       maxAge: 0,
     });

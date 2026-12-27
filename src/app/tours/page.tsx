@@ -78,14 +78,12 @@ export default function ToursPage() {
         mounted = false;
       };
     }
-    Promise.all([
-      getAllFromCollection_client<Reservation>('reservations').catch(() => [] as Reservation[]),
-      getDocumentById<Record<LayoutCategory, Record<string, CustomLayoutConfig>>>('settings', 'layouts').catch(() => null),
-    ]).then(([resData, layoutsData]) => {
-      if (!mounted) return;
-      setReservationsForAvailability(resData);
-      if (layoutsData) setLayoutConfig(layoutsData);
-    });
+    getDocumentById<Record<LayoutCategory, Record<string, CustomLayoutConfig>>>('settings', 'layouts')
+      .catch(() => null)
+      .then((layoutsData) => {
+        if (!mounted) return;
+        if (layoutsData) setLayoutConfig(layoutsData);
+      });
     return () => {
       mounted = false;
     };

@@ -54,6 +54,7 @@ import {
   type TombolaNameParticipant,
 } from "@/lib/raffle-utils";
 import { executeOfficialRaffleDraw } from "@/lib/raffle-services";
+import { auth } from "@/lib/firebase";
 import { downloadRaffleWinnerCertificatePng } from "@/lib/raffle-audio-certificate";
 import {
   RaffleBolilleroCanvas,
@@ -544,11 +545,19 @@ export function RaffleDrawStage({
       });
 
       // Reset live spectator cheers room for the new broadcast
-      fetch("/api/tombola-live/interact", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "reset" }),
-      }).catch(() => {});
+      auth.currentUser
+        ?.getIdToken()
+        .then((idToken: string) =>
+          fetch("/api/tombola-live/interact", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+            },
+            body: JSON.stringify({ type: "reset" }),
+          })
+        )
+        .catch(() => {});
 
       toast({
         title: "¡Transmisión en vivo iniciada!",

@@ -22,14 +22,18 @@ function buildCallbackResponse(
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
     },
   });
 
   // Always clear the single-use CSRF state cookie
   response.cookies.set(SOCIAL_STATE_COOKIE, "", {
     httpOnly: true,
-    secure: true,
-    sameSite: "none",
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
     path: SOCIAL_CALLBACK_PATH,
     maxAge: 0,
   });
@@ -37,8 +41,8 @@ function buildCallbackResponse(
   if (sessionIdToSet) {
     response.cookies.set(SOCIAL_SESSION_COOKIE, sessionIdToSet, {
       httpOnly: true,
-      secure: true,
-      sameSite: "none",
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
     });

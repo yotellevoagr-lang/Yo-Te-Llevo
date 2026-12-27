@@ -1,7 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildOpenMeteoForecastUrl } from '@/lib/weather-service';
+import { checkServerRateLimit, getTrustedClientIp } from '@/lib/server-rate-limit';
 
 export async function GET(req: NextRequest) {
+  const ip = getTrustedClientIp(req);
+  const rl = checkServerRateLimit({
+    key: `weather:forecast:${ip}`,
+    maxRequests: 60,
+    windowMs: 60 * 1000,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Demasiadas consultas meteorológicas seguidas. Intentá nuevamente en un minuto.' },
+      { status: 429 }
+    );
+  }
+
   const { searchParams } = new URL(req.url);
   const lat = Number(searchParams.get('lat'));
   const lon = Number(searchParams.get('lon'));
@@ -25,12 +39,12 @@ export async function GET(req: NextRequest) {
     const response = await fetch(url, {
       headers: { Accept: 'application/json' },
       next: { revalidate: 600 },
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!response.ok) {
-      const errText = await response.text().catch(() => '');
       return NextResponse.json(
-        { error: 'No se pudo obtener el pronóstico desde Open-Meteo.', detail: errText.slice(0, 200) },
+        { error: 'No se pudo obtener el pronóstico desde Open-Meteo.' },
         { status: 502 }
       );
     }

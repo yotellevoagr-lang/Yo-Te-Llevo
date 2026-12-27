@@ -148,7 +148,7 @@ describe('arca-invoice-design (corporate branding & logo)', () => {
 
     const hiddenLogo = resolveInvoiceDesignSpec(
       6,
-      { showLogo: false },
+      { template: 'ejecutivo', showLogo: false },
       { siteLogoUrl: 'https://cdn.example.com/site-logo.png' }
     );
     assert.equal(hiddenLogo.logoUrl, null);
@@ -162,7 +162,7 @@ describe('arca-invoice-design (corporate branding & logo)', () => {
     const sampleA = buildSampleArcaInvoice(1);
     assert.equal(sampleA.invoiceType, 1);
     assert.ok(sampleA.ivaAmount > 0);
-    assert.ok(sampleA.total > sampleA.netoGravado);
+    assert.ok(sampleA.total > (sampleA.netoGravado ?? 0));
 
     const sampleC = buildSampleArcaInvoice(11);
     assert.equal(sampleC.invoiceType, 11);

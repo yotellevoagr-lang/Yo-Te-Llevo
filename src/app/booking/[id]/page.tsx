@@ -25,6 +25,7 @@ import Link from "next/link"
 import { Checkbox } from "@/components/ui/checkbox"
 import { getDisplayUrl, cn } from "@/lib/utils"
 import { useAuth } from "@/components/auth/auth-provider"
+import { auth } from "@/lib/firebase"
 import { useGeoAccess } from "@/hooks/use-geo-access"
 import { PassengerForm } from "@/components/admin/passenger-form"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -598,13 +599,40 @@ export default function BookingPage() {
               applyTourData(tourDataRaw);
               setIsLoading(false);
 
-              // Targeted queries: only fetch private reservations/family when relevant; sellers only for logged-in staff
+              // Load zero-PII seat availability from server API; fetch user family only when signed in
+              const fetchAvailability = async (): Promise<Reservation[]> => {
+                try {
+                  const res = await fetch(`/api/trips/${encodeURIComponent(id as string)}/availability`, {
+                    cache: "no-store",
+                  });
+                  const json = await res.json().catch(() => null);
+                  if (res.ok && json?.ok) {
+                    return [
+                      {
+                        id: "__availability__",
+                        tripId: id as string,
+                        passenger: "",
+                        passengerIds: [],
+                        paxCount: Number(json.occupiedCount) || 0,
+                        assignedSeats: Array.isArray(json.takenSeats) ? json.takenSeats : [],
+                        assignedCabins: Array.isArray(json.takenCabins) ? json.takenCabins : [],
+                        status: "Confirmado",
+                        paymentStatus: "Pendiente",
+                        sellerId: "",
+                        finalPrice: 0,
+                      },
+                    ];
+                  }
+                } catch {}
+                return [];
+              };
+
               const [passengersData, reservationsData, sellersData] = await Promise.all([
                   loggedInUser?.id
                     ? getPassengersForUser(loggedInUser.id).catch(() => [] as Passenger[])
                     : Promise.resolve([] as Passenger[]),
                   tourDataRaw?.allowClientSeatSelection || sellerIdFromStorage
-                    ? getReservationsByTripId(id as string).catch(() => [] as Reservation[])
+                    ? fetchAvailability()
                     : Promise.resolve([] as Reservation[]),
                   sellerIdFromStorage
                     ? getAllFromCollection_client<Seller>('sellers').catch(() => [] as Seller[])
@@ -750,6 +778,50 @@ export default function BookingPage() {
     return basePrice + insuranceCost;
   }, [tour, bookingPassengers, childTier, insuredGuestIds]);
 
+  const createBookingOnServer = async (onlinePaymentRequested: boolean) => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (auth?.currentUser) {
+      const idToken = await auth.currentUser.getIdToken();
+      headers.Authorization = `Bearer ${idToken}`;
+    }
+
+    const canSelectSeats = Boolean(devFlags.realtimeSeatSelection && tour?.allowClientSeatSelection);
+    const payload = {
+      tripId: tour!.id,
+      onlinePaymentRequested,
+      selectedSeats: canSelectSeats ? selectedSeats : [],
+      passengers: bookingPassengers.map((bp) => ({
+        id: bp.isNew ? undefined : bp.id,
+        fullName: bp.fullName.trim(),
+        dni: bp.dni,
+        phone: bp.phone,
+        dob: bp.dob instanceof Date ? bp.dob.toISOString() : bp.dob ?? null,
+        nationality: bp.nationality,
+        tierId: bp.tierId,
+        family: bp.isCompanion ? "" : bp.family || "",
+        isInsured: insuredGuestIds.includes(bp.id),
+      })),
+    };
+
+    const res = await fetch("/api/bookings/create", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok || !data?.reservationId) {
+      throw new Error(data?.error || "No se pudo registrar tu reserva. Revisá los datos e intentá nuevamente.");
+    }
+
+    return data as {
+      ok: true;
+      reservationId: string;
+      reservation: Reservation;
+      mainPassenger: Passenger;
+      accessToken: string;
+    };
+  };
+
   const handleConfirmReservation = async () => {
     if (!tour || isSubmitting) return;
 
@@ -763,191 +835,50 @@ export default function BookingPage() {
         return;
       }
     }
-    
-    setIsSubmitting(true);
-    
+
     if (bookingPassengers.length === 0) {
-        toast({ title: "No hay pasajeros", description: "Debés añadir al menos un pasajero.", variant: "destructive" });
-        setIsSubmitting(false);
-        return;
-    }
-    
-    const reservationsForThisTour = await getReservationsByTripId(tour.id, { forceRefresh: true });
-
-    const occupiedSeats = reservationsForThisTour.reduce((sum, r) => sum + r.paxCount, 0);
-    const stillAvailable = totalCapacity - occupiedSeats;
-
-    if (bookingPassengers.length > stillAvailable) {
-        toast({ title: "¡Cupos Agotados!", description: "Lo sentimos, los lugares se agotaron mientras completabas tus datos.", variant: "destructive", duration: 7000 });
-        setIsLoading(true);
-        const tourData = await getTourById(id as string);
-        if (tourData) setTour(tourData);
-        setIsLoading(false);
-        setIsSubmitting(false);
-        return;
-    }
-
-    const passengerIdsInTour = new Set(reservationsForThisTour.flatMap(r => r.passengerIds));
-    const bookingDnis = bookingPassengers.map(bp => bp.dni).filter((d): d is string => Boolean(d));
-    const matchedPassengersByDni = await getPassengersByDnis(bookingDnis);
-    const matchedByDniMap = new Map<string, Passenger>();
-    for (const p of [...allPassengers, ...matchedPassengersByDni]) {
-        if (p.dni) matchedByDniMap.set(String(p.dni).trim(), p);
-    }
-
-    for (const bp of bookingPassengers) {
-        const cleanDni = bp.dni ? String(bp.dni).trim() : '';
-        const existingMatch = cleanDni ? matchedByDniMap.get(cleanDni) : undefined;
-        const alreadyInTour =
-            (!bp.isNew && passengerIdsInTour.has(bp.id)) ||
-            (existingMatch ? passengerIdsInTour.has(existingMatch.id) : false);
-        if (alreadyInTour) {
-            toast({
-                title: "Pasajero ya registrado",
-                description: `El pasajero ${bp.fullName} con DNI ${bp.dni} ya tiene una reserva para este viaje.`,
-                variant: "destructive",
-                duration: 7000
-            });
-            setIsSubmitting(false);
-            return;
-        }
+      toast({ title: "No hay pasajeros", description: "Debés añadir al menos un pasajero.", variant: "destructive" });
+      return;
     }
 
     if (!bookingPassengers[0]?.dni) {
       toast({ title: "Faltan datos", description: "El pasajero principal debe tener un DNI.", variant: "destructive" });
-      setIsSubmitting(false);
       return;
     }
-    
-    const passengerIdsToSave: string[] = [];
-    const savedPassengerSnapshots = new Map<string, Passenger>();
-    const mainPassengerData = bookingPassengers[0];
-    const familyName = mainPassengerData.family || (mainPassengerData.fullName ? `Familia ${mainPassengerData.fullName.split(' ').pop()}` : '');
 
-    for (const bp of bookingPassengers) {
-        let passengerIdToSave: string;
+    setIsSubmitting(true);
+    try {
+      const created = await createBookingOnServer(false);
+      toast({
+        title: "¡Solicitud Enviada!",
+        description: `Tu reserva para ${tour.destination} ha sido recibida.`,
+        duration: 3000,
+      });
 
-        if (bp.isNew) {
-            const cleanDni = bp.dni ? String(bp.dni).trim() : '';
-            const existingPassenger = cleanDni ? matchedByDniMap.get(cleanDni) : undefined;
-            if (existingPassenger) {
-                passengerIdToSave = existingPassenger.id;
-                savedPassengerSnapshots.set(existingPassenger.id, existingPassenger);
-            } else {
-                 const newPassenger: Omit<Passenger, 'id'> = {
-                    fullName: bp.fullName.trim(),
-                    dni: bp.dni,
-                    phone: bp.phone,
-                    dob: bp.dob,
-                    family: bp.isCompanion ? '' : familyName,
-                    ...((!bp.isCompanion && loggedInUser) ? { familyOwner: loggedInUser.id } : {}),
-                    nationality: bp.nationality,
-                    tierId: bp.tierId,
-                 };
-                 passengerIdToSave = await savePassenger(newPassenger);
-                 savedPassengerSnapshots.set(passengerIdToSave, { id: passengerIdToSave, ...newPassenger } as Passenger);
-            }
-        } else {
-            const existingLocal = allPassengers.find(p => p.id === bp.id);
-            const passengerToUpdate: Partial<Passenger> = { id: bp.id };
-            let needsUpdate = false;
-            if (bp.phone && !existingLocal?.phone) {
-                 passengerToUpdate.phone = bp.phone;
-                 needsUpdate = true;
-            }
-            if (bp.dob && !existingLocal?.dob) {
-                 passengerToUpdate.dob = bp.dob;
-                 needsUpdate = true;
-            }
-            if (needsUpdate) {
-                await savePassenger(passengerToUpdate, bp.id);
-            }
-            passengerIdToSave = bp.id;
-            savedPassengerSnapshots.set(bp.id, {
-                ...(existingLocal || {}),
-                id: bp.id,
-                fullName: bp.fullName,
-                dni: bp.dni,
-                phone: bp.phone || existingLocal?.phone,
-                dob: bp.dob || existingLocal?.dob,
-            } as Passenger);
-        }
-        passengerIdsToSave.push(passengerIdToSave);
-    }
-
-    const updatedLocalPassengers = Array.from(
-        new Map<string, Passenger>([
-            ...allPassengers.map((p): [string, Passenger] => [p.id, p]),
-            ...Array.from(savedPassengerSnapshots.entries()),
-        ]).values()
-    );
-    setAllPassengers(updatedLocalPassengers);
-
-    const finalMainPassenger =
-        savedPassengerSnapshots.get(passengerIdsToSave[0]) ||
-        (await getDocumentById<Passenger>('passengers', passengerIdsToSave[0], { forceRefresh: true }));
-    
-    if (!finalMainPassenger) {
-        toast({ title: "Error", description: "No se pudo encontrar al pasajero principal.", variant: "destructive" });
-        setIsSubmitting(false);
-        return;
-    }
-    
-    const creator: CreatorContext = {
-      by: loggedInUser?.id || finalMainPassenger.id,
-      role: userRole || 'client',
-    };
-
-    const canSelectSeats = Boolean(devFlags.realtimeSeatSelection && tour?.allowClientSeatSelection);
-    let finalAssignedSeats: AssignedSeat[] = [];
-    if (canSelectSeats && selectedSeats.length > 0) {
-      // Fresh conflict check against latest reservations for this trip
-      const latestTripRes = await getReservationsByTripId(tour!.id).catch(() => reservations);
-      const taken = new Set<string>();
-      for (const r of latestTripRes) {
-        for (const s of r.assignedSeats || []) {
-          taken.add(`${s.unit || 1}:${String(s.seatId)}`);
-        }
+      const confirmationData = {
+        reservation: created.reservation,
+        tour,
+        seller: sellers.find((s) => s.id === (loggedInSellerId || "unassigned")),
+        mainPassenger: created.mainPassenger,
+        accessToken: created.accessToken,
+      };
+      sessionStorage.setItem("ytl_last_reservation", JSON.stringify(confirmationData));
+      if (created.accessToken) {
+        sessionStorage.setItem(`ytl_booking_token_${created.reservationId}`, created.accessToken);
       }
-      const conflict = selectedSeats.find((s) => taken.has(`${s.unit}:${String(s.seatId)}`));
-      if (conflict) {
-        setReservations(latestTripRes);
-        setSelectedSeats((prev) => prev.filter((s) => !taken.has(`${s.unit}:${String(s.seatId)}`)));
-        toast({
-          title: "Butaca recién ocupada",
-          description: `La butaca ${conflict.seatId} acaba de ser reservada por otro viajero. Por favor elegí otra.`,
-          variant: "destructive",
-        });
-        setIsSubmitting(false);
-        return;
-      }
-      finalAssignedSeats = selectedSeats;
+
+      router.push(`/booking/confirmation?ref=${encodeURIComponent(created.reservationId)}`);
+    } catch (err: any) {
+      toast({
+        title: "No se pudo crear la reserva",
+        description: err?.message || "Probá nuevamente en unos instantes.",
+        variant: "destructive",
+        duration: 7000,
+      });
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const newReservation: Omit<Reservation, 'id'> = {
-        tripId: tour!.id,
-        passenger: finalMainPassenger.fullName!,
-        passengerIds: passengerIdsToSave,
-        insuredPassengerIds: insuredGuestIds,
-        paxCount: passengerIdsToSave.length,
-        assignedSeats: finalAssignedSeats,
-        assignedCabins: [],
-        status: "Pendiente",
-        paymentStatus: "Pendiente",
-        sellerId: loggedInSellerId || 'unassigned',
-        finalPrice: totalPrice,
-        createdBy: creator
-    };
-
-    const reservationId = await saveReservation(newReservation);
-    
-    toast({ title: "¡Solicitud Enviada!", description: `Tu reserva para ${tour?.destination} ha sido recibida.`, duration: 3000 });
-
-    const confirmationData = { reservation: {id: reservationId, ...newReservation}, tour: tour, seller: sellers.find(s => s.id === (loggedInSellerId || 'unassigned')), mainPassenger: finalMainPassenger };
-    sessionStorage.setItem('ytl_last_reservation', JSON.stringify(confirmationData));
-    
-    router.push('/booking/confirmation');
-  }
+  };
 
   const handleConfirmOnlinePayment = async () => {
     if (!tour || !devFlags.onlinePaymentGateway || !tour.enableOnlinePayment) return;
@@ -958,137 +889,40 @@ export default function BookingPage() {
     setIsStartingOnlinePay(true);
     setIsSubmitting(true);
     try {
-      // Reuse the exact same validation & seat conflict check before creating the reservation
-      const latestTripRes = await getReservationsByTripId(tour.id).catch(() => reservations);
-      let finalAssignedSeats: AssignedSeat[] = [];
-      if (devFlags.realtimeSeatSelection && tour.allowClientSeatSelection && selectedSeats.length > 0) {
-        const taken = new Set<string>();
-        for (const r of latestTripRes) {
-          for (const s of r.assignedSeats || []) {
-            taken.add(`${s.unit || 1}:${String(s.seatId)}`);
-          }
-        }
-        const conflict = selectedSeats.find((s) => taken.has(`${s.unit}:${String(s.seatId)}`));
-        if (conflict) {
-          setReservations(latestTripRes);
-          setSelectedSeats((prev) => prev.filter((s) => !taken.has(`${s.unit}:${String(s.seatId)}`)));
-          toast({
-            title: "Butaca recién ocupada",
-            description: `La butaca ${conflict.seatId} ya no está disponible. Elegí otra para continuar.`,
-            variant: "destructive",
-          });
-          return;
-        }
-        finalAssignedSeats = selectedSeats;
+      const created = await createBookingOnServer(true);
+
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (auth?.currentUser) {
+        const idToken = await auth.currentUser.getIdToken();
+        headers.Authorization = `Bearer ${idToken}`;
       }
 
-      const dnisToLookup = bookingPassengers.map((bp) => (bp.dni ? String(bp.dni).trim() : "")).filter(Boolean);
-      const matchedByDni = await getPassengersByDnis(dnisToLookup);
-      const matchedByDniMap = new Map(matchedByDni.map((p) => [String(p.dni).trim(), p]));
-
-      const passengerIdsToSave: string[] = [];
-      const savedSnapshots = new Map<string, Passenger>();
-      const mainPassengerData = bookingPassengers[0];
-      const familyName = mainPassengerData.family || (mainPassengerData.fullName ? `Familia ${mainPassengerData.fullName.split(' ').pop()}` : '');
-
-      for (const bp of bookingPassengers) {
-        let pid: string;
-        if (bp.isNew) {
-          const cleanDni = bp.dni ? String(bp.dni).trim() : '';
-          const existing = cleanDni ? matchedByDniMap.get(cleanDni) : undefined;
-          if (existing) {
-            pid = existing.id;
-            savedSnapshots.set(existing.id, existing);
-          } else {
-            const newP: Omit<Passenger, 'id'> = {
-              fullName: bp.fullName.trim(),
-              dni: bp.dni,
-              phone: bp.phone,
-              dob: bp.dob,
-              family: bp.isCompanion ? '' : familyName,
-              ...((!bp.isCompanion && loggedInUser) ? { familyOwner: loggedInUser.id } : {}),
-              nationality: bp.nationality,
-              tierId: bp.tierId,
-            };
-            pid = await savePassenger(newP);
-            savedSnapshots.set(pid, { id: pid, ...newP } as Passenger);
-          }
-        } else {
-          pid = bp.id;
-          savedSnapshots.set(bp.id, bp as Passenger);
-        }
-        passengerIdsToSave.push(pid);
-      }
-
-      const finalMainPassenger = savedSnapshots.get(passengerIdsToSave[0]);
-      if (!finalMainPassenger) throw new Error("No se encontró al pasajero principal.");
-
-      const depositPercent = Math.max(10, Math.min(100, tour.onlineDepositPercent ?? 100));
-      const amountToPay = Math.round((totalPrice * depositPercent) / 100);
-
-      const newReservation: Omit<Reservation, 'id'> = {
-        tripId: tour.id,
-        passenger: finalMainPassenger.fullName!,
-        passengerIds: passengerIdsToSave,
-        insuredPassengerIds: insuredGuestIds,
-        paxCount: passengerIdsToSave.length,
-        assignedSeats: finalAssignedSeats,
-        assignedCabins: [],
-        status: "Pendiente",
-        paymentStatus: "Pendiente",
-        sellerId: loggedInSellerId || 'unassigned',
-        finalPrice: totalPrice,
-        onlinePayment: {
-          status: 'pending',
-          amount: amountToPay,
-          depositPercent,
-          createdAt: new Date().toISOString(),
-        },
-        createdBy: {
-          by: loggedInUser?.id || finalMainPassenger.id,
-          role: userRole || 'client',
-        },
-      };
-
-      const reservationId = await saveReservation(newReservation);
-
-      const res = await fetch('/api/payments/create-checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      // Server computes authoritative amount, currency, paxCount, and payment link strictly from Firestore
+      const res = await fetch("/api/payments/create-checkout", {
+        method: "POST",
+        headers,
         body: JSON.stringify({
-          reservationId,
-          tripId: tour.id,
-          destination: tour.destination,
-          amount: amountToPay,
-          currency: tour.currency || 'ARS',
-          paxCount: passengerIdsToSave.length,
-          payerName: finalMainPassenger.fullName,
-          payerEmail: (finalMainPassenger as Passenger).email || '',
-          customPaymentLink: tour.onlinePaymentLink || '',
+          reservationId: created.reservationId,
+          accessToken: created.accessToken,
+          payerName: created.mainPassenger.fullName,
+          payerEmail: created.mainPassenger.email || "",
         }),
       });
       const data = await res.json().catch(() => ({}));
 
       const confirmationData = {
-        reservation: { id: reservationId, ...newReservation },
+        reservation: created.reservation,
         tour,
-        seller: sellers.find((s) => s.id === (loggedInSellerId || 'unassigned')),
-        mainPassenger: finalMainPassenger,
+        seller: sellers.find((s) => s.id === (loggedInSellerId || "unassigned")),
+        mainPassenger: created.mainPassenger,
+        accessToken: created.accessToken,
       };
-      sessionStorage.setItem('ytl_last_reservation', JSON.stringify(confirmationData));
+      sessionStorage.setItem("ytl_last_reservation", JSON.stringify(confirmationData));
+      if (created.accessToken) {
+        sessionStorage.setItem(`ytl_booking_token_${created.reservationId}`, created.accessToken);
+      }
 
-      if (res.ok && data.checkoutUrl) {
-        await saveReservation(
-          {
-            onlinePayment: {
-              ...newReservation.onlinePayment,
-              provider: data.provider,
-              checkoutUrl: data.checkoutUrl,
-              externalRef: data.preferenceId || reservationId,
-            },
-          },
-          reservationId
-        ).catch(() => {});
+      if (res.ok && typeof data.checkoutUrl === "string" && data.checkoutUrl.startsWith("https://")) {
         window.location.assign(data.checkoutUrl);
         return;
       }
@@ -1097,7 +931,7 @@ export default function BookingPage() {
         title: "Reserva guardada — continuá por WhatsApp",
         description: data.error || "No se pudo abrir la pasarela ahora; tu reserva ya quedó registrada.",
       });
-      router.push('/booking/confirmation');
+      router.push(`/booking/confirmation?ref=${encodeURIComponent(created.reservationId)}`);
     } catch (err: any) {
       toast({
         title: "No se pudo iniciar el pago online",

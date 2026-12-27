@@ -80,8 +80,8 @@ test("Vali Stage 3 Passport, Wardrobe & Shareable Plans", async (t) => {
   await t.test("formats packing lists and itineraries cleanly for WhatsApp sharing", () => {
     const packText = formatPackingListForShare(
       [
-        { id: "dni", label: "DNI físico" },
-        { id: "abrigo", label: "Campera abrigada" },
+        { id: "dni", label: "DNI físico", category: "documentos" },
+        { id: "abrigo", label: "Campera abrigada", category: "ropa" },
       ],
       { "m1:dni": true },
       "m1"

@@ -3,11 +3,14 @@ import { readFile } from "fs/promises";
 import path from "path";
 import sharp from "sharp";
 import { getPwaBrandSnapshot } from "@/lib/pwa-brand-server";
+import { readBoundedResponseBuffer, validateSafeOutboundHttpsUrl } from "@/lib/server-security-utils";
 
 export const runtime = "nodejs";
 
 const ALLOWED_SIZES = new Set([72, 96, 128, 144, 152, 192, 384, 512]);
 const ICON_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_LOGO_BYTES = 5 * 1024 * 1024;
+const SHARP_OPTS = { limitInputPixels: 25_000_000 };
 const renderedIconCache = new Map<string, { buf: Buffer; ts: number }>();
 
 function clampSize(raw: string | null): number {
@@ -59,6 +62,7 @@ export async function GET(request: NextRequest) {
       headers: {
         "Content-Type": "image/png",
         "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }
@@ -69,17 +73,27 @@ export async function GET(request: NextRequest) {
     try {
       let rawBuf: Buffer | null = null;
       const dataUriMatch = snapshot.logoUrl.match(
-        /^data:image\/[a-zA-Z0-9+.-]+;base64,([\s\S]+)$/i
+        /^data:image\/(png|jpeg|jpg|webp);base64,([\s\S]+)$/i
       );
       if (dataUriMatch) {
-        rawBuf = Buffer.from(dataUriMatch[1].replace(/\s+/g, ""), "base64");
+        const decoded = Buffer.from(dataUriMatch[2].replace(/\s+/g, ""), "base64");
+        if (decoded.byteLength <= MAX_LOGO_BYTES) {
+          rawBuf = decoded;
+        }
       } else {
-        const imgRes = await fetch(snapshot.logoUrl, {
-          cache: "no-store",
-          signal: AbortSignal.timeout(6000),
-        });
-        if (imgRes.ok) {
-          rawBuf = Buffer.from(await imgRes.arrayBuffer());
+        const safeUrl = await validateSafeOutboundHttpsUrl(snapshot.logoUrl);
+        if (safeUrl.ok) {
+          const imgRes = await fetch(safeUrl.url.toString(), {
+            cache: "no-store",
+            redirect: "manual",
+            signal: AbortSignal.timeout(6000),
+          });
+          if (imgRes.ok) {
+            const bounded = await readBoundedResponseBuffer(imgRes, MAX_LOGO_BYTES);
+            if (bounded.ok) {
+              rawBuf = bounded.buffer;
+            }
+          }
         }
       }
 
@@ -88,7 +102,7 @@ export async function GET(request: NextRequest) {
         let bg = { r: 250, g: 245, b: 240, alpha: 1 };
         let isOpaqueBg = false;
         try {
-          const corner = await sharp(rawBuf)
+          const corner = await sharp(rawBuf, SHARP_OPTS)
             .extract({ left: 0, top: 0, width: 1, height: 1 })
             .ensureAlpha()
             .raw()
@@ -102,9 +116,8 @@ export async function GET(request: NextRequest) {
         }
 
         if (maskable) {
-          // Adaptive / maskable icon: place uploaded logo inside central 78% safe zone on matching canvas
           const innerSize = Math.round(size * 0.78);
-          const resizedInner = await sharp(rawBuf)
+          const resizedInner = await sharp(rawBuf, SHARP_OPTS)
             .resize(innerSize, innerSize, {
               fit: "contain",
               background: { r: bg.r, g: bg.g, b: bg.b, alpha: 0 },
@@ -124,8 +137,7 @@ export async function GET(request: NextRequest) {
             .png()
             .toBuffer();
         } else if (isOpaqueBg) {
-          // Opaque uploaded logo: render full-bleed cleanly preserving 100% of original colors and framing
-          outputBuf = await sharp(rawBuf)
+          outputBuf = await sharp(rawBuf, SHARP_OPTS)
             .resize(size, size, {
               fit: "contain",
               background: bg,
@@ -133,9 +145,8 @@ export async function GET(request: NextRequest) {
             .png()
             .toBuffer();
         } else {
-          // Transparent logo: render cleanly on warm light canvas
           const innerSize = Math.round(size * 0.9);
-          const resizedInner = await sharp(rawBuf)
+          const resizedInner = await sharp(rawBuf, SHARP_OPTS)
             .resize(innerSize, innerSize, {
               fit: "contain",
               background: { r: 250, g: 245, b: 240, alpha: 0 },
@@ -172,6 +183,7 @@ export async function GET(request: NextRequest) {
     headers: {
       "Content-Type": "image/png",
       "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

@@ -238,7 +238,53 @@ export async function POST(request: NextRequest) {
 
   // --- Send WhatsApp OTP ---
   if (action === "send_whatsapp") {
-    const normalizedPhone = normalizeWhatsAppPhone(String(body?.phone || ""));
+    const isSetup = body?.purpose === "setup";
+    let targetPhoneRaw = isSetup ? String(body?.phone || "") : "";
+
+    if (!isSetup) {
+      // Never trust client-supplied phone during login 2FA: always read stored verified phone from Firestore
+      const { getFirebaseAdminDb } = await import("@/lib/firebase-admin");
+      const adminDb = getFirebaseAdminDb();
+      const cols: Array<"admin" | "employees" | "passengers"> = ["admin", "employees", "passengers"];
+      if (adminDb) {
+        for (const col of cols) {
+          const snap = await adminDb.collection(col).doc(user.uid).get();
+          const storedPhone = snap.exists ? snap.data()?.twoFactor?.whatsappPhone : undefined;
+          if (typeof storedPhone === "string" && storedPhone.trim()) {
+            targetPhoneRaw = storedPhone.trim();
+            break;
+          }
+        }
+      } else {
+        const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "yo-te-llevo-1021c";
+        for (const col of cols) {
+          try {
+            const r = await fetch(
+              `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/${col}/${encodeURIComponent(user.uid)}`,
+              { headers: { Authorization: `Bearer ${user.idToken}` }, cache: "no-store", signal: AbortSignal.timeout(5000) }
+            );
+            if (!r.ok) continue;
+            const d = await r.json();
+            const stored = d?.fields?.twoFactor?.mapValue?.fields?.whatsappPhone?.stringValue;
+            if (stored && stored.trim()) {
+              targetPhoneRaw = stored.trim();
+              break;
+            }
+          } catch {}
+        }
+      }
+      if (!targetPhoneRaw) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Tu cuenta no tiene un número de WhatsApp verificado configurado para 2FA.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const normalizedPhone = normalizeWhatsAppPhone(targetPhoneRaw);
     if (!normalizedPhone) {
       return NextResponse.json(
         {

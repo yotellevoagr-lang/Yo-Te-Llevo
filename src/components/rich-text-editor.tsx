@@ -64,7 +64,7 @@ export function RichTextEditor({ value, onChange, placeholder, className, minRow
   useEffect(() => {
     if (!editor) return
     if (editor.getHTML() !== value && value !== undefined) {
-      editor.commands.setContent(value || '', false)
+      editor.commands.setContent(value || '', { emitUpdate: false })
     }
   }, [value, editor])
 

@@ -405,7 +405,7 @@ export default function ReservationsPage() {
       setEditingReservation(prev => {
         if (!prev.reservation || prev.reservation.id !== reservationId) return prev;
 
-        let updatedRes = { ...prev.reservation };
+        const updatedRes = { ...prev.reservation };
         
         if (type === 'seat') {
             updatedRes.assignedSeats = updatedRes.assignedSeats || [];

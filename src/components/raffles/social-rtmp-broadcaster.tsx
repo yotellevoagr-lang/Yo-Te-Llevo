@@ -33,6 +33,7 @@ import {
   type CompositorOverlaySnapshot,
 } from "@/lib/social-stream-compositor";
 import { useToast } from "@/hooks/use-toast";
+import { auth } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 
 interface PlatformDraft {
@@ -403,10 +404,20 @@ export function SocialRtmpBroadcasterPanel({
     chunkQueueRef.current = [];
 
     try {
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (!idToken) {
+        setStatus("error");
+        setErrorMessage("Sesión de administrador requerida para iniciar la transmisión.");
+        return;
+      }
+
       // 1. Start server-side ffmpeg RTMPS relay
       const startRes = await fetch("/api/social-stream/start", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({ targets, aspect }),
       });
 

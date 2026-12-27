@@ -1,4 +1,4 @@
-import type { ValiOutfit } from "./vali-physics-utils";
+import type { ValiOutfit } from "./client-experience-utils";
 import type { ValiItineraryStop, ValiPackingItem } from "./vali-stage2-utils";
 
 export type ValiStampId =

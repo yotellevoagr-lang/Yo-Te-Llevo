@@ -197,8 +197,8 @@ export default function EmployeeBenefitsPage() {
     }
   };
 
-  const handleDownloadPng = (benefit: Benefit) => {
-    const dataUrl = renderCouponCanvasPng(benefit);
+  const handleDownloadPng = async (benefit: Benefit) => {
+    const dataUrl = await renderCouponCanvasPngAsync(benefit);
     if (!dataUrl) return;
     const link = document.createElement("a");
     link.href = dataUrl;

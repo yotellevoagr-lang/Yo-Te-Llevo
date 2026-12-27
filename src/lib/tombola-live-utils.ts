@@ -207,7 +207,7 @@ export function sanitizeLiveBroadcastState(
     .map((b) => ({
       ticketNumber: Number(b.ticketNumber) || 1,
       passengerName: String(b.passengerName || "Participante").slice(0, 60),
-      colorIndex: Number(b.colorIndex) || 0,
+      color: typeof b.color === "string" && b.color.trim() ? b.color.trim().slice(0, 32) : "#E95289",
     }));
 
   const safeWinners: LiveBroadcastWinner[] = (input.winners || [])

@@ -1,6 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { checkServerRateLimit, getTrustedClientIp } from '@/lib/server-rate-limit';
 
 export async function GET(req: NextRequest) {
+  const ip = getTrustedClientIp(req);
+  const rl = checkServerRateLimit({
+    key: `weather:geocode:${ip}`,
+    maxRequests: 60,
+    windowMs: 60 * 1000,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Demasiadas búsquedas seguidas. Intentá nuevamente en un minuto.', results: [] },
+      { status: 429 }
+    );
+  }
+
   const { searchParams } = new URL(req.url);
   const query = (searchParams.get('q') || '').trim();
   const lang = searchParams.get('lang') === 'en' ? 'en' : 'es';
@@ -19,6 +33,7 @@ export async function GET(req: NextRequest) {
     const response = await fetch(upstreamUrl.toString(), {
       headers: { Accept: 'application/json' },
       next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!response.ok) {

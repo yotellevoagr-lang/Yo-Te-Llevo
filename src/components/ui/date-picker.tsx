@@ -19,13 +19,13 @@ import {
   parseMaskedDate,
 } from "@/lib/date-input-utils"
 
-export interface DatePickerProps extends Omit<CalendarProps, "mode" | "selected" | "onSelect"> {
+export interface DatePickerProps extends Omit<CalendarProps, "mode" | "selected" | "onSelect" | "captionLayout"> {
   id?: string
   date?: Date | null
   setDate?: (date: Date | undefined) => void
   placeholder?: string
   className?: string
-  captionLayout?: "label" | "dropdown" | "dropdown-buttons"
+  captionLayout?: "label" | "buttons" | "dropdown" | "dropdown-buttons"
   fromYear?: number
   toYear?: number
   disabled?: boolean
@@ -178,7 +178,7 @@ export function DatePicker({
           onSelect={handleCalendarSelect}
           initialFocus
           locale={es}
-          captionLayout={captionLayout}
+          captionLayout={captionLayout === "label" ? "buttons" : captionLayout}
           fromYear={effectiveFromYear}
           toYear={effectiveToYear}
           {...props}

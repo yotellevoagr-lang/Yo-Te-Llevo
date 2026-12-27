@@ -706,12 +706,14 @@ export async function fetchLivePostsForAccount(
   if (platform === "youtube") {
     const ytBundle = session.providers.youtube;
     if (!ytBundle) throw new Error("Cuenta de YouTube no conectada.");
+    const ytAccount = ytBundle.accounts.find((a) => a.id === accountId);
+    if (!ytAccount) throw new Error("Canal de YouTube no encontrado en esta sesión.");
     const headers = { Authorization: `Bearer ${ytBundle.accessToken}` };
 
     // Get channel uploads playlist
     const chRes = await fetch(
-      `https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id=${encodeURIComponent(accountId)}`,
-      { headers }
+      `https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id=${encodeURIComponent(ytAccount.id)}`,
+      { headers, signal: AbortSignal.timeout(10_000) }
     );
     const chJson = (await chRes.json()) as {
       items?: Array<{ contentDetails?: { relatedPlaylists?: { uploads?: string } } }>;
@@ -721,7 +723,7 @@ export async function fetchLivePostsForAccount(
 
     const plRes = await fetch(
       `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(uploadsId)}&maxResults=24`,
-      { headers }
+      { headers, signal: AbortSignal.timeout(10_000) }
     );
     const plJson = (await plRes.json()) as {
       items?: Array<{
@@ -743,7 +745,7 @@ export async function fetchLivePostsForAccount(
     if (videoIds.length > 0) {
       const stRes = await fetch(
         `https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${encodeURIComponent(videoIds.join(","))}`,
-        { headers }
+        { headers, signal: AbortSignal.timeout(10_000) }
       );
       if (stRes.ok) {
         const stJson = (await stRes.json()) as {
@@ -769,7 +771,7 @@ export async function fetchLivePostsForAccount(
         return {
           id: vid,
           platform: "youtube",
-          accountId,
+          accountId: ytAccount.id,
           title: item.snippet?.title || "Video de YouTube",
           caption: item.snippet?.description || "",
           thumbnailUrl:
@@ -796,6 +798,7 @@ export async function fetchLivePostsForAccount(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ max_count: 20 }),
+      signal: AbortSignal.timeout(10_000),
     }
   );
   const ttJson = (await ttRes.json()) as {
@@ -830,6 +833,19 @@ export async function fetchLivePostsForAccount(
   }));
 }
 
+function validateSafeMetaNextUrl(candidate?: string | null): string | null {
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" || parsed.hostname !== "graph.facebook.com") {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchLiveCommentsForPost(
   session: SocialSessionEntry,
   platform: SocialPlatform,
@@ -855,7 +871,7 @@ export async function fetchLiveCommentsForPost(
       let pages = 0;
       while (nextUrl && comments.length < maxComments && pages < 6) {
         pages += 1;
-        const res = await fetch(nextUrl);
+        const res = await fetch(nextUrl, { signal: AbortSignal.timeout(10_000) });
         const json = (await res.json()) as {
           data?: Array<{
             id: string;
@@ -886,7 +902,7 @@ export async function fetchLiveCommentsForPost(
           });
         }
 
-        nextUrl = json.paging?.next || null;
+        nextUrl = validateSafeMetaNextUrl(json.paging?.next);
       }
       return comments;
     }
@@ -898,7 +914,7 @@ export async function fetchLiveCommentsForPost(
     let pages = 0;
     while (nextUrl && comments.length < maxComments && pages < 6) {
       pages += 1;
-      const res = await fetch(nextUrl);
+      const res = await fetch(nextUrl, { signal: AbortSignal.timeout(10_000) });
       const json = (await res.json()) as {
         data?: Array<{
           id: string;
@@ -929,7 +945,7 @@ export async function fetchLiveCommentsForPost(
         });
       }
 
-      nextUrl = json.paging?.next || null;
+      nextUrl = validateSafeMetaNextUrl(json.paging?.next);
     }
 
     return comments;
@@ -938,6 +954,8 @@ export async function fetchLiveCommentsForPost(
   if (platform === "youtube") {
     const ytBundle = session.providers.youtube;
     if (!ytBundle) throw new Error("Cuenta de YouTube no conectada.");
+    const ytAccount = ytBundle.accounts.find((a) => a.id === accountId);
+    if (!ytAccount) throw new Error("Canal de YouTube no encontrado en esta sesión.");
     const headers = { Authorization: `Bearer ${ytBundle.accessToken}` };
 
     const comments: SocialComment[] = [];
@@ -953,7 +971,7 @@ export async function fetchLiveCommentsForPost(
       url.searchParams.set("textFormat", "plainText");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
 
-      const res = await fetch(url.toString(), { headers });
+      const res = await fetch(url.toString(), { headers, signal: AbortSignal.timeout(10_000) });
       const json = (await res.json()) as {
         items?: Array<{
           id: string;

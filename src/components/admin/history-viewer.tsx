@@ -129,7 +129,11 @@ export function HistoryViewer({ isOpen, onOpenChange, historyKey, title, setHasD
                         <Label htmlFor={item.id} className="font-normal flex-1 cursor-pointer">
                             {item.name}
                         </Label>
-                        {isDueForDeletion(item) && <AlertCircle className="w-4 h-4 text-destructive" title="Se eliminará pronto"/>}
+                        {isDueForDeletion(item) && (
+                          <span title="Se eliminará pronto" className="inline-flex">
+                            <AlertCircle className="w-4 h-4 text-destructive" />
+                          </span>
+                        )}
                     </div>
                   ))
                 ) : (

@@ -5,6 +5,7 @@ import {
   SOCIAL_SESSION_COOKIE,
 } from "@/lib/social-oauth";
 import type { SocialPlatform } from "@/lib/social-raffle-utils";
+import { requireAdminCaller } from "@/lib/server-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,14 @@ const VALID_PLATFORMS = new Set<SocialPlatform>([
 ]);
 
 export async function GET(request: NextRequest) {
+  const authResult = await requireAdminCaller(request);
+  if (!authResult.ok) {
+    return NextResponse.json(
+      { error: authResult.error },
+      { status: authResult.status, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const platform = request.nextUrl.searchParams.get("platform") || "";
   const accountId = request.nextUrl.searchParams.get("accountId") || "";
   const postId = request.nextUrl.searchParams.get("postId") || "";

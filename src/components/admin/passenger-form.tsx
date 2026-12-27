@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "../ui/select";
 import { SearchableSelect } from "../searchable-select";
-import { getAllFromCollection_client } from "@/lib/firestore-services";
+import { isDniUnique as checkDniUniqueServer } from "@/lib/firestore-services";
 import { normalizeDigits, toSafeDob } from "@/lib/people-utils";
 import { validatePassengerRequiredFields } from "@/lib/employee-permissions";
 import { Switch } from "@/components/ui/switch";
@@ -101,15 +101,18 @@ export function PassengerForm({
   ): Promise<boolean> => {
     const cleanDni = normalizeDigits(dni);
     if (!cleanDni) return true;
-    const sourceList =
-      allPassengers.length > 0
-        ? allPassengers
-        : await getAllFromCollection_client<Passenger>("passengers");
-    const matching = sourceList.filter(
-      (p) => normalizeDigits(p.dni) === cleanDni
-    );
-    if (matching.length === 0) return true;
-    return matching.every((p) => p.id === currentPassengerId);
+    if (allPassengers.length > 0) {
+      const matching = allPassengers.filter(
+        (p) => normalizeDigits(p.dni) === cleanDni
+      );
+      if (matching.length === 0) return true;
+      return matching.every((p) => p.id === currentPassengerId);
+    }
+    try {
+      return await checkDniUniqueServer(cleanDni, currentPassengerId);
+    } catch {
+      return true;
+    }
   };
 
   // Compute unique family options only when dialog is open

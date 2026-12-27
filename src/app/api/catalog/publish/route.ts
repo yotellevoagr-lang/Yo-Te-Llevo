@@ -1,106 +1,39 @@
-import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, CopyObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { firebaseConfig } from "@/lib/firebase";
+import { getFirebaseAdminDb } from "@/lib/firebase-admin";
+import { requireAdminCaller } from "@/lib/server-auth";
+import { checkServerRateLimit } from "@/lib/server-rate-limit";
+import { writeServerSecurityLog } from "@/lib/server-security-utils";
 import {
   buildPublicCatalogSnapshot,
   DEFAULT_R2_CATALOG_KEY,
   parseFirestoreRestDocument,
   PUBLIC_CATALOG_CACHE_CONTROL,
+  validatePublicCatalogSnapshot,
 } from "@/lib/public-catalog-schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ADMIN_VERIFY_CACHE_TTL_MS = 3 * 60_000;
-const FIRESTORE_FETCH_TIMEOUT_MS = 10_000;
+const FIRESTORE_FETCH_TIMEOUT_MS = 12_000;
+const MAX_REST_PAGES = 50; // 50 * 300 = 15,000 docs safety bound (aborts if more pages remain)
 
-const globalAdminCache = globalThis as typeof globalThis & {
-  __ytlCatalogVerifiedAdminCache?: Map<string, { uid: string; email: string; expiresAt: number }>;
+const globalCatalogState = globalThis as typeof globalThis & {
+  __ytlCatalogPublishInFlight?: boolean;
+  __ytlCatalogS3Client?: { fingerprint: string; client: S3Client };
 };
-
-function getVerifiedAdminCache() {
-  if (!globalAdminCache.__ytlCatalogVerifiedAdminCache) {
-    globalAdminCache.__ytlCatalogVerifiedAdminCache = new Map();
-  }
-  return globalAdminCache.__ytlCatalogVerifiedAdminCache;
-}
-
-function extractBearerToken(req: NextRequest): string | null {
-  const authHeader = req.headers.get("authorization") || "";
-  if (!authHeader.toLowerCase().startsWith("bearer ")) return null;
-  const token = authHeader.slice(7).trim();
-  return token.length > 20 ? token : null;
-}
-
-interface VerifiedAdminCaller {
-  uid: string;
-  email: string;
-  idToken: string;
-}
-
-/**
- * Verifies the caller's Firebase Auth ID token via Identity Toolkit and confirms
- * the caller has a valid Admin document at `/admin/{uid}` in Firestore.
- */
-async function verifyAdminCaller(req: NextRequest): Promise<VerifiedAdminCaller | null> {
-  const idToken = extractBearerToken(req);
-  if (!idToken) return null;
-
-  const tokenHash = createHash("sha256").update(idToken).digest("hex");
-  const cache = getVerifiedAdminCache();
-  const cached = cache.get(tokenHash);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { uid: cached.uid, email: cached.email, idToken };
-  }
-
-  const apiKey = firebaseConfig.apiKey;
-  const projectId = firebaseConfig.projectId || "yo-te-llevo-1021c";
-  if (!apiKey || !projectId) return null;
-
-  try {
-    const lookupRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(6000),
-      }
-    );
-    if (!lookupRes.ok) return null;
-    const lookupJson = await lookupRes.json();
-    const user = Array.isArray(lookupJson?.users) ? lookupJson.users[0] : null;
-    const uid = typeof user?.localId === "string" ? user.localId : "";
-    const email = typeof user?.email === "string" ? user.email : "";
-    if (!uid) return null;
-
-    const adminDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/admin/${encodeURIComponent(uid)}`;
-    const adminRes = await fetch(adminDocUrl, {
-      headers: { Authorization: `Bearer ${idToken}` },
-      cache: "no-store",
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!adminRes.ok) return null;
-
-    if (cache.size >= 40) {
-      const oldestKey = cache.keys().next().value;
-      if (oldestKey) cache.delete(oldestKey);
-    }
-    cache.set(tokenHash, { uid, email, expiresAt: Date.now() + ADMIN_VERIFY_CACHE_TTL_MS });
-    return { uid, email, idToken };
-  } catch {
-    return null;
-  }
-}
 
 function getR2ServerConfig() {
   const accountId = process.env.R2_ACCOUNT_ID?.trim() || "";
   const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim() || "";
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim() || "";
   const bucketName = process.env.R2_BUCKET_NAME?.trim() || "";
-  const catalogKey = (process.env.R2_CATALOG_KEY?.trim() || DEFAULT_R2_CATALOG_KEY).replace(/^\/+/, "");
+  const rawKey = (process.env.R2_CATALOG_KEY?.trim() || DEFAULT_R2_CATALOG_KEY).replace(/^\/+/, "");
+  const catalogKey =
+    rawKey && !rawKey.includes("..") && /^[a-zA-Z0-9._/-]{1,120}$/.test(rawKey)
+      ? rawKey
+      : DEFAULT_R2_CATALOG_KEY;
 
   const missing: string[] = [];
   if (!accountId) missing.push("R2_ACCOUNT_ID");
@@ -108,9 +41,11 @@ function getR2ServerConfig() {
   if (!secretAccessKey) missing.push("R2_SECRET_ACCESS_KEY");
   if (!bucketName) missing.push("R2_BUCKET_NAME");
 
+  const validAccountId = /^[a-f0-9]{16,64}$/i.test(accountId);
+
   return {
-    configured: missing.length === 0,
-    missing,
+    configured: missing.length === 0 && validAccountId,
+    missing: !validAccountId && accountId ? [...missing, "R2_ACCOUNT_ID (formato inválido)"] : missing,
     accountId,
     accessKeyId,
     secretAccessKey,
@@ -119,54 +54,56 @@ function getR2ServerConfig() {
   };
 }
 
-async function fetchFirestoreCollectionREST(
+function getOrCreateR2Client(r2: ReturnType<typeof getR2ServerConfig>): S3Client {
+  const fingerprint = `${r2.accountId}:${r2.accessKeyId}:${r2.bucketName}`;
+  if (globalCatalogState.__ytlCatalogS3Client?.fingerprint === fingerprint) {
+    return globalCatalogState.__ytlCatalogS3Client.client;
+  }
+  const client = new S3Client({
+    region: "auto",
+    endpoint: `https://${r2.accountId}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId: r2.accessKeyId,
+      secretAccessKey: r2.secretAccessKey,
+    },
+  });
+  globalCatalogState.__ytlCatalogS3Client = { fingerprint, client };
+  return client;
+}
+
+/**
+ * Fail-closed Firestore collection reader:
+ * - Uses Firebase Admin SDK when configured (reads full collection without REST pagination truncation).
+ * - Falls back to authenticated Firestore REST API with strict error throwing on ANY non-2xx HTTP status,
+ *   timeout, network error, or unfinished pagination (NEVER returns partial data silently!).
+ */
+async function fetchFirestoreCollectionComplete(
   projectId: string,
   collectionName: string,
   idToken: string
 ): Promise<Record<string, any>[]> {
+  const adminDb = getFirebaseAdminDb();
+  if (adminDb) {
+    const snap = await adminDb.collection(collectionName).get();
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+  }
+
   const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/${encodeURIComponent(collectionName)}?pageSize=300`;
   const allDocs: Record<string, any>[] = [];
   let nextPageToken: string | null = null;
-  let guard = 0;
+  let pageCount = 0;
 
-  try {
-    do {
-      guard += 1;
-      const url = nextPageToken ? `${baseUrl}&pageToken=${encodeURIComponent(nextPageToken)}` : baseUrl;
-      const res = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-          "Content-Type": "application/json",
-        },
-        cache: "no-store",
-        signal: AbortSignal.timeout(FIRESTORE_FETCH_TIMEOUT_MS),
-      });
-      if (!res.ok) break;
-      const data = await res.json();
-      if (Array.isArray(data?.documents)) {
-        for (const rawDoc of data.documents) {
-          const parsed = parseFirestoreRestDocument(rawDoc);
-          if (parsed) allDocs.push(parsed);
-        }
-      }
-      nextPageToken = typeof data?.nextPageToken === "string" ? data.nextPageToken : null;
-    } while (nextPageToken && guard < 15);
-  } catch {
-    // Best-effort per collection; return whatever was fetched
-  }
-
-  return allDocs;
-}
-
-async function fetchFirestoreDocumentREST(
-  projectId: string,
-  collectionName: string,
-  docId: string,
-  idToken: string
-): Promise<Record<string, any> | null> {
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`;
-  try {
-    const res = await fetch(url, {
+  do {
+    pageCount += 1;
+    if (pageCount > MAX_REST_PAGES) {
+      throw new Error(
+        `Lectura incompleta en '${collectionName}': se superó el límite de paginación (${MAX_REST_PAGES} páginas). Publicación cancelada para proteger el catálogo.`
+      );
+    }
+    const url: string = nextPageToken
+      ? `${baseUrl}&pageToken=${encodeURIComponent(nextPageToken)}`
+      : baseUrl;
+    const res: Response = await fetch(url, {
       headers: {
         Authorization: `Bearer ${idToken}`,
         "Content-Type": "application/json",
@@ -174,11 +111,104 @@ async function fetchFirestoreDocumentREST(
       cache: "no-store",
       signal: AbortSignal.timeout(FIRESTORE_FETCH_TIMEOUT_MS),
     });
-    if (!res.ok) return null;
-    const rawDoc = await res.json();
-    return parseFirestoreRestDocument(rawDoc);
-  } catch {
+    if (!res.ok) {
+      throw new Error(
+        `Error HTTP ${res.status} leyendo la colección '${collectionName}' (página ${pageCount}). Publicación cancelada.`
+      );
+    }
+    const data: { documents?: any[]; nextPageToken?: string } = await res.json();
+    if (Array.isArray(data?.documents)) {
+      for (const rawDoc of data.documents) {
+        const parsed = parseFirestoreRestDocument(rawDoc);
+        if (parsed) allDocs.push(parsed);
+      }
+    }
+    nextPageToken = typeof data?.nextPageToken === "string" && data.nextPageToken.length > 0
+      ? data.nextPageToken
+      : null;
+  } while (nextPageToken);
+
+  return allDocs;
+}
+
+/**
+ * Fail-closed Firestore document reader:
+ * - Distinguishes genuine `404 Not Found` (returns `null` when optional) from any error (throws!).
+ * - Throws if `required: true` and the document is missing or unreadable.
+ */
+async function fetchFirestoreDocumentComplete(
+  projectId: string,
+  collectionName: string,
+  docId: string,
+  idToken: string,
+  options?: { required?: boolean }
+): Promise<Record<string, any> | null> {
+  const adminDb = getFirebaseAdminDb();
+  if (adminDb) {
+    const snap = await adminDb.collection(collectionName).doc(docId).get();
+    if (!snap.exists) {
+      if (options?.required) {
+        throw new Error(`Documento esencial '${collectionName}/${docId}' no encontrado.`);
+      }
+      return null;
+    }
+    return { id: snap.id, ...(snap.data() || {}) };
+  }
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`;
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      "Content-Type": "application/json",
+    },
+    cache: "no-store",
+    signal: AbortSignal.timeout(FIRESTORE_FETCH_TIMEOUT_MS),
+  });
+
+  if (res.status === 404) {
+    if (options?.required) {
+      throw new Error(`Documento esencial '${collectionName}/${docId}' no encontrado (404).`);
+    }
     return null;
+  }
+
+  if (!res.ok) {
+    throw new Error(
+      `Error HTTP ${res.status} leyendo '${collectionName}/${docId}'. Publicación cancelada.`
+    );
+  }
+
+  const rawDoc = await res.json();
+  return parseFirestoreRestDocument(rawDoc);
+}
+
+/**
+ * Preserves the last valid published snapshot in `<catalogKey>.prev.json` (best-effort)
+ * before overwriting the live key so rollback is always possible.
+ */
+async function backupLastValidCatalogInR2(
+  s3: S3Client,
+  bucketName: string,
+  catalogKey: string
+): Promise<boolean> {
+  try {
+    await s3.send(new HeadObjectCommand({ Bucket: bucketName, Key: catalogKey }));
+    const backupKey = catalogKey.endsWith(".json")
+      ? catalogKey.replace(/\.json$/, ".prev.json")
+      : `${catalogKey}.prev`;
+    await s3.send(
+      new CopyObjectCommand({
+        Bucket: bucketName,
+        CopySource: `${encodeURIComponent(bucketName)}/${catalogKey.split("/").map(encodeURIComponent).join("/")}`,
+        Key: backupKey,
+        ContentType: "application/json; charset=utf-8",
+        MetadataDirective: "COPY",
+      })
+    );
+    return true;
+  } catch {
+    // First-ever publish or backup copy unsupported; non-fatal because we already validated the new snapshot
+    return false;
   }
 }
 
@@ -187,11 +217,11 @@ async function fetchFirestoreDocumentREST(
  * Protected admin status check (does not reveal any secrets).
  */
 export async function GET(req: NextRequest) {
-  const caller = await verifyAdminCaller(req);
-  if (!caller) {
+  const adminRes = await requireAdminCaller(req);
+  if (!adminRes.ok) {
     return NextResponse.json(
       { error: "Acceso restringido a administradores autenticados." },
-      { status: 401 }
+      { status: adminRes.status }
     );
   }
 
@@ -201,27 +231,42 @@ export async function GET(req: NextRequest) {
     process.env.NEXT_PUBLIC_CF_PUBLIC_CATALOG_URL?.trim() ||
     "";
 
-  return NextResponse.json({
-    ok: true,
-    r2Configured: r2.configured,
-    missingEnvVars: r2.missing,
-    publicUrlConfigured: Boolean(publicUrl),
-    catalogKey: r2.catalogKey,
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      r2Configured: r2.configured,
+      missingEnvVars: r2.missing,
+      publicUrlConfigured: Boolean(publicUrl),
+      catalogKey: r2.catalogKey,
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 /**
  * POST /api/catalog/publish
- * Admin-only server action that reads ONLY public Firestore collections/docs,
- * strips all private/internal fields, generates `catalogo.json`, and uploads it to Cloudflare R2
- * with `Cache-Control: public, max-age=60, s-maxage=300`.
+ * Admin-only server action that reads ONLY public Firestore collections/docs fail-closed,
+ * verifies complete pagination & schema integrity, backs up the previous valid version,
+ * and uploads `catalogo.json` to Cloudflare R2.
  */
 export async function POST(req: NextRequest) {
-  const caller = await verifyAdminCaller(req);
-  if (!caller) {
+  const adminRes = await requireAdminCaller(req);
+  if (!adminRes.ok) {
     return NextResponse.json(
       { error: "Acceso denegado. Solo administradores autenticados pueden publicar el catálogo." },
-      { status: 401 }
+      { status: adminRes.status }
+    );
+  }
+
+  const rate = checkServerRateLimit({
+    key: `catalog_publish:${adminRes.user.uid}`,
+    maxRequests: 12,
+    windowMs: 60_000,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: `Demasiadas publicaciones seguidas. Esperá ${rate.retryAfterSec}s.` },
+      { status: 429 }
     );
   }
 
@@ -232,18 +277,27 @@ export async function POST(req: NextRequest) {
         ok: false,
         r2Configured: false,
         missingEnvVars: r2.missing,
-        error: `Cloudflare R2 todavía no está configurado en el servidor (faltan: ${r2.missing.join(", ")}).`,
+        error: `Cloudflare R2 todavía no está configurado correctamente en el servidor (faltan: ${r2.missing.join(", ")}).`,
       },
       { status: 503 }
     );
   }
 
+  if (globalCatalogState.__ytlCatalogPublishInFlight) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Ya hay una publicación del catálogo en curso. Esperá unos segundos y reintentá.",
+      },
+      { status: 409 }
+    );
+  }
+
+  globalCatalogState.__ytlCatalogPublishInFlight = true;
   const projectId = firebaseConfig.projectId || "yo-te-llevo-1021c";
 
   try {
-    // Strictly read ONLY public collections & public settings documents.
-    // Private collections (reservations, passengers, employees, sellers, admin, receipts, arca_invoices, etc.)
-    // are NEVER queried by this endpoint.
+    // Strictly read ONLY public collections & public settings documents — FAIL-CLOSED on any read error!
     const [
       tours,
       flyers,
@@ -261,21 +315,23 @@ export async function POST(req: NextRequest) {
       travelPointsConfig,
       tombolaLive,
     ] = await Promise.all([
-      fetchFirestoreCollectionREST(projectId, "tours", caller.idToken),
-      fetchFirestoreCollectionREST(projectId, "flyers", caller.idToken),
-      fetchFirestoreCollectionREST(projectId, "boarding_points", caller.idToken),
-      fetchFirestoreCollectionREST(projectId, "pensions", caller.idToken),
-      fetchFirestoreCollectionREST(projectId, "room_types", caller.idToken),
-      fetchFirestoreCollectionREST(projectId, "chatbot_flows", caller.idToken),
-      fetchFirestoreCollectionREST(projectId, "community_posts", caller.idToken),
-      fetchFirestoreCollectionREST(projectId, "benefits", caller.idToken),
-      fetchFirestoreCollectionREST(projectId, "raffles", caller.idToken),
-      fetchFirestoreCollectionREST(projectId, "notifications", caller.idToken),
-      fetchFirestoreDocumentREST(projectId, "settings", "general", caller.idToken),
-      fetchFirestoreDocumentREST(projectId, "settings", "layouts", caller.idToken),
-      fetchFirestoreDocumentREST(projectId, "settings", "geo", caller.idToken),
-      fetchFirestoreDocumentREST(projectId, "settings", "raffle_points", caller.idToken),
-      fetchFirestoreDocumentREST(projectId, "settings", "tombola_live", caller.idToken),
+      fetchFirestoreCollectionComplete(projectId, "tours", adminRes.user.idToken),
+      fetchFirestoreCollectionComplete(projectId, "flyers", adminRes.user.idToken),
+      fetchFirestoreCollectionComplete(projectId, "boarding_points", adminRes.user.idToken),
+      fetchFirestoreCollectionComplete(projectId, "pensions", adminRes.user.idToken),
+      fetchFirestoreCollectionComplete(projectId, "room_types", adminRes.user.idToken),
+      fetchFirestoreCollectionComplete(projectId, "chatbot_flows", adminRes.user.idToken),
+      fetchFirestoreCollectionComplete(projectId, "community_posts", adminRes.user.idToken),
+      fetchFirestoreCollectionComplete(projectId, "benefits", adminRes.user.idToken),
+      fetchFirestoreCollectionComplete(projectId, "raffles", adminRes.user.idToken),
+      fetchFirestoreCollectionComplete(projectId, "notifications", adminRes.user.idToken),
+      fetchFirestoreDocumentComplete(projectId, "settings", "general", adminRes.user.idToken, {
+        required: true,
+      }),
+      fetchFirestoreDocumentComplete(projectId, "settings", "layouts", adminRes.user.idToken),
+      fetchFirestoreDocumentComplete(projectId, "settings", "geo", adminRes.user.idToken),
+      fetchFirestoreDocumentComplete(projectId, "settings", "raffle_points", adminRes.user.idToken),
+      fetchFirestoreDocumentComplete(projectId, "settings", "tombola_live", adminRes.user.idToken),
     ]);
 
     const snapshot = buildPublicCatalogSnapshot({
@@ -296,17 +352,34 @@ export async function POST(req: NextRequest) {
       tombolaLive,
     });
 
+    const validation = validatePublicCatalogSnapshot(snapshot, {
+      requireGeneralSettings: true,
+    });
+    if (!validation.ok) {
+      await writeServerSecurityLog({
+        role: "admin",
+        actorId: adminRes.user.uid,
+        actorEmail: adminRes.user.email,
+        action: "catalog_publish_aborted",
+        detail: `Publicación R2 cancelada por validación: ${validation.errors.join("; ")}`,
+        severity: "warning",
+      });
+      return NextResponse.json(
+        {
+          ok: false,
+          aborted: true,
+          error: `Publicación cancelada para conservar la última versión válida: ${validation.errors.join(" ")}`,
+        },
+        { status: 422 }
+      );
+    }
+
     const jsonBody = JSON.stringify(snapshot);
     const sizeBytes = Buffer.byteLength(jsonBody, "utf8");
+    const s3 = getOrCreateR2Client(r2);
 
-    const s3 = new S3Client({
-      region: "auto",
-      endpoint: `https://${r2.accountId}.r2.cloudflarestorage.com`,
-      credentials: {
-        accessKeyId: r2.accessKeyId,
-        secretAccessKey: r2.secretAccessKey,
-      },
-    });
+    // Preserve previous valid version before overwriting live catalog
+    const backupSaved = await backupLastValidCatalogInR2(s3, r2.bucketName, r2.catalogKey);
 
     await s3.send(
       new PutObjectCommand({
@@ -322,6 +395,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       publishedAt: snapshot.generatedAt,
       key: r2.catalogKey,
+      backupSaved,
       sizeBytes,
       cacheControl: PUBLIC_CATALOG_CACHE_CONTROL,
       counts: {
@@ -335,13 +409,18 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err: any) {
-    console.error("[CatalogPublish] Failed to publish public catalog to Cloudflare R2:", err?.message || err);
+    const reason = err instanceof Error ? err.message : String(err);
+    console.error("[CatalogPublish] Aborted/Failed to publish public catalog to Cloudflare R2:", reason);
     return NextResponse.json(
       {
         ok: false,
-        error: "No se pudo subir catalogo.json a Cloudflare R2. Verificá credenciales y permisos del bucket.",
+        aborted: true,
+        error:
+          "La publicación del catálogo fue cancelada por un error al leer Firestore o subir a Cloudflare R2. La última versión válida publicada se conservó intacta.",
       },
-      { status: 500 }
+      { status: 502 }
     );
+  } finally {
+    globalCatalogState.__ytlCatalogPublishInFlight = false;
   }
 }

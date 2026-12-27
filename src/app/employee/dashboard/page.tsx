@@ -17,7 +17,8 @@ export default function EmployeeDashboardPage() {
   const [isExporterOpen, setIsExporterOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const { user } = useAuth();
-  const employeeName = user?.name || 'Empleado';
+  const employeeName =
+    (user && "name" in user ? user.name : user?.fullName) || 'Empleado';
 
   return (
     <>

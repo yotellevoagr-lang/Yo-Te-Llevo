@@ -6,6 +6,7 @@ import type { AccountTwoFactorConfig, TwoFactorMethod } from "./types";
 export function isTotpActive(tf?: AccountTwoFactorConfig | null): boolean {
   if (!tf?.enabled) return false;
   if (tf.totpEnabled === false) return false;
+  if (tf.totpEnabled === true) return true;
   return Boolean(tf.secret && tf.secret.trim().length > 0);
 }
 
@@ -71,6 +72,8 @@ export function normalizeTwoFactorConfigForSave(
     whatsappPhone: draft?.whatsappPhone,
     preferredMethod: draft?.preferredMethod,
     backupCodeHashes: Array.isArray(draft?.backupCodeHashes) ? draft.backupCodeHashes : [],
+    hasBackupCodes: draft?.hasBackupCodes,
+    backupCodesRemaining: draft?.backupCodesRemaining,
     enabledAt: draft?.enabledAt,
     lastVerifiedAt: draft?.lastVerifiedAt,
   };
@@ -96,6 +99,8 @@ export function normalizeTwoFactorConfigForSave(
       whatsappOtpEnabled: false,
       whatsappPhone: "",
       backupCodeHashes: [],
+      hasBackupCodes: false,
+      backupCodesRemaining: 0,
       lastVerifiedAt: nowIso,
     };
   }
@@ -108,17 +113,29 @@ export function normalizeTwoFactorConfigForSave(
     draft?.preferredMethod && stillActive.includes(draft.preferredMethod)
       ? draft.preferredMethod
       : stillActive[0];
+  const hashes = Array.isArray(draft?.backupCodeHashes) ? draft.backupCodeHashes : [];
+  const remainingCount =
+    typeof draft?.backupCodesRemaining === "number"
+      ? Math.max(0, Math.floor(draft.backupCodesRemaining))
+      : hashes.length;
+  const hasBackups =
+    typeof draft?.hasBackupCodes === "boolean"
+      ? draft.hasBackupCodes
+      : remainingCount > 0;
 
   return {
     enabled: true,
     totpEnabled: hasTotp,
+    // Keep secret empty when server-managed; preserve if legacy caller passes non-empty string
     secret: hasTotp ? (draft?.secret || "").trim() : "",
     passkeys: hasPasskey && Array.isArray(draft?.passkeys) ? draft.passkeys : [],
     emailOtpEnabled: hasEmail,
     whatsappOtpEnabled: hasWhatsapp,
     whatsappPhone: hasWhatsapp ? (draft?.whatsappPhone || "").trim() : "",
     preferredMethod,
-    backupCodeHashes: Array.isArray(draft?.backupCodeHashes) ? draft.backupCodeHashes : [],
+    backupCodeHashes: hashes,
+    hasBackupCodes: hasBackups,
+    backupCodesRemaining: remainingCount,
     enabledAt: draft?.enabledAt || nowIso,
     lastVerifiedAt: nowIso,
   };

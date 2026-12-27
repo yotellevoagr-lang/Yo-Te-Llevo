@@ -38,6 +38,7 @@ import { DevReadsTab } from "@/components/dev/dev-reads-tab";
 import { DevIssuesTab } from "@/components/dev/dev-issues-tab";
 import { DevStorageTab } from "@/components/dev/dev-storage-tab";
 import { DevSecurityFlagsTab } from "@/components/dev/dev-security-flags-tab";
+import { auth } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 
 type DevTab = "overview" | "reads" | "issues" | "storage" | "settings";
@@ -122,9 +123,13 @@ export default function DevPanelPage() {
     if (!session?.token) return;
     setLoadingServer(true);
     try {
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
       const res = await fetch("/api/dev-panel/diagnostics", {
         method: "GET",
-        headers: { "X-Dev-Session": session.token },
+        headers: {
+          "X-Dev-Session": session.token,
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         cache: "no-store",
       });
       if (res.ok) {

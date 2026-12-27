@@ -174,19 +174,29 @@ export function TwoFactorManager({
   const ensureBackupCodesIfMissing = async (
     base: AccountTwoFactorConfig
   ): Promise<{ config: AccountTwoFactorConfig; freshPlainCodes?: string[] }> => {
-    if (Array.isArray(base.backupCodeHashes) && base.backupCodeHashes.length > 0) {
+    const alreadyHas =
+      base.hasBackupCodes ||
+      (typeof base.backupCodesRemaining === "number" && base.backupCodesRemaining > 0) ||
+      (Array.isArray(base.backupCodeHashes) && base.backupCodeHashes.length > 0);
+    if (alreadyHas) {
       return { config: base };
     }
     try {
+      const headers = await getBearerHeader();
       const res = await fetch("/api/security/totp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "regenerate_backup_codes" }),
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ action: "regenerate_backup_codes", requireProof: false }),
       });
       const data = await res.json();
-      if (res.ok && Array.isArray(data.backupCodeHashes)) {
+      if (res.ok && Array.isArray(data.backupCodes)) {
         return {
-          config: { ...base, backupCodeHashes: data.backupCodeHashes },
+          config: {
+            ...base,
+            backupCodeHashes: [],
+            hasBackupCodes: true,
+            backupCodesRemaining: data.backupCodesRemaining ?? data.backupCodes.length,
+          },
           freshPlainCodes: data.backupCodes,
         };
       }
@@ -247,6 +257,13 @@ export function TwoFactorManager({
 
     setIsWorking(true);
     try {
+      const headers = await getBearerHeader();
+      await fetch("/api/security/totp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ action: "clear_all" }),
+      }).catch(() => {});
+
       await persistTwoFactorConfig(
         {
           enabled: false,
@@ -257,6 +274,8 @@ export function TwoFactorManager({
           whatsappOtpEnabled: false,
           whatsappPhone: "",
           backupCodeHashes: [],
+          hasBackupCodes: false,
+          backupCodesRemaining: 0,
         },
         "2fa_disabled",
         "Todos los métodos de verificación en dos pasos (2FA) fueron desactivados por el usuario."
@@ -282,9 +301,10 @@ export function TwoFactorManager({
     setIsWorking(true);
     setVerifyCode("");
     try {
+      const headers = await getBearerHeader();
       const res = await fetch("/api/security/totp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({
           action: "setup",
           accountLabel,
@@ -308,35 +328,44 @@ export function TwoFactorManager({
     if (!setupData) return;
     setIsWorking(true);
     try {
+      const headers = await getBearerHeader();
       const res = await fetch("/api/security/totp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({
-          action: "verify",
-          secret: setupData.secret,
+          action: "confirm_setup",
           code: verifyCode.trim(),
         }),
       });
       const data = await res.json();
-      if (!data.valid) {
+      if (!res.ok || !data.valid) {
         toast({
           title: "Código incorrecto",
-          description: "Revisá el código de 6 dígitos en tu app autenticadora e intentá de nuevo.",
+          description: data.error || "Revisá el código de 6 dígitos en tu app autenticadora e intentá de nuevo.",
           variant: "destructive",
         });
         setIsWorking(false);
         return;
       }
 
-      const existingHashes = currentConfig?.backupCodeHashes || [];
-      const showNewBackups = existingHashes.length === 0;
+      const showNewBackups = Array.isArray(setupData.backupCodes) && setupData.backupCodes.length > 0;
+      const remainingBackups =
+        typeof data.backupCodesRemaining === "number"
+          ? data.backupCodesRemaining
+          : showNewBackups
+          ? setupData.backupCodes.length
+          : currentConfig?.backupCodesRemaining || 0;
+
+      // Never persist plaintext TOTP secret or backup hashes in user profile doc; kept strictly in server vault
       await persistTwoFactorConfig(
         {
           ...(currentConfig || { enabled: true }),
           enabled: true,
           totpEnabled: true,
-          secret: setupData.secret,
-          backupCodeHashes: showNewBackups ? setupData.backupCodeHashes : existingHashes,
+          secret: "",
+          backupCodeHashes: [],
+          hasBackupCodes: remainingBackups > 0,
+          backupCodesRemaining: remainingBackups,
         },
         "2fa_enabled",
         "App autenticadora (TOTP) activada correctamente."
@@ -360,7 +389,7 @@ export function TwoFactorManager({
   };
 
   const confirmDisableTotp = async () => {
-    if (!currentConfig?.secret) return;
+    if (!totpOn) return;
     if (requiredByPolicy && activeMethods.length <= 1) {
       toast({
         title: "2FA requerido por política",
@@ -372,21 +401,20 @@ export function TwoFactorManager({
 
     setIsWorking(true);
     try {
+      const headers = await getBearerHeader();
       const res = await fetch("/api/security/totp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify({
-          action: "verify",
-          secret: currentConfig.secret,
+          action: "disable_totp",
           code: disableCode.trim(),
-          backupCodeHashes: currentConfig.backupCodeHashes || [],
         }),
       });
       const data = await res.json();
-      if (!data.valid) {
+      if (!res.ok || !data.ok) {
         toast({
           title: "Código inválido",
-          description: "Ingresá un código de tu app autenticadora o uno de respaldo.",
+          description: data.error || "Ingresá un código de tu app autenticadora o uno de respaldo.",
           variant: "destructive",
         });
         setIsWorking(false);
@@ -699,23 +727,38 @@ export function TwoFactorManager({
   // --- 5. Recovery Codes & Preferred Method ---
   const regenerateBackupCodes = async () => {
     if (!isAnyEnabled) return;
+    let verificationCode = "";
+    if (totpOn && typeof window !== "undefined") {
+      const prompted = window.prompt(
+        "Por seguridad, ingresá un código actual de 6 dígitos de tu app autenticadora para regenerar los códigos de recuperación:"
+      );
+      if (!prompted) return;
+      verificationCode = prompted.trim();
+    }
     setIsWorking(true);
     try {
+      const headers = await getBearerHeader();
       const res = await fetch("/api/security/totp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "regenerate_backup_codes" }),
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({
+          action: "regenerate_backup_codes",
+          code: verificationCode,
+          requireProof: totpOn,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !Array.isArray(data.backupCodes)) {
-        throw new Error("No se pudieron regenerar los códigos.");
+        throw new Error(data.error || "No se pudieron regenerar los códigos.");
       }
       const savedConfig = await saveAccountTwoFactorConfig({
         collectionName,
         userId,
         twoFactor: {
           ...(currentConfig || { enabled: true }),
-          backupCodeHashes: data.backupCodeHashes,
+          backupCodeHashes: [],
+          hasBackupCodes: true,
+          backupCodesRemaining: data.backupCodesRemaining ?? data.backupCodes.length,
         },
         syncSiblingCollections: true,
       });

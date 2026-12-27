@@ -362,7 +362,7 @@ export default function EmployeeCommunityPage() {
       const uploadedMedia = [...formData.media];
 
       for (const file of mediaFiles) {
-        const url = await uploadFileToStorage(file, `community/${Date.now()}_${file.name}`);
+        const url = await uploadFileToStorage(file, "community");
         uploadedMedia.push({
           url,
           type: file.type.startsWith("video/") ? "video" : "image",

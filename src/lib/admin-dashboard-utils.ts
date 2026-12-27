@@ -11,9 +11,9 @@ import type {
   PaymentMethod,
   Reservation,
   Seller,
+  ExtraCost,
   Tour,
   TourCategory,
-  TourCostItem,
 } from "./types";
 
 export type DashboardPeriod = "7d" | "30d" | "90d" | "year" | "all";
@@ -375,7 +375,7 @@ export function calculateTourSeatCapacity(
 }
 
 function sumCostItemsForCurrency(
-  items: TourCostItem[] | undefined,
+  items: ExtraCost[] | undefined,
   defaultCurrency: DashboardCurrency,
   targetCurrency: DashboardCurrency
 ): number {
@@ -388,6 +388,12 @@ function sumCostItemsForCurrency(
   }, 0);
 }
 
+interface LegacyCostEntry {
+  amount?: number;
+  currency?: string;
+  extraCost?: { amount?: number; currency?: string };
+}
+
 export function computeTourEstimatedCost(
   tour: Tour,
   targetCurrency: DashboardCurrency
@@ -397,43 +403,38 @@ export function computeTourEstimatedCost(
   const tourCurrency = getTourCurrency(tour);
   let total = 0;
 
-  if (costs.transport) {
-    const transportCurrency: DashboardCurrency =
-      costs.transport.currency === "USD" || costs.transport.currency === "ARS"
-        ? costs.transport.currency
-        : tourCurrency;
-    if (transportCurrency === targetCurrency) {
-      total += Math.max(0, Number(costs.transport.amount) || 0);
+  const addEntry = (entry: LegacyCostEntry | undefined, fallbackCurrency: DashboardCurrency) => {
+    if (!entry) return;
+    const entryCurrency: DashboardCurrency =
+      entry.currency === "USD" || entry.currency === "ARS"
+        ? entry.currency
+        : fallbackCurrency;
+    if (entryCurrency === targetCurrency) {
+      total += Math.max(0, Number(entry.amount) || 0);
     }
-    if (costs.transport.extraCost) {
+    if (entry.extraCost) {
       const extraCurr: DashboardCurrency =
-        costs.transport.extraCost.currency === "USD" ||
-        costs.transport.extraCost.currency === "ARS"
-          ? costs.transport.extraCost.currency
-          : transportCurrency;
+        entry.extraCost.currency === "USD" || entry.extraCost.currency === "ARS"
+          ? entry.extraCost.currency
+          : entryCurrency;
       if (extraCurr === targetCurrency) {
-        total += Math.max(0, Number(costs.transport.extraCost.amount) || 0);
+        total += Math.max(0, Number(entry.extraCost.amount) || 0);
       }
+    }
+  };
+
+  if (costs.transport) {
+    if (Array.isArray(costs.transport)) {
+      for (const item of costs.transport) {
+        addEntry(item as LegacyCostEntry, tourCurrency);
+      }
+    } else {
+      addEntry(costs.transport as unknown as LegacyCostEntry, tourCurrency);
     }
   }
 
   if (costs.hotel) {
-    const hotelCurrency: DashboardCurrency =
-      costs.hotel.currency === "USD" || costs.hotel.currency === "ARS"
-        ? costs.hotel.currency
-        : tourCurrency;
-    if (hotelCurrency === targetCurrency) {
-      total += Math.max(0, Number(costs.hotel.amount) || 0);
-    }
-    if (costs.hotel.extraCost) {
-      const extraCurr: DashboardCurrency =
-        costs.hotel.extraCost.currency === "USD" || costs.hotel.extraCost.currency === "ARS"
-          ? costs.hotel.extraCost.currency
-          : hotelCurrency;
-      if (extraCurr === targetCurrency) {
-        total += Math.max(0, Number(costs.hotel.extraCost.amount) || 0);
-      }
-    }
+    addEntry(costs.hotel as unknown as LegacyCostEntry, tourCurrency);
   }
 
   total += sumCostItemsForCurrency(costs.extras, tourCurrency, targetCurrency);
@@ -1051,18 +1052,34 @@ export function computeDashboardMetrics(input: DashboardInput): AdminDashboardSn
   let invoicesThisMonthCount = 0;
   let invoicesThisMonthTotal = 0;
   for (const inv of input.invoices ?? []) {
-    if (inv.status !== "emitida") continue;
-    const invDate = toSafeDate(inv.createdAt) ?? toSafeDate(inv.fechaComprobante);
+    const legacyInv = inv as ArcaInvoice & {
+      status?: string;
+      fechaComprobante?: string | Date;
+      importeTotal?: number;
+    };
+    const invStatus = String(legacyInv.status || "");
+    if (invStatus !== "authorized" && invStatus !== "emitida") continue;
+    const invDate =
+      toSafeDate(legacyInv.createdAt) ?? toSafeDate(legacyInv.fechaComprobante);
     if (invDate && invDate.getTime() >= monthStart.getTime()) {
       invoicesThisMonthCount += 1;
-      invoicesThisMonthTotal += Math.max(0, Number(inv.importeTotal) || 0);
+      invoicesThisMonthTotal += Math.max(
+        0,
+        Number(legacyInv.total ?? legacyInv.importeTotal) || 0
+      );
     }
   }
 
-  const arcaConfigured = Boolean(input.arcaSettings?.enabled && input.arcaSettings?.cuit);
+  const legacyArca = input.arcaSettings as
+    | (ArcaSettings & { enabled?: boolean; environment?: string })
+    | null
+    | undefined;
+  const arcaConfigured = Boolean(
+    legacyArca?.cuit && (legacyArca.enabled === undefined || legacyArca.enabled)
+  );
   const arcaEnvironment: "homologacion" | "produccion" | "unconfigured" = !arcaConfigured
     ? "unconfigured"
-    : input.arcaSettings?.environment === "produccion"
+    : legacyArca?.mode === "prod" || legacyArca?.environment === "produccion"
       ? "produccion"
       : "homologacion";
 
@@ -1076,7 +1093,8 @@ export function computeDashboardMetrics(input: DashboardInput): AdminDashboardSn
 
   const voteCounts = new Map<string, number>();
   for (const v of input.locationVotes ?? []) {
-    const label = v.location?.trim();
+    const legacyVote = v as LocationVote & { location?: string };
+    const label = (legacyVote.city || legacyVote.location || "").trim();
     if (!label) continue;
     voteCounts.set(label, (voteCounts.get(label) ?? 0) + 1);
   }

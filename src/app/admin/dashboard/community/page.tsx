@@ -527,7 +527,7 @@ export default function AdminCommunityPage() {
 
       for (const file of mediaFiles) {
         const isVideo = file.type.startsWith("video/");
-        const url = await uploadFileToStorage(file, `community/${Date.now()}_${file.name}`);
+        const url = await uploadFileToStorage(file, "community");
         uploadedMedia.push({ url, type: isVideo ? "video" : "image" });
       }
 

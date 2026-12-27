@@ -180,7 +180,13 @@ function ActionCenterContent() {
   }, [actionCode, mode]);
 
   const targetRedirectUrl = (() => {
-    if (continueUrl && continueUrl.startsWith('/') && !continueUrl.startsWith('//')) {
+    if (
+      continueUrl &&
+      continueUrl.startsWith('/') &&
+      !continueUrl.startsWith('//') &&
+      !continueUrl.startsWith('/\\') &&
+      !continueUrl.includes('\\')
+    ) {
       return continueUrl;
     }
     if (mode === 'verifyEmail') {

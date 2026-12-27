@@ -8,12 +8,21 @@ import {
   SOCIAL_STATE_COOKIE,
   type SocialOAuthProvider,
 } from "@/lib/social-oauth";
+import { requireAdminCaller } from "@/lib/server-auth";
 
 export const dynamic = "force-dynamic";
 
 const VALID_PROVIDERS = new Set<SocialOAuthProvider>(["meta", "youtube", "tiktok"]);
 
 export async function GET(request: NextRequest) {
+  const authResult = await requireAdminCaller(request);
+  if (!authResult.ok) {
+    return NextResponse.json(
+      { error: authResult.error },
+      { status: authResult.status, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const rawProvider = request.nextUrl.searchParams.get("provider") || "";
   if (!VALID_PROVIDERS.has(rawProvider as SocialOAuthProvider)) {
     return NextResponse.json(
@@ -55,8 +64,8 @@ export async function GET(request: NextRequest) {
 
   response.cookies.set(SOCIAL_STATE_COOKIE, nonce, {
     httpOnly: true,
-    secure: true,
-    sameSite: "none",
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
     path: SOCIAL_CALLBACK_PATH,
     maxAge: 60 * 10,
   });

@@ -1399,40 +1399,45 @@ function AuthPageContent() {
         return;
       }
 
-      // TOTP or Backup Recovery Code
+      // TOTP or Backup Recovery Code (verified strictly against server-side 2FA vault)
+      const idToken = await pending2FA.firebaseUser.getIdToken();
       const res = await fetch("/api/security/totp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           action: "verify",
-          secret: active2FAMethod === "totp" ? tf.secret || "" : "",
+          purpose: "login",
           code: totpInput.trim(),
-          backupCodeHashes: tf.backupCodeHashes || [],
         }),
       });
       const data = await res.json();
 
-      if (!data.valid) {
+      if (!res.ok || !data.valid) {
         await recordFailed2FA("Código 2FA inválido durante inicio de sesión.");
         toast({
           title: "Código inválido",
           description:
-            active2FAMethod === "backup"
+            data.error ||
+            (active2FAMethod === "backup"
               ? "Ese código de recuperación no es válido o ya fue utilizado."
-              : "Revisá tu app autenticadora o probá con otro método.",
+              : "Revisá tu app autenticadora o probá con otro método."),
           variant: "destructive",
         });
         setIsVerifying2FA(false);
         return;
       }
 
-      if (data.method === "backup" && typeof data.usedBackupIndex === "number") {
-        const nextHashes = (tf.backupCodeHashes || []).filter(
-          (_, idx) => idx !== data.usedBackupIndex
-        );
+      if (data.method === "backup") {
+        const remaining = typeof data.backupCodesRemaining === "number" ? data.backupCodesRemaining : 0;
         await completeTwoFactorLogin("código de recuperación", {
           ...tf,
-          backupCodeHashes: nextHashes,
+          secret: "",
+          backupCodeHashes: [],
+          hasBackupCodes: remaining > 0,
+          backupCodesRemaining: remaining,
         });
       } else {
         await completeTwoFactorLogin("app autenticadora");
@@ -1562,7 +1567,11 @@ function AuthPageContent() {
   if (pending2FA) {
     const tf = pending2FA.user.twoFactor;
     const primaryMethods = getActiveTwoFactorMethods(tf);
-    const hasBackupCodes = Boolean(tf?.backupCodeHashes && tf.backupCodeHashes.length > 0);
+    const hasBackupCodes = Boolean(
+      tf?.hasBackupCodes ||
+        (typeof tf?.backupCodesRemaining === "number" && tf.backupCodesRemaining > 0) ||
+        (tf?.backupCodeHashes && tf.backupCodeHashes.length > 0)
+    );
     const availableOptions: TwoFactorMethod[] = [
       ...primaryMethods,
       ...(hasBackupCodes ? (["backup"] as const) : []),

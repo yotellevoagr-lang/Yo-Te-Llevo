@@ -265,7 +265,7 @@ export function MobileAppShell() {
       if (isPublicCatalogConfigured()) {
         const catalog = await getPublicCatalog();
         if (catalog) {
-          fetchedTours = (catalog.tours || []) as Tour[];
+          fetchedTours = (catalog.tours || []) as unknown as Tour[];
           const wa =
             catalog.settings?.general?.mainWhatsappNumber ||
             catalog.settings?.general?.contact?.phone ||
@@ -470,7 +470,7 @@ export function MobileAppShell() {
               <div className="w-10 h-1 rounded-full bg-muted-foreground/30 mx-auto" />
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <ValiMascotSvg size={36} mood="happy" />
+                  <ValiMascotSvg size={36} mood="excited" />
                   <div className="min-w-0">
                     <h2 className="font-headline text-base text-foreground leading-tight">
                       Widgets de Inicio

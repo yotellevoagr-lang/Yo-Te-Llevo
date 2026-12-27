@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
+import { auth } from "@/lib/firebase";
 import { getDocumentById, saveDocument } from "@/lib/firestore-services";
 import {
   applySocialRaffleFilters,
@@ -325,12 +326,25 @@ export function SocialRaffleStudio({
   const [bonusNoteInput, setBonusNoteInput] = useState("Compartió en historias");
   const [bonusEntriesCount, setBonusEntriesCount] = useState<number>(1);
 
+  const getSocialAdminHeaders = useCallback(async (extra?: Record<string, string>) => {
+    const headers: Record<string, string> = { ...(extra || {}) };
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+    } catch {
+      // Fall through without auth header
+    }
+    return headers;
+  }, []);
+
   // Fetch OAuth connection status
   const fetchAuthStatus = useCallback(async () => {
     try {
+      const headers = await getSocialAdminHeaders();
       const res = await fetch("/api/social-auth/status", {
         credentials: "include",
         cache: "no-store",
+        headers,
       });
       if (!res.ok) return;
       const data = (await res.json()) as AuthStatusResponse;
@@ -497,9 +511,10 @@ export function SocialRaffleStudio({
       setLoadingPosts(true);
       setPostsError(null);
       try {
+        const headers = await getSocialAdminHeaders();
         const res = await fetch(
           `/api/social-auth/posts?platform=${encodeURIComponent(platform)}&accountId=${encodeURIComponent(accountId)}`,
-          { credentials: "include", cache: "no-store" }
+          { credentials: "include", cache: "no-store", headers }
         );
         const data = (await res.json()) as { posts?: LiveSocialPost[]; error?: string };
         if (!res.ok) {
@@ -514,7 +529,7 @@ export function SocialRaffleStudio({
         setLoadingPosts(false);
       }
     },
-    [livePostsByKey]
+    [getSocialAdminHeaders, livePostsByKey]
   );
 
   // Trigger live posts load whenever activePlatform + activeAccount changes
@@ -541,9 +556,10 @@ export function SocialRaffleStudio({
       setLoadingComments(true);
       setCommentsError(null);
       try {
+        const headers = await getSocialAdminHeaders();
         const res = await fetch(
           `/api/social-auth/comments?platform=${encodeURIComponent(post.platform)}&accountId=${encodeURIComponent(post.accountId)}&postId=${encodeURIComponent(post.id)}`,
-          { credentials: "include", cache: "no-store" }
+          { credentials: "include", cache: "no-store", headers }
         );
         const data = (await res.json()) as { comments?: SocialComment[]; error?: string };
         if (!res.ok) {
@@ -569,7 +585,7 @@ export function SocialRaffleStudio({
         setLoadingComments(false);
       }
     },
-    [toast]
+    [getSocialAdminHeaders, toast]
   );
 
   // Select a live publication from the connected account's feed
@@ -588,9 +604,11 @@ export function SocialRaffleStudio({
   const handleConnectProvider = async (provider: SocialOAuthProvider) => {
     setConnectingProvider(provider);
     try {
+      const headers = await getSocialAdminHeaders();
       const res = await fetch(`/api/social-auth/url?provider=${encodeURIComponent(provider)}`, {
         credentials: "include",
         cache: "no-store",
+        headers,
       });
       const data = (await res.json()) as {
         url?: string;
@@ -656,10 +674,11 @@ export function SocialRaffleStudio({
   const handleDisconnectProvider = async (provider: SocialOAuthProvider) => {
     setDisconnectingProvider(provider);
     try {
+      const headers = await getSocialAdminHeaders({ "Content-Type": "application/json" });
       const res = await fetch("/api/social-auth/logout", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ provider }),
       });
       if (!res.ok) throw new Error("No se pudo desconectar la cuenta.");
@@ -822,9 +841,10 @@ export function SocialRaffleStudio({
 
     setFetchingPreview(true);
     try {
+      const headers = await getSocialAdminHeaders({ "Content-Type": "application/json" });
       const res = await fetch("/api/social-preview", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ url: trimmed }),
       });
       const data = await res.json();

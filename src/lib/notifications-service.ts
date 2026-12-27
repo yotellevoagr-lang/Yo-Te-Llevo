@@ -164,16 +164,18 @@ export async function fetchManualNotifications(
       return rows;
     } catch {
       return manualNotifCache?.data ?? [];
-    } finally {
-      if (inFlightManualNotifFetch?.promise === promise) {
-        inFlightManualNotifFetch = null;
-      }
     }
   })();
 
   inFlightManualNotifFetch = { promise, maxItems: fetchLimit };
-  const result = await promise;
-  return result.slice(0, maxItems);
+  try {
+    const result = await promise;
+    return result.slice(0, maxItems);
+  } finally {
+    if (inFlightManualNotifFetch?.promise === promise) {
+      inFlightManualNotifFetch = null;
+    }
+  }
 }
 
 export async function publishManualNotification(

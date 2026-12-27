@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
-import { initializeApp, getApps, cert, App } from 'firebase-admin/app';
-import { getFirestore, Firestore } from 'firebase-admin/firestore';
+import type { Firestore } from 'firebase-admin/firestore';
+import { getFirebaseAdminDb } from '@/lib/firebase-admin';
+import { requireStaffCaller } from '@/lib/server-auth';
+import { checkServerRateLimit, getTrustedClientIp } from '@/lib/server-rate-limit';
+import { isSafeUiLinkUrl } from '@/lib/server-security-utils';
 import { getDisplayUrl } from '@/lib/utils';
 import {
   sanitizeChatHistoryForGemini,
@@ -30,25 +33,12 @@ function getValidGeminiApiKey(): string | null {
   return trimmed;
 }
 
-let adminApp: App | null = null;
 let adminDb: Firestore | null = null;
 
 function initializeFirebaseAdmin(): boolean {
-  if (adminApp && adminDb) return true;
-  try {
-    const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-    if (!serviceAccountKey) return false;
-    const serviceAccount = JSON.parse(serviceAccountKey);
-    if (getApps().length === 0) {
-      adminApp = initializeApp({ credential: cert(serviceAccount) });
-    } else {
-      adminApp = getApps()[0];
-    }
-    adminDb = getFirestore(adminApp);
-    return true;
-  } catch {
-    return false;
-  }
+  if (adminDb) return true;
+  adminDb = getFirebaseAdminDb();
+  return Boolean(adminDb);
 }
 
 interface TourData {
@@ -709,6 +699,24 @@ REGLAS IMPORTANTES PARA EL PANEL DE EMPLEADOS:
 
 export async function POST(request: NextRequest) {
   try {
+    const clientIp = getTrustedClientIp(request);
+    const rl = checkServerRateLimit({
+      key: `chat:${clientIp}`,
+      maxRequests: 25,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: 'Realizaste muchas consultas seguidas. Esperá unos minutos e intentá nuevamente.',
+          aiUnavailable: true,
+          fallbackMode: 'bot',
+          success: false,
+        },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const {
       messages,
@@ -756,12 +764,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const boundedMessages = messages.slice(-20).map((m) => ({
+      role: m?.role,
+      content: typeof m?.content === 'string' ? m.content.slice(0, 3000) : '',
+    }));
+
+    // Verify staff role before honoring elevated panel contexts (admin/employee)
+    let safePanel: 'client' | 'admin' | 'employee' = 'client';
+    if (panelContext === 'admin' || panelContext === 'employee') {
+      const staffAuth = await requireStaffCaller(request);
+      if (staffAuth.ok) {
+        if (panelContext === 'admin' && staffAuth.user.role === 'admin') {
+          safePanel = 'admin';
+        } else if (panelContext === 'employee' || staffAuth.user.role === 'employee') {
+          safePanel = 'employee';
+        }
+      }
+    }
+
     const apiKey = getValidGeminiApiKey();
     if (!apiKey) {
       return NextResponse.json(
         {
-          error:
-            'El asistente de IA requiere configurar la clave de API en el servidor (Settings > Secrets).',
+          error: 'El asistente de IA no está disponible en este momento.',
           aiUnavailable: true,
           fallbackMode: 'bot',
           success: false,
@@ -770,7 +795,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const contents = sanitizeChatHistoryForGemini(messages);
+    const contents = sanitizeChatHistoryForGemini(boundedMessages);
     if (contents.length === 0) {
       return NextResponse.json(
         { error: 'Escribí una consulta para poder ayudarte.', success: false },
@@ -848,6 +873,7 @@ export async function POST(request: NextRequest) {
     if (userContext?.name) userParts.push(`Nombre: ${userContext.name}`);
     if (userContext?.upcomingReservations && userContext.upcomingReservations.length > 0) {
       const resLines = userContext.upcomingReservations
+        .slice(0, 15)
         .map(
           (r) =>
             `  - ${r.destination} (${r.date}) | Estado: ${r.status} | Pago: ${r.paymentStatus}${
@@ -857,10 +883,10 @@ export async function POST(request: NextRequest) {
         .join('\n');
       userParts.push(`Reservas próximas propias:\n${resLines}`);
     } else if (userContext?.upcomingDestinations?.length) {
-      userParts.push(`Tiene reservado: ${userContext.upcomingDestinations.join(', ')}`);
+      userParts.push(`Tiene reservado: ${userContext.upcomingDestinations.slice(0, 10).join(', ')}`);
     }
     if (userContext?.pastDestinations?.length) {
-      userParts.push(`Viajes anteriores: ${userContext.pastDestinations.join(', ')}`);
+      userParts.push(`Viajes anteriores: ${userContext.pastDestinations.slice(0, 10).join(', ')}`);
     }
     if (travelerMemory && safePanel === 'client') {
       const memBits = [
@@ -876,9 +902,6 @@ export async function POST(request: NextRequest) {
       }
     }
     const userDataStr = userParts.length > 0 ? userParts.join('\n') : 'Visitante no autenticado.';
-
-    const safePanel: 'client' | 'admin' | 'employee' =
-      panelContext === 'admin' || panelContext === 'employee' ? panelContext : 'client';
 
     let staffSnapshotStr = 'Sin métricas cargadas todavía.';
     if (safePanel === 'admin' && staffSnapshot) {
@@ -1013,7 +1036,7 @@ export async function POST(request: NextRequest) {
       weather = await getWeatherOpenMeteo(parsed.weatherDestination);
     }
 
-    let links = null;
+    let links: Array<{ text: string; url: string; icon?: string }> | null = null;
     if (parsed.action === 'showContact' && contactInfo) {
       links = [];
       if (contactInfo.whatsapp) {
@@ -1031,23 +1054,28 @@ export async function POST(request: NextRequest) {
       if (contactInfo.email) {
         links.push({ text: contactInfo.email, url: `mailto:${contactInfo.email}`, icon: 'email' });
       }
-      if (contactInfo.instagram) {
+      if (contactInfo.instagram && isSafeUiLinkUrl(contactInfo.instagram)) {
         links.push({ text: 'Instagram', url: contactInfo.instagram, icon: 'instagram' });
       }
-      if (contactInfo.facebook) {
+      if (contactInfo.facebook && isSafeUiLinkUrl(contactInfo.facebook)) {
         links.push({ text: 'Facebook', url: contactInfo.facebook, icon: 'facebook' });
       }
-      if (contactInfo.address && contactInfo.addressLink) {
+      if (contactInfo.address && contactInfo.addressLink && isSafeUiLinkUrl(contactInfo.addressLink)) {
         links.push({ text: contactInfo.address, url: contactInfo.addressLink, icon: 'map' });
       }
     } else if (Array.isArray(parsed.links) && parsed.links.length > 0) {
-      links =
-        safePanel === 'employee'
-          ? parsed.links.filter(
-              (item: { url?: string }) =>
-                typeof item?.url === 'string' && !item.url.trim().toLowerCase().startsWith('/admin')
-            )
-          : parsed.links;
+      links = parsed.links
+        .filter((item: { url?: string }) => typeof item?.url === 'string' && isSafeUiLinkUrl(item.url))
+        .filter((item: { url?: string }) => {
+          const u = String(item.url || '').trim().toLowerCase();
+          if (safePanel === 'client') {
+            return !u.startsWith('/admin') && !u.startsWith('/employee');
+          }
+          if (safePanel === 'employee') {
+            return !u.startsWith('/admin');
+          }
+          return true;
+        });
     }
 
     const finalMessage = sanitizeAssistantOutput(parsed.message);
@@ -1069,16 +1097,13 @@ export async function POST(request: NextRequest) {
     const rawMsg = String(error?.message || '');
 
     let userFriendlyError = 'No pudimos conectar con el asistente en este momento. Intentá nuevamente en unos segundos.';
-    let httpStatus = 500;
 
     if (status === 400 || status === 403 || rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED')) {
       userFriendlyError =
-        'La clave de API del asistente no es válida o no tiene permisos. Verificala en Settings > Secrets.';
-      httpStatus = 403;
+        'El asistente de IA no está disponible temporalmente. Intentá nuevamente más tarde.';
     } else if (status === 429 || rawMsg.includes('RESOURCE_EXHAUSTED')) {
       userFriendlyError =
         'El asistente alcanzó el límite temporal de consultas. Esperá unos instantes e intentá de nuevo.';
-      httpStatus = 429;
     }
 
     return NextResponse.json(

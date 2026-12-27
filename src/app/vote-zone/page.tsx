@@ -111,8 +111,14 @@ export default function VoteZonePage() {
   }, []);
 
   useEffect(() => {
-    if (user?.displayName && !voterName) {
-      setVoterName(user.displayName);
+    const profileName =
+      user && "fullName" in user
+        ? user.fullName
+        : user && "name" in user
+          ? user.name
+          : "";
+    if (profileName && !voterName) {
+      setVoterName(profileName);
     }
   }, [user, voterName]);
 

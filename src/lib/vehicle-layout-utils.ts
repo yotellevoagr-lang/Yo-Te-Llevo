@@ -750,7 +750,8 @@ export const VEHICLE_TEMPLATES: VehicleTemplate[] = [
           { type: 'seat', number: c.n++, section: 'semicama' },
           { type: 'seat', number: c.n++, section: 'semicama' },
           { type: 'seat', number: c.n++, section: 'semicama' },
-        ].concat([{ type: 'equipaje' }]),
+          { type: 'equipaje' },
+        ],
       ];
       // Adjust last row to 3 seats + 1 empty/equipaje -> wait: 3*4 + 3 = 15 seats!
       return {

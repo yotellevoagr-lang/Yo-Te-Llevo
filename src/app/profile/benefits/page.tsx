@@ -124,7 +124,7 @@ export default function MyBenefitsPage() {
         (r) =>
           Array.isArray(r.passengerIds) &&
           r.passengerIds.includes(user.id) &&
-          r.status !== "Cancelado"
+          String(r.status) !== "Cancelado"
       );
       setUserTripsCount(tripsForUser.length);
     } catch (error) {

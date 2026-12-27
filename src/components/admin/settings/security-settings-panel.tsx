@@ -177,13 +177,18 @@ export function SecuritySettingsPanel({
     }
     setIsSavingPin(true);
     try {
+      const { auth } = await import("@/lib/firebase");
+      const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
       const res = await fetch("/api/security/totp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
         body: JSON.stringify({ action: "hash_pin", pin: pinDraft }),
       });
       const data = await res.json();
-      if (!res.ok || !data.pinHash) {
+      if (!res.ok || (!data.pinHash && !data.pinConfigured)) {
         throw new Error(data.error || "No se pudo proteger el PIN.");
       }
 
@@ -192,12 +197,12 @@ export function SecuritySettingsPanel({
         admin: {
           ...policies.admin,
           actionPinEnabled: true,
-          actionPinHash: data.pinHash,
+          actionPinHash: "",
         },
         employees: policies.employees,
         clients: policies.clients,
       };
-      updateAdminPolicy({ actionPinEnabled: true, actionPinHash: data.pinHash });
+      updateAdminPolicy({ actionPinEnabled: true, actionPinHash: "" });
       await onSavePolicies(nextPolicies);
       await recordSecurityEvent({
         role: "admin",

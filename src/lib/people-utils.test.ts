@@ -26,6 +26,7 @@ function makePassenger(overrides: Partial<Passenger> = {}): Passenger {
     dni: "30111222",
     phone: "1155551234",
     nationality: "Argentina",
+    province: "Buenos Aires",
     tierId: "adulto",
     family: "Familia Pérez",
     ...overrides,
@@ -62,7 +63,7 @@ describe("people-utils date safety & pagination", () => {
 describe("people-utils passenger filtering & grouping", () => {
   const list: Passenger[] = [
     makePassenger({ id: "p1", fullName: "Ana Gómez", dni: "30.111.222", family: "Familia Gómez", email: "ana@test.com" }),
-    makePassenger({ id: "p2", fullName: "Carlos Gómez", dni: "30111222", family: "Familia Gómez", phone: "" }),
+    makePassenger({ id: "p2", fullName: "Carlos Gómez", dni: "30111222", family: "Familia Gómez", phone: "", province: "" }),
     makePassenger({ id: "p3", fullName: "Lucía Díaz", dni: "40999888", family: "", suspended: true, dietaryOrMedicalNotes: "Celíaca" }),
   ];
 

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import dynamic from "next/dynamic";
+import { auth } from "@/lib/firebase";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -485,6 +486,19 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
         });
     };
 
+    const getArcaAuthHeaders = async (extra?: Record<string, string>): Promise<Record<string, string>> => {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) {
+            throw new Error("Tu sesión administrativa expiró. Volvé a iniciar sesión para operar con ARCA.");
+        }
+        const idToken = await currentUser.getIdToken();
+        return {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+            ...(extra || {}),
+        };
+    };
+
     const handleCheckNextNumber = async () => {
         if (!emitterCuitCheck.valid) {
             toast({ title: "CUIT inválido", description: emitterCuitCheck.reason, variant: "destructive" });
@@ -492,9 +506,10 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
         }
         setLoadingNextNumber(true);
         try {
+            const headers = await getArcaAuthHeaders();
             const res = await fetch("/api/arca/last-voucher", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers,
                 body: JSON.stringify({
                     mode: settings.mode || "homo",
                     cuit: settings.cuit,
@@ -563,11 +578,13 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
                 })),
                 tributos,
                 associatedVoucher,
+                reservationId: linkedReservationId || undefined,
             };
 
+            const headers = await getArcaAuthHeaders();
             const res = await fetch("/api/arca/invoice", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers,
                 body: JSON.stringify(payload),
             });
             const data = await res.json();
@@ -686,9 +703,10 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
         setTestingConn(true);
         setTestResult(null);
         try {
+            const headers = await getArcaAuthHeaders();
             const res = await fetch("/api/arca/test-connection", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers,
                 body: JSON.stringify({ mode: settings.mode || "homo", forceRefresh }),
             });
             const data = await res.json();
@@ -711,9 +729,10 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
         }
         setLoadingPos(true);
         try {
+            const headers = await getArcaAuthHeaders();
             const res = await fetch("/api/arca/points-of-sale", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers,
                 body: JSON.stringify({ mode: settings.mode || "homo", cuit: settings.cuit }),
             });
             const data = await res.json();
@@ -735,9 +754,10 @@ export function BillingWorkspace({ initialTab = "new", initialDemoData }: Billin
         setConsultResult(null);
         setConsultError(null);
         try {
+            const headers = await getArcaAuthHeaders();
             const res = await fetch("/api/arca/consult", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers,
                 body: JSON.stringify({
                     mode: settings.mode || "homo",
                     cuit: settings.cuit,

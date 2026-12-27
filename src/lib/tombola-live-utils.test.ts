@@ -68,7 +68,7 @@ test("sanitizeLiveBroadcastState enforces compact bounds on sampleBalls, winners
     sampleBalls: Array.from({ length: 100 }, (_, i) => ({
       ticketNumber: i + 1,
       passengerName: `User ${i + 1}`,
-      colorIndex: i % 8,
+      color: "#E95289",
     })),
     winners: Array.from({ length: 50 }, (_, i) => ({
       order: i + 1,

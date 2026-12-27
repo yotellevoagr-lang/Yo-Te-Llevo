@@ -109,8 +109,8 @@ export default function ClientRafflesPage() {
   const [customNoteByRaffle, setCustomNoteByRaffle] = useState<Record<string, string>>({});
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
 
-  const passengerProfile = user as (Passenger & { uid?: string; name?: string }) | null;
-  const userId = user?.uid || passengerProfile?.id || "";
+  const passengerProfile = user as (Passenger & { uid?: string; name?: string; displayName?: string }) | null;
+  const userId = passengerProfile?.uid || passengerProfile?.id || "";
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -311,7 +311,7 @@ export default function ClientRafflesPage() {
       const displayName =
         passengerProfile?.fullName ||
         passengerProfile?.name ||
-        user?.displayName ||
+        passengerProfile?.displayName ||
         user?.email?.split("@")[0] ||
         "Viajero";
 

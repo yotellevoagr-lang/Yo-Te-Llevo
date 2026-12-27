@@ -963,6 +963,96 @@ export function sanitizeTravelPointsConfig(
   };
 }
 
+export function sanitizeSafePublicUrl(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const trimmed = v.trim();
+  if (!trimmed || trimmed.length > 2048) return undefined;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return trimmed;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export function sanitizePublicTombolaLive(
+  raw: Record<string, any> | null | undefined
+): LiveBroadcastState | null {
+  if (!raw || typeof raw !== "object" || !raw.streamId) return null;
+  const status =
+    raw.status === "lobby" || raw.status === "spinning" || raw.status === "revealed" || raw.status === "ended"
+      ? raw.status
+      : "idle";
+  const streamId = String(raw.streamId).trim().slice(0, 80);
+  if (!streamId) return null;
+
+  const visualBalls = Array.isArray(raw.visualBalls)
+    ? raw.visualBalls
+        .slice(0, 60)
+        .filter((b: any) => b && typeof b === "object")
+        .map((b: any) => ({
+          ticketNumber: Math.max(0, Number(b.ticketNumber) || 0),
+          passengerName: String(b.passengerName || "Participante").slice(0, 80),
+          color: typeof b.color === "string" ? b.color.slice(0, 32) : "#E95289",
+        }))
+    : [];
+
+  const winners = Array.isArray(raw.winners)
+    ? raw.winners
+        .slice(0, 20)
+        .filter((w: any) => w && typeof w === "object")
+        .map((w: any, idx: number) => ({
+          rank: Math.max(1, Number(w.rank) || idx + 1),
+          ticketNumber: Math.max(0, Number(w.ticketNumber) || 0),
+          passengerName: String(w.passengerName || "Ganador").slice(0, 80),
+          ...(asOptionalString(w.passengerDniMasked)
+            ? { passengerDniMasked: String(w.passengerDniMasked).slice(0, 24) }
+            : {}),
+          prizeLabel: String(w.prizeLabel || "").slice(0, 120),
+          verificationHash: String(w.verificationHash || "").slice(0, 128),
+          isAlternate: Boolean(w.isAlternate),
+        }))
+    : [];
+
+  const safeLogoUrl = sanitizeSafePublicUrl(raw.siteLogoUrl);
+  const safePrizeImg = sanitizeSafePublicUrl(raw.prizeImageUrl);
+
+  return {
+    streamId,
+    status,
+    mode: raw.mode === "social" ? "social" : "platform",
+    raffleId: String(raw.raffleId || "").slice(0, 80),
+    raffleTitle: String(raw.raffleTitle || "").slice(0, 140),
+    prizeName: String(raw.prizeName || "").slice(0, 140),
+    ...(safePrizeImg ? { prizeImageUrl: safePrizeImg } : {}),
+    ...(safeLogoUrl ? { siteLogoUrl: safeLogoUrl } : {}),
+    accentColor: asOptionalString(raw.accentColor)?.slice(0, 32) || "#E95289",
+    totalParticipants: Math.max(0, Number(raw.totalParticipants) || 0),
+    totalTickets: Math.max(0, Number(raw.totalTickets) || 0),
+    visualBalls,
+    ...(raw.startedAt ? { startedAt: toIsoStringSafe(raw.startedAt) } : {}),
+    ...(raw.spinStartedAt ? { spinStartedAt: toIsoStringSafe(raw.spinStartedAt) } : {}),
+    ...(asOptionalNumber(raw.spinDurationMs) !== undefined
+      ? { spinDurationMs: Math.min(60_000, Math.max(500, asOptionalNumber(raw.spinDurationMs)!)) }
+      : {}),
+    ...(asOptionalNumber(raw.currentStepIndex) !== undefined
+      ? { currentStepIndex: Math.max(0, asOptionalNumber(raw.currentStepIndex)!) }
+      : {}),
+    ...(asOptionalNumber(raw.totalWinnersPlanned) !== undefined
+      ? { totalWinnersPlanned: Math.max(1, asOptionalNumber(raw.totalWinnersPlanned)!) }
+      : {}),
+    winners,
+    ...(asOptionalString(raw.drawVerificationCode)
+      ? { drawVerificationCode: String(raw.drawVerificationCode).slice(0, 64) }
+      : {}),
+    updatedAt: toIsoStringSafe(raw.updatedAt),
+  } as unknown as LiveBroadcastState;
+}
+
 export function sanitizePublicLayouts(
   raw: Record<string, any> | null | undefined
 ): Record<LayoutCategory, Record<string, CustomLayoutConfig>> | null {
@@ -970,7 +1060,18 @@ export function sanitizePublicLayouts(
   const result: Record<string, Record<string, CustomLayoutConfig>> = {};
   for (const category of ["vehicles", "airplanes", "cruises"] as const) {
     if (raw[category] && typeof raw[category] === "object") {
-      result[category] = raw[category];
+      const cleanCat: Record<string, CustomLayoutConfig> = {};
+      for (const [key, cfg] of Object.entries(raw[category] as Record<string, any>)) {
+        if (!cfg || typeof cfg !== "object" || typeof cfg.name !== "string") continue;
+        cleanCat[key] = {
+          name: String(cfg.name).slice(0, 100),
+          capacity: Math.max(0, Number(cfg.capacity) || 0),
+          layout: cfg.layout,
+        };
+      }
+      if (Object.keys(cleanCat).length > 0) {
+        result[category] = cleanCat;
+      }
     }
   }
   return Object.keys(result).length > 0
@@ -987,6 +1088,8 @@ export function sanitizePublicNotification(
   const title = typeof raw.title === "string" ? raw.title.trim() : "";
   if (!id || !title) return null;
 
+  const safeHref = sanitizeSafePublicUrl(raw.href);
+
   return {
     id,
     target: raw.target,
@@ -994,11 +1097,83 @@ export function sanitizePublicNotification(
     priority: raw.priority === "urgent" || raw.priority === "important" ? raw.priority : "info",
     title,
     description: String(raw.description || ""),
-    ...(asOptionalString(raw.href) ? { href: raw.href } : {}),
+    ...(safeHref ? { href: safeHref } : {}),
     ...(asOptionalString(raw.actionLabel) ? { actionLabel: raw.actionLabel } : {}),
     createdAt: toIsoStringSafe(raw.createdAt),
     ...(raw.expiresAt ? { expiresAt: toIsoStringSafe(raw.expiresAt) } : {}),
   };
+}
+
+/**
+ * Validates that a built `PublicCatalogSnapshot` is structurally complete,
+ * free of private/secret keys, and safe to upload to Cloudflare R2.
+ */
+export function validatePublicCatalogSnapshot(
+  snapshot: PublicCatalogSnapshot,
+  options?: { requireGeneralSettings?: boolean }
+): { ok: true } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+
+  if (!snapshot || typeof snapshot !== "object") {
+    return { ok: false, errors: ["Snapshot nulo o inválido."] };
+  }
+  if (snapshot.version !== PUBLIC_CATALOG_SCHEMA_VERSION) {
+    errors.push(`Versión de esquema inválida: ${String(snapshot.version)}`);
+  }
+  if (!snapshot.generatedAt || Number.isNaN(new Date(snapshot.generatedAt).getTime())) {
+    errors.push("Timestamp generatedAt inválido.");
+  }
+
+  const requiredArrays: Array<keyof PublicCatalogSnapshot> = [
+    "tours",
+    "flyers",
+    "boardingPoints",
+    "pensions",
+    "roomTypes",
+    "chatbotFlows",
+    "communityPosts",
+    "benefits",
+    "raffles",
+    "notifications",
+  ];
+  for (const key of requiredArrays) {
+    if (!Array.isArray(snapshot[key])) {
+      errors.push(`La sección '${String(key)}' no es un arreglo válido.`);
+    }
+  }
+
+  if (!snapshot.settings || typeof snapshot.settings !== "object") {
+    errors.push("Falta el objeto settings en el snapshot.");
+  } else if (options?.requireGeneralSettings && !snapshot.settings.general) {
+    errors.push("Falta settings.general en el catálogo público (posible fallo de lectura).");
+  }
+
+  // Defense-in-depth: verify no forbidden private keys leaked anywhere into the serialized JSON
+  const serialized = JSON.stringify(snapshot);
+  const forbiddenFragments = [
+    '"actionPinHash"',
+    '"allowedAdminEmails"',
+    '"authorizedDevices"',
+    '"employeeTierPermissions"',
+    '"twoFactor"',
+    '"fixedSalary"',
+    '"drawSeed"',
+    '"selectedPassengerIds"',
+    '"ARCA_PRIVATE_KEY"',
+    '"R2_SECRET_ACCESS_KEY"',
+  ];
+  for (const frag of forbiddenFragments) {
+    if (serialized.includes(frag)) {
+      errors.push(`Se detectó un campo privado prohibido en el catálogo: ${frag}`);
+    }
+  }
+
+  const sizeBytes = Buffer.byteLength(serialized, "utf8");
+  if (sizeBytes > 15 * 1024 * 1024) {
+    errors.push(`El catálogo excede el tamaño máximo permitido (${sizeBytes} bytes).`);
+  }
+
+  return errors.length === 0 ? { ok: true } : { ok: false, errors };
 }
 
 /**
@@ -1063,10 +1238,7 @@ export function buildPublicCatalogSnapshot(input: RawPublicCatalogInput): Public
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 25);
 
-  const tombolaLive =
-    input.tombolaLive && typeof input.tombolaLive === "object" && input.tombolaLive.streamId
-      ? (input.tombolaLive as LiveBroadcastState)
-      : null;
+  const tombolaLive = sanitizePublicTombolaLive(input.tombolaLive);
 
   return {
     version: PUBLIC_CATALOG_SCHEMA_VERSION,

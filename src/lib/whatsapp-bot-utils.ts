@@ -142,8 +142,8 @@ export function verifyMetaSignature(
   appSecret: string | undefined
 ): boolean {
   if (!appSecret || !appSecret.trim()) {
-    // App secret is optional; caller decides whether to enforce when set
-    return true;
+    // Fail-closed: never accept unsigned webhooks when secret is missing
+    return false;
   }
   if (!signatureHeader || !signatureHeader.startsWith("sha256=")) {
     return false;

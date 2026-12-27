@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseSocialPostUrl } from "@/lib/social-raffle-utils";
+import { requireAdminCaller } from "@/lib/server-auth";
+import { checkServerRateLimit } from "@/lib/server-rate-limit";
+import {
+  readBoundedResponseBuffer,
+  validateSafeOutboundHttpsUrl,
+} from "@/lib/server-security-utils";
 
-const ALLOWED_HOSTS = new Set([
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const ALLOWED_SOCIAL_HOSTS = [
   "instagram.com",
   "www.instagram.com",
   "m.instagram.com",
@@ -19,7 +28,9 @@ const ALLOWED_HOSTS = new Set([
   "www.youtube.com",
   "m.youtube.com",
   "youtu.be",
-]);
+] as const;
+
+const MAX_HTML_BYTES = 160 * 1024; // 160 KB cap before text decoding
 
 function decodeHtmlEntities(input: string): string {
   return input
@@ -46,6 +57,23 @@ function extractMetaTag(html: string, key: string): string | undefined {
 }
 
 export async function POST(req: NextRequest) {
+  const adminRes = await requireAdminCaller(req);
+  if (!adminRes.ok) {
+    return NextResponse.json({ error: adminRes.error }, { status: adminRes.status });
+  }
+
+  const rate = checkServerRateLimit({
+    key: `social_preview:${adminRes.user.uid}`,
+    maxRequests: 20,
+    windowMs: 60_000,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: `Demasiadas solicitudes. Esperá ${rate.retryAfterSec}s.` },
+      { status: 429 }
+    );
+  }
+
   try {
     const body = await req.json().catch(() => ({}));
     const rawUrl = typeof body?.url === "string" ? body.url.trim() : "";
@@ -68,18 +96,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let safeUrl: URL;
-    try {
-      safeUrl = new URL(parsed.canonicalUrl);
-    } catch {
-      return NextResponse.json({ error: "URL inválida." }, { status: 400 });
-    }
-
-    if (
-      (safeUrl.protocol !== "https:" && safeUrl.protocol !== "http:") ||
-      !ALLOWED_HOSTS.has(safeUrl.hostname.toLowerCase())
-    ) {
-      return NextResponse.json({ error: "Dominio no permitido." }, { status: 400 });
+    const httpsCanonical = parsed.canonicalUrl.replace(/^http:\/\//i, "https://");
+    const safeCheck = await validateSafeOutboundHttpsUrl(httpsCanonical, {
+      allowedHosts: ALLOWED_SOCIAL_HOSTS,
+      resolveDns: true,
+    });
+    if (!safeCheck.ok) {
+      return NextResponse.json({ error: safeCheck.reason }, { status: 400 });
     }
 
     let title = "";
@@ -92,65 +115,70 @@ export async function POST(req: NextRequest) {
     const timeout = setTimeout(() => controller.abort(), 5000);
 
     try {
-      // YouTube oEmbed (fast & reliable)
       if (parsed.platform === "youtube") {
         const oembedRes = await fetch(
-          `https://www.youtube.com/oembed?url=${encodeURIComponent(parsed.canonicalUrl)}&format=json`,
-          { signal: controller.signal }
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(safeCheck.url.toString())}&format=json`,
+          { signal: controller.signal, redirect: "manual" }
         );
         if (oembedRes.ok) {
           const data = await oembedRes.json();
-          title = data.title || "";
-          authorName = data.author_name || "";
-          thumbnailUrl = data.thumbnail_url || "";
+          title = String(data.title || "").slice(0, 200);
+          authorName = String(data.author_name || "").slice(0, 100);
+          thumbnailUrl =
+            typeof data.thumbnail_url === "string" && data.thumbnail_url.startsWith("https://")
+              ? data.thumbnail_url
+              : "";
           metadataFetched = true;
         }
       } else if (parsed.platform === "tiktok") {
         const oembedRes = await fetch(
-          `https://www.tiktok.com/oembed?url=${encodeURIComponent(parsed.canonicalUrl)}`,
-          { signal: controller.signal }
+          `https://www.tiktok.com/oembed?url=${encodeURIComponent(safeCheck.url.toString())}`,
+          { signal: controller.signal, redirect: "manual" }
         );
         if (oembedRes.ok) {
           const data = await oembedRes.json();
-          title = data.title || "";
-          authorName = data.author_name || "";
-          thumbnailUrl = data.thumbnail_url || "";
+          title = String(data.title || "").slice(0, 200);
+          authorName = String(data.author_name || "").slice(0, 100);
+          thumbnailUrl =
+            typeof data.thumbnail_url === "string" && data.thumbnail_url.startsWith("https://")
+              ? data.thumbnail_url
+              : "";
           metadataFetched = true;
         }
       } else {
-        // Instagram / Facebook OpenGraph fallback (public posts often return og:title/og:image)
-        const htmlRes = await fetch(parsed.canonicalUrl, {
+        // Strict no-redirect fetch + bounded response read (prevents SSRF redirects & memory DoS)
+        const htmlRes = await fetch(safeCheck.url.toString(), {
           signal: controller.signal,
           headers: {
-            "User-Agent":
-              "Mozilla/5.0 (compatible; SocialPreviewBot/1.0; +https://yotelleveo.app)",
+            "User-Agent": "Mozilla/5.0 (compatible; SocialPreviewBot/1.0; +https://yotellevo.cc)",
             Accept: "text/html,application/xhtml+xml",
             "Accept-Language": "es-AR,es;q=0.9,en;q=0.8",
           },
-          redirect: "follow",
+          redirect: "manual",
         });
 
         if (htmlRes.ok) {
-          const html = (await htmlRes.text()).slice(0, 120_000);
+          const bounded = await readBoundedResponseBuffer(htmlRes, MAX_HTML_BYTES);
+          const html = bounded.ok ? bounded.buffer.toString("utf8") : "";
           const ogTitle = extractMetaTag(html, "og:title");
           const ogDesc = extractMetaTag(html, "og:description");
           const ogImage = extractMetaTag(html, "og:image");
           if (ogTitle && !/login|iniciar sesi[oó]n/i.test(ogTitle)) {
-            title = ogTitle;
+            title = ogTitle.slice(0, 200);
             metadataFetched = true;
           }
           if (ogDesc) {
-            caption = ogDesc;
+            caption = ogDesc.slice(0, 600);
             metadataFetched = true;
           }
-          if (ogImage && ogImage.startsWith("http")) {
+          if (ogImage && ogImage.startsWith("https://")) {
             thumbnailUrl = ogImage;
             metadataFetched = true;
           }
         }
       }
     } catch {
-      // Graceful fallback: return parsed canonical URL & embed URL even if social host rate-limits server fetch
+      // Graceful fallback
     } finally {
       clearTimeout(timeout);
     }
@@ -164,20 +192,23 @@ export async function POST(req: NextRequest) {
             ? "Video de TikTok"
             : "Video de YouTube";
 
-    return NextResponse.json({
-      platform: parsed.platform,
-      canonicalUrl: parsed.canonicalUrl,
-      embedUrl: parsed.embedUrl,
-      postId: parsed.postId,
-      postKind: parsed.postKind,
-      title: title || fallbackTitle,
-      caption: caption || "",
-      authorName: authorName || "",
-      thumbnailUrl: thumbnailUrl || "",
-      metadataFetched,
-    });
+    return NextResponse.json(
+      {
+        platform: parsed.platform,
+        canonicalUrl: safeCheck.url.toString(),
+        embedUrl: parsed.embedUrl,
+        postId: parsed.postId,
+        postKind: parsed.postKind,
+        title: title || fallbackTitle,
+        caption: caption || "",
+        authorName: authorName || "",
+        thumbnailUrl: thumbnailUrl || "",
+        metadataFetched,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
-    console.error("[api/social-preview] Error:", error);
+    console.error("[api/social-preview] Error:", error instanceof Error ? error.message : String(error));
     return NextResponse.json(
       { error: "No se pudo procesar el enlace de la publicación." },
       { status: 500 }

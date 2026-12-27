@@ -1,7 +1,9 @@
 import { NextRequest } from "next/server";
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
-import { initializeApp, getApps, cert, App } from "firebase-admin/app";
-import { getFirestore, Firestore } from "firebase-admin/firestore";
+import type { Firestore } from "firebase-admin/firestore";
+import { getFirebaseAdminDb } from "@/lib/firebase-admin";
+import { requireStaffCaller } from "@/lib/server-auth";
+import { resolveSafeAppOrigin } from "@/lib/server-security-utils";
 import { isTourUpcomingArgentina, sanitizeAssistantOutput } from "@/lib/chat-utils";
 import type { WhatsAppApiConfig } from "@/lib/types";
 import {
@@ -172,43 +174,21 @@ export function getWhatsAppEnvStatus(): WhatsAppEnvStatus {
     hasGeminiKey,
     graphApiVersion: GRAPH_API_VERSION,
     webhookPath: "/api/whatsapp",
-    ready: hasApiToken && hasPhoneNumberId && hasVerifyToken,
+    ready: hasApiToken && hasPhoneNumberId && hasVerifyToken && hasAppSecret,
   };
 }
 
 export function resolveAppOrigin(request: NextRequest): string {
-  const configured = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "").trim();
-  if (configured && /^https?:\/\/[^/\s]+/i.test(configured)) {
-    return configured.replace(/\/+$/, "");
-  }
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
-  if (forwardedHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(forwardedHost)) {
-    return `${forwardedProto}://${forwardedHost}`.replace(/\/+$/, "");
-  }
-  return request.nextUrl.origin.replace(/\/+$/, "");
+  return resolveSafeAppOrigin(request);
 }
 
 // --- Firebase Admin / Firestore REST Catalog Loader ---
-let adminApp: App | null = null;
 let adminDb: Firestore | null = null;
 
 function initializeFirebaseAdmin(): boolean {
-  if (adminApp && adminDb) return true;
-  try {
-    const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-    if (!serviceAccountKey) return false;
-    const serviceAccount = JSON.parse(serviceAccountKey);
-    if (getApps().length === 0) {
-      adminApp = initializeApp({ credential: cert(serviceAccount) });
-    } else {
-      adminApp = getApps()[0];
-    }
-    adminDb = getFirestore(adminApp);
-    return true;
-  } catch {
-    return false;
-  }
+  if (adminDb) return true;
+  adminDb = getFirebaseAdminDb();
+  return Boolean(adminDb);
 }
 
 function getFirebaseProjectId(): string {
@@ -463,75 +443,16 @@ export async function loadWhatsAppCatalogAndSettings(options?: {
 export async function verifyStaffBearerToken(
   request: NextRequest
 ): Promise<StaffAuthResult> {
-  const authHeader = request.headers.get("authorization") || "";
-  if (!authHeader.startsWith("Bearer ")) {
-    return { ok: false, reason: "Falta el token de autenticación." };
+  const result = await requireStaffCaller(request);
+  if (!result.ok) {
+    return { ok: false, reason: result.error };
   }
-  const idToken = authHeader.slice("Bearer ".length).trim();
-  if (!idToken || idToken.length < 20) {
-    return { ok: false, reason: "Token de autenticación inválido." };
-  }
-
-  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
-  if (!apiKey) {
-    return { ok: false, reason: "Falta configuración de Firebase Auth en el servidor." };
-  }
-
-  try {
-    const lookupRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(6000),
-      }
-    );
-    if (!lookupRes.ok) {
-      return { ok: false, reason: "Sesión expirada o token inválido." };
-    }
-    const lookupData = await lookupRes.json();
-    const user = lookupData?.users?.[0];
-    const uid = user?.localId as string | undefined;
-    const email = user?.email as string | undefined;
-    if (!uid) {
-      return { ok: false, reason: "No se pudo identificar el usuario." };
-    }
-
-    const projectId = getFirebaseProjectId();
-    const safeUid = encodeURIComponent(uid);
-
-    // Check admin/{uid} first using the user's own Firebase ID token
-    const adminCheck = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/admin/${safeUid}`,
-      {
-        headers: { Authorization: `Bearer ${idToken}` },
-        cache: "no-store",
-        signal: AbortSignal.timeout(5000),
-      }
-    );
-    if (adminCheck.ok) {
-      return { ok: true, uid, email, role: "admin" };
-    }
-
-    // Check employees/{uid}
-    const empCheck = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/employees/${safeUid}`,
-      {
-        headers: { Authorization: `Bearer ${idToken}` },
-        cache: "no-store",
-        signal: AbortSignal.timeout(5000),
-      }
-    );
-    if (empCheck.ok) {
-      return { ok: true, uid, email, role: "employee" };
-    }
-
-    return { ok: false, reason: "Acceso restringido a personal autorizado." };
-  } catch {
-    return { ok: false, reason: "No se pudo verificar la sesión del usuario." };
-  }
+  return {
+    ok: true,
+    uid: result.user.uid,
+    email: result.user.email,
+    role: result.user.role,
+  };
 }
 
 /**

@@ -375,7 +375,7 @@ export default function TripsPage() {
       });
       return;
     }
-    let updatedTour: Tour = { ...tour, [field]: value };
+    const updatedTour: Tour = { ...tour, [field]: value };
     const patch: Partial<Tour> = { [field]: value };
     
     if (field === 'showAsPopup' && value) {

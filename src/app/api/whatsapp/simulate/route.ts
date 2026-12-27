@@ -33,13 +33,25 @@ export async function POST(request: NextRequest) {
 
   const messageText = String(body?.messageText || "").slice(0, 500);
   const interactiveId = String(body?.interactiveId || "").slice(0, 200);
-  const configOverride =
+  const rawOverride =
     body?.configOverride && typeof body.configOverride === "object"
-      ? body.configOverride
+      ? (body.configOverride as Record<string, unknown>)
       : undefined;
 
   const { tours, boardingPoints, contact, config } = await loadWhatsAppCatalogAndSettings();
-  const mergedConfig = { ...config, ...configOverride };
+  const safeOverride: Partial<typeof config> = {};
+  if (rawOverride) {
+    if (typeof rawOverride.enabled === "boolean") safeOverride.enabled = rawOverride.enabled;
+    if (typeof rawOverride.autoReplyEnabled === "boolean") safeOverride.autoReplyEnabled = rawOverride.autoReplyEnabled;
+    if (typeof rawOverride.useAiFallback === "boolean") safeOverride.useAiFallback = rawOverride.useAiFallback;
+    if (typeof rawOverride.includeBookingLinks === "boolean") safeOverride.includeBookingLinks = rawOverride.includeBookingLinks;
+    if (typeof rawOverride.includePrices === "boolean") safeOverride.includePrices = rawOverride.includePrices;
+    if (typeof rawOverride.welcomeMessage === "string") safeOverride.welcomeMessage = rawOverride.welcomeMessage.slice(0, 600);
+    if (typeof rawOverride.awayMessage === "string") safeOverride.awayMessage = rawOverride.awayMessage.slice(0, 600);
+    if (typeof rawOverride.businessHoursNote === "string") safeOverride.businessHoursNote = rawOverride.businessHoursNote.slice(0, 300);
+    if (typeof rawOverride.displayPhoneNumber === "string") safeOverride.displayPhoneNumber = rawOverride.displayPhoneNumber.slice(0, 32);
+  }
+  const mergedConfig = { ...config, ...safeOverride };
   const appUrl = resolveAppOrigin(request);
 
   const reply = await generateWhatsAppReply({

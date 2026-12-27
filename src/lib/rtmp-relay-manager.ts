@@ -65,10 +65,17 @@ function cleanupSessionProcess(session: RelaySession) {
     session.proc = null;
     setTimeout(() => {
       try {
-        if (!p.killed) p.kill("SIGTERM");
+        if (!p.killed && p.exitCode === null) p.kill("SIGTERM");
       } catch {
         // Ignore
       }
+      setTimeout(() => {
+        try {
+          if (p.exitCode === null) p.kill("SIGKILL");
+        } catch {
+          // Ignore
+        }
+      }, 2500);
     }, 800);
   }
 }
@@ -99,8 +106,8 @@ export function startRtmpRelaySession(
   // Never use shell: true — arguments are passed as an explicit array
   const proc = spawn("ffmpeg", args, {
     shell: false,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+    stdio: ["pipe", "ignore", "pipe"],
+  }) as unknown as ChildProcessWithoutNullStreams;
 
   const now = Date.now();
   const session: RelaySession = {

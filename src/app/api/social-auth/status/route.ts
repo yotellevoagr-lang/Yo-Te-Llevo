@@ -9,10 +9,19 @@ import {
   type SocialOAuthProvider,
 } from "@/lib/social-oauth";
 import type { SocialPlatform } from "@/lib/social-raffle-utils";
+import { requireAdminCaller } from "@/lib/server-auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const authResult = await requireAdminCaller(request);
+  if (!authResult.ok) {
+    return NextResponse.json(
+      { error: authResult.error },
+      { status: authResult.status, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const sid = request.cookies.get(SOCIAL_SESSION_COOKIE)?.value;
   const session = getSocialSession(sid);
 

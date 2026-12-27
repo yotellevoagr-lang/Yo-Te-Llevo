@@ -13,7 +13,7 @@ import {
   setDoc,
   serverTimestamp,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { schedulePublicCatalogPublish } from './public-catalog-sync';
 import type {
   Raffle,
@@ -383,11 +383,42 @@ export async function enterRaffleWithTickets(params: {
   quantity: number;
   pointsSpent?: number;
   codeUsed?: string;
+  triviaAnswer?: string;
   missionNote?: string;
   grantedBy?: string;
   isFirstEntryForUserInRaffle: boolean;
 }): Promise<{ entryId: string; ticketNumbers: number[]; status: 'approved' | 'pending' }> {
   const safeQty = Math.max(1, Math.floor(params.quantity));
+
+  // Client passenger entries are validated and allocated atomically on the server
+  if (!params.grantedBy && typeof window !== 'undefined' && auth?.currentUser) {
+    const idToken = await auth.currentUser.getIdToken();
+    const res = await fetch('/api/raffles/enter', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        raffleId: params.raffleId,
+        method: params.method,
+        quantity: safeQty,
+        codeUsed: params.codeUsed,
+        triviaAnswer: params.triviaAnswer,
+        missionNote: params.missionNote,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || 'No se pudo registrar tu participación en el sorteo.');
+    }
+    return {
+      entryId: String(data.entryId || ''),
+      ticketNumbers: Array.isArray(data.ticketNumbers) ? data.ticketNumbers : [],
+      status: data.status === 'pending' ? 'pending' : 'approved',
+    };
+  }
+
   const isPendingApproval = requiresAdminApproval(params.method) && !params.grantedBy;
 
   if (isPendingApproval) {

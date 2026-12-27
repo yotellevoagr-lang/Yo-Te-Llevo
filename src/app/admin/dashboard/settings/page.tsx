@@ -208,7 +208,7 @@ function ChangeCredentialsDialog({ adminUser, onUpdate, isOpen, onOpenChange }: 
 
 export default function SettingsPage() {
     const { toast } = useToast();
-    const { user } = useAuth();
+    const { user, firebaseUser } = useAuth();
     const router = useRouter();
 
     const [isClient, setIsClient] = useState(false);
@@ -296,7 +296,7 @@ export default function SettingsPage() {
         if (!lastId) return 'A';
         const len = lastId.length;
         let i = len - 1;
-        let newId = lastId.split('');
+        const newId = lastId.split('');
         while (i >= 0) {
             if (newId[i] === 'Z') {
             newId[i] = 'A';
@@ -596,9 +596,11 @@ export default function SettingsPage() {
         try {
             const formData = new FormData();
             formData.append('icon', pwaIconFile);
-            
+            const idToken = firebaseUser ? await firebaseUser.getIdToken() : '';
+
             const response = await fetch('/api/pwa/icons', {
                 method: 'POST',
+                headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
                 body: formData,
             });
             
@@ -631,9 +633,11 @@ export default function SettingsPage() {
             for (const screenshot of pwaScreenshots) {
                 formData.append('screenshots', screenshot);
             }
-            
+            const idToken = firebaseUser ? await firebaseUser.getIdToken() : '';
+
             const response = await fetch('/api/pwa/screenshots', {
                 method: 'POST',
+                headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
                 body: formData,
             });
             
@@ -1302,7 +1306,7 @@ export default function SettingsPage() {
                     <AccordionContent className="p-6 pt-2 space-y-6">
                         <div className="space-y-4">
                            <h3 className="font-semibold text-lg flex items-center gap-2"><ImageIcon className="w-5 h-5"/> Logo del Sitio Web</h3>
-                            <Input id="logoFile" type="file" accept="image/png, image/jpeg, image/gif, image/svg+xml" onChange={handleLogoFileChange} className="file:text-primary-foreground file:font-bold file:mr-4 file:px-4 file:py-2 file:rounded-full file:border-0 file:bg-primary hover:file:bg-primary/90"/>
+                            <Input id="logoFile" type="file" accept="image/png, image/jpeg, image/webp, image/gif" onChange={handleLogoFileChange} className="file:text-primary-foreground file:font-bold file:mr-4 file:px-4 file:py-2 file:rounded-full file:border-0 file:bg-primary hover:file:bg-primary/90"/>
                             {logoPreview && <div className="space-y-2"><Label>Vista previa del logo</Label><div className="flex items-center gap-4 p-4 border rounded-md bg-muted"><Image src={getDisplayUrl(logoPreview)} alt="Vista previa del Logo" width={64} height={64} className="rounded-full"/></div></div>}
                              <Button onClick={handleSaveLogo} disabled={isSaving === 'logo' || !logoFile}>{isSaving === 'logo' && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}Guardar Logo</Button>
                         </div>

@@ -1,30 +1,51 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
     getTA,
-    getCertAndKey,
     buildPointsOfSaleQuery,
     callWSFE,
     parsePointsOfSaleResponse,
 } from '@/lib/arca-service';
-import { validateCuit } from '@/lib/arca-utils';
+import {
+    authorizeArcaAdmin,
+    validateAuthorizedCuitAndMode,
+} from '@/lib/arca-server-guard';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+    const authRes = await authorizeArcaAdmin(req, {
+        operation: 'points_of_sale',
+        requireCert: true,
+        maxPerMinute: 20,
+    });
+    if (!authRes.ok) {
+        return NextResponse.json(
+            { error: authRes.error, ...(authRes.code ? { code: authRes.code } : {}) },
+            { status: authRes.status }
+        );
+    }
+
     try {
         const { mode = 'homo', cuit } = await req.json();
         const cleanMode: 'homo' | 'prod' = mode === 'prod' ? 'prod' : 'homo';
 
-        const cuitCheck = validateCuit(String(cuit || ''));
-        if (!cuitCheck.valid) {
-            return NextResponse.json({ error: cuitCheck.reason || 'CUIT inválido.' }, { status: 400 });
+        const cuitModeCheck = validateAuthorizedCuitAndMode({
+            requestedCuit: String(cuit || ''),
+            requestedMode: cleanMode,
+            config: authRes.ctx.config,
+            allowModeOverrideForTest: true,
+        });
+        if (!cuitModeCheck.ok) {
+            return NextResponse.json({ error: cuitModeCheck.error }, { status: cuitModeCheck.status });
         }
 
-        const creds = getCertAndKey();
-        if (!creds) {
-            return NextResponse.json({ error: 'Certificado digital no configurado en el servidor.', code: 'NO_CERT' }, { status: 400 });
-        }
-
-        const { token, sign } = await getTA(cleanMode, creds.certPem, creds.keyPem);
-        const soap = buildPointsOfSaleQuery({ token, sign, cuit: cuitCheck.clean });
+        const { token, sign } = await getTA(
+            cleanMode,
+            authRes.ctx.creds.certPem,
+            authRes.ctx.creds.keyPem
+        );
+        const soap = buildPointsOfSaleQuery({ token, sign, cuit: cuitModeCheck.cleanCuit });
         const xml = await callWSFE(cleanMode, soap, 'FEParamGetPtosVenta');
         const parsed = parsePointsOfSaleResponse(xml);
 
@@ -32,12 +53,18 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: parsed.errors.join(' | ') }, { status: 422 });
         }
 
-        return NextResponse.json({
-            success: true,
-            pointsOfSale: parsed.pointsOfSale,
-            warnings: parsed.errors,
-        });
+        return NextResponse.json(
+            {
+                success: true,
+                pointsOfSale: parsed.pointsOfSale,
+                warnings: parsed.errors,
+            },
+            { headers: { 'Cache-Control': 'no-store' } }
+        );
     } catch (err: any) {
-        return NextResponse.json({ error: err?.message || 'Error consultando puntos de venta en ARCA.' }, { status: 500 });
+        return NextResponse.json(
+            { error: err?.message || 'Error consultando puntos de venta en ARCA.' },
+            { status: 500 }
+        );
     }
 }

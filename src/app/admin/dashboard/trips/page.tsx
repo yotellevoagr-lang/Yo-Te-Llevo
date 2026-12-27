@@ -311,7 +311,7 @@ export default function TripsPage() {
     if (!globalTextType) return;
 
     const currentSettings = await getDocumentById<GeneralSettings>('settings', 'general') || {};
-    let updatedSettings: GeneralSettings = {
+    const updatedSettings: GeneralSettings = {
         ...currentSettings,
         [globalTextType]: globalText
     };
@@ -338,7 +338,7 @@ export default function TripsPage() {
   };
 
   const handleToggleChange = async (tour: Tour, field: 'isPublic' | 'isFeatured' | 'showAsPopup', value: boolean) => {
-    let updatedTour: Tour = { ...tour, [field]: value };
+    const updatedTour: Tour = { ...tour, [field]: value };
     
     // If we're setting a tour as popup, check the limit.
     if (field === 'showAsPopup' && value) {

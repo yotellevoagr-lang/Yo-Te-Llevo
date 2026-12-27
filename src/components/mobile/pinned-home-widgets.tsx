@@ -111,9 +111,11 @@ export function PinnedHomeWidgets({
     return tours
       .filter((t) => Boolean(t && t.isPublic === true && !(t as Tour & { isArchived?: boolean }).isArchived))
       .map((t) => {
-        const d = (t.date as { toDate?: () => Date })?.toDate
-          ? (t.date as { toDate: () => Date }).toDate()
-          : new Date(t.date as string | Date);
+        const rawDate = t.date as unknown as { toDate?: () => Date } | string | Date;
+        const d =
+          typeof rawDate === "object" && rawDate !== null && "toDate" in rawDate && typeof rawDate.toDate === "function"
+            ? rawDate.toDate()
+            : new Date(rawDate as string | Date);
         return { tour: t, date: d };
       })
       .filter((item) => !Number.isNaN(item.date.getTime()) && item.date.getTime() >= today.getTime())
@@ -516,7 +518,7 @@ export function PinnedHomeWidgets({
                     </button>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <ValiMascotSvg size={44} mood="happy" animateFloat={false} />
+                    <ValiMascotSvg size={44} mood="excited" animateFloat={false} />
                     <p className="text-xs text-muted-foreground leading-relaxed">
                       {VALI_DAILY_TIPS[tipIndex]}
                     </p>

@@ -48,13 +48,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Cuerpo inválido" }, { status: 400 });
   }
 
-  // Verify Meta HMAC-SHA256 signature whenever WHATSAPP_APP_SECRET is configured
-  const appSecret = process.env.WHATSAPP_APP_SECRET;
-  if (appSecret && appSecret.trim().length > 0) {
-    const signature = request.headers.get("x-hub-signature-256");
-    if (!verifyMetaSignature(rawBody, signature, appSecret)) {
-      return NextResponse.json({ error: "Firma de webhook inválida" }, { status: 401 });
-    }
+  // Fail-closed Meta HMAC-SHA256 signature verification
+  const appSecret = (process.env.WHATSAPP_APP_SECRET || "").trim();
+  if (!appSecret) {
+    return NextResponse.json(
+      { error: "Webhook no configurado: falta WHATSAPP_APP_SECRET en el servidor." },
+      { status: 503 }
+    );
+  }
+  const signature = request.headers.get("x-hub-signature-256");
+  if (!verifyMetaSignature(rawBody, signature, appSecret)) {
+    return NextResponse.json({ error: "Firma de webhook inválida" }, { status: 401 });
   }
 
   let body: any;
@@ -73,12 +77,15 @@ export async function POST(request: NextRequest) {
       interactiveId: string;
     }> = [];
 
+    const MAX_MESSAGES_PER_WEBHOOK = 20;
+
     for (const entry of entries) {
       const changes: any[] = Array.isArray(entry?.changes) ? entry.changes : [];
       for (const change of changes) {
         const value = change?.value;
         const messages: any[] = Array.isArray(value?.messages) ? value.messages : [];
         for (const msg of messages) {
+          if (incomingMessages.length >= MAX_MESSAGES_PER_WEBHOOK) break;
           const fromDigits = normalizeWhatsAppPhone(msg?.from || "");
           if (!fromDigits) continue;
 
@@ -86,24 +93,24 @@ export async function POST(request: NextRequest) {
           let interactiveId = "";
 
           if (msg.type === "text" && msg.text?.body) {
-            text = String(msg.text.body).trim();
+            text = String(msg.text.body).trim().slice(0, 1000);
           } else if (msg.type === "interactive") {
             const btn = msg.interactive?.button_reply;
             const list = msg.interactive?.list_reply;
             if (btn?.id) {
-              interactiveId = String(btn.id);
-              text = String(btn.title || "");
+              interactiveId = String(btn.id).slice(0, 200);
+              text = String(btn.title || "").slice(0, 200);
             } else if (list?.id) {
-              interactiveId = String(list.id);
-              text = String(list.title || "");
+              interactiveId = String(list.id).slice(0, 200);
+              text = String(list.title || "").slice(0, 200);
             }
           } else if (msg.type === "button" && msg.button?.text) {
-            text = String(msg.button.text).trim();
+            text = String(msg.button.text).trim().slice(0, 200);
           }
 
           if (text || interactiveId) {
             incomingMessages.push({
-              id: String(msg.id || ""),
+              id: String(msg.id || "").slice(0, 128),
               from: fromDigits,
               text,
               interactiveId,

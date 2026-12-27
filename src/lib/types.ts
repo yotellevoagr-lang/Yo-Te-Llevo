@@ -738,6 +738,8 @@ export interface AccountTwoFactorConfig {
   whatsappPhone?: string;
   preferredMethod?: Exclude<TwoFactorMethod, 'backup'>;
   backupCodeHashes?: string[];
+  hasBackupCodes?: boolean;
+  backupCodesRemaining?: number;
   enabledAt?: string;
   lastVerifiedAt?: string;
 }

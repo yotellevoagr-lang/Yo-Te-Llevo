@@ -144,14 +144,16 @@ export async function fetchRecentSecurityLogs(
       return rows;
     } catch {
       return securityLogsCache?.data ?? [];
-    } finally {
-      if (inFlightSecurityLogsFetch?.promise === promise) {
-        inFlightSecurityLogsFetch = null;
-      }
     }
   })();
 
   inFlightSecurityLogsFetch = { promise, maxItems: fetchLimit };
-  const result = await promise;
-  return result.slice(0, maxItems);
+  try {
+    const result = await promise;
+    return result.slice(0, maxItems);
+  } finally {
+    if (inFlightSecurityLogsFetch?.promise === promise) {
+      inFlightSecurityLogsFetch = null;
+    }
+  }
 }

@@ -237,8 +237,23 @@ export async function getPublicCatalog(options?: {
         return getCachedPublicCatalogSync();
       }
       const data = (await res.json()) as PublicCatalogSnapshot;
-      if (!data || typeof data !== "object" || !Array.isArray(data.tours)) {
+      const isValidSnapshot =
+        Boolean(data) &&
+        typeof data === "object" &&
+        typeof data.version === "number" &&
+        typeof data.generatedAt === "string" &&
+        Array.isArray(data.tours) &&
+        Array.isArray(data.flyers) &&
+        Boolean(data.settings && typeof data.settings === "object");
+
+      if (!isValidSnapshot) {
         return getCachedPublicCatalogSync();
+      }
+
+      // Guard against an unexpectedly empty/broken payload wiping a known-good local catalog
+      const prevCached = getCachedPublicCatalogSync();
+      if (!data.settings?.general && prevCached?.settings?.general) {
+        return prevCached;
       }
 
       memoryCatalog = { data, fetchedAt: Date.now() };

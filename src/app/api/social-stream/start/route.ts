@@ -7,6 +7,8 @@ import {
 } from "@/lib/rtmp-relay-utils";
 import { startRtmpRelaySession } from "@/lib/rtmp-relay-manager";
 import { isTrustedSameOrigin } from "../_origin";
+import { requireAdminCaller } from "@/lib/server-auth";
+import { checkServerRateLimit } from "@/lib/server-rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +18,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "Origen de solicitud no permitido." },
       { status: 403 }
+    );
+  }
+
+  const authResult = await requireAdminCaller(request);
+  if (!authResult.ok) {
+    return NextResponse.json(
+      { error: authResult.error },
+      { status: authResult.status, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const rl = checkServerRateLimit({
+    key: `social-stream:start:${authResult.user.uid}`,
+    maxRequests: 10,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Demasiados inicios de transmisión seguidos. Esperá unos minutos." },
+      { status: 429, headers: { "Cache-Control": "no-store" } }
     );
   }
 

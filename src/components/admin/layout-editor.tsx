@@ -258,11 +258,11 @@ export function LayoutEditor({ isOpen, onOpenChange, onSave, category, layoutKey
         let maxSeatNumber = 0;
         
         // Find the highest existing seat number in the entire layout
-        for (const floor of Object.values(newLayout.floors)) {
+        for (const floor of Object.values(newLayout.floors) as Array<{ grid: { gridData: any[]; cols: number } }>) {
             const grid = unflattenGrid(floor.grid.gridData, floor.grid.cols);
             for (const row of grid) {
                 for (const cell of row) {
-                    if (cell.type === 'seat' && cell.number > maxSeatNumber) {
+                    if (cell.type === 'seat' && typeof cell.number === 'number' && cell.number > maxSeatNumber) {
                         maxSeatNumber = cell.number;
                     }
                 }
@@ -332,7 +332,7 @@ export function LayoutEditor({ isOpen, onOpenChange, onSave, category, layoutKey
         }
     }
 
-    onSave(layoutKey, { name, capacity: totalCapacity, layout: layoutToSave });
+    onSave(layoutKey ?? null, { name, capacity: totalCapacity, layout: layoutToSave });
   };
   
   const addFloor = () => {

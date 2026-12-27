@@ -40,9 +40,14 @@ export default function SelectRolePage() {
     }, [loading, router]);
     
     const handleProfileSelect = (profile: ProfileToSelect) => {
-        // Here we need to "complete" the login process by setting the chosen user and role
-        // For simplicity, we assume the Firebase user is already authenticated from the previous step
-        // We'll just update the local state and storage
+        // Never allow role selection to bypass 2FA or spoof another user's profile
+        const tf = (profile.user as Employee | Passenger).twoFactor;
+        if (tf?.enabled) {
+            sessionStorage.removeItem('ytl_profiles_to_select');
+            router.replace('/login?reason=2fa_required');
+            return;
+        }
+
         localStorage.setItem('ytl_auth_role', profile.role);
         localStorage.setItem('ytl_user_id', profile.user.id);
         
@@ -50,7 +55,7 @@ export default function SelectRolePage() {
         localStorage.setItem('ytl_available_roles', JSON.stringify(allRolesForSelectedUser));
 
         sessionStorage.removeItem('ytl_profiles_to_select');
-        window.dispatchEvent(new Event("storage")); // Notify other components of the final role selection
+        window.dispatchEvent(new Event("storage"));
 
         switch (profile.role) {
             case 'admin':

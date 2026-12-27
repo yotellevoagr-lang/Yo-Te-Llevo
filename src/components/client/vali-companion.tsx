@@ -231,7 +231,7 @@ function LinkBadgeIcon({ icon }: { icon?: string }) {
 
 export function ValiCompanion() {
   const pathname = usePathname();
-  const { user, userRole } = useAuth();
+  const { user, firebaseUser, userRole } = useAuth();
 
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
@@ -1211,9 +1211,19 @@ export function ValiCompanion() {
           content: m.content,
         }));
 
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (firebaseUser) {
+        try {
+          const idToken = await firebaseUser.getIdToken();
+          if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        } catch {
+          // Proceed as guest if token unavailable
+        }
+      }
+
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           messages: apiMessages,
           userContext: userContext || undefined,

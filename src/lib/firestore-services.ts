@@ -2038,6 +2038,17 @@ export async function getChatbotNode(nodeId: string): Promise<ChatbotNode | null
     return getDocumentById<ChatbotNode>('chatbot_flows', nodeId);
 }
 
+async function getOptionalAuthHeader(): Promise<Record<string, string>> {
+    try {
+        const currentUser = auth?.currentUser;
+        if (!currentUser) return {};
+        const token = await currentUser.getIdToken();
+        return { Authorization: `Bearer ${token}` };
+    } catch {
+        return {};
+    }
+}
+
 export async function isUsernameUnique(username: string, currentUserId?: string): Promise<boolean> {
     if (!username) return false;
 
@@ -2048,7 +2059,7 @@ export async function isUsernameUnique(username: string, currentUserId?: string)
         return matches.every(item => item.id === currentUserId);
     };
 
-    if (isOffline() || !hasValidFirebaseConfig || !db) {
+    if (isOffline()) {
         return (
             checkCachedCollection('passengers') &&
             checkCachedCollection('employees') &&
@@ -2056,21 +2067,42 @@ export async function isUsernameUnique(username: string, currentUserId?: string)
         );
     }
 
-    const checkCollection = async (colName: string) => {
-        const q = query(collection(db, colName), where("username", "==", username));
-        const querySnapshot = await raceTimeout(getDocs(q), 6000);
-        if (querySnapshot === TIMEOUT_SYMBOL) {
-            return checkCachedCollection(colName);
+    if (isBrowser()) {
+        try {
+            const authHeaders = await getOptionalAuthHeader();
+            const res = await fetch('/api/auth/check-availability', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...authHeaders },
+                body: JSON.stringify({ username }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data?.ok) {
+                return Boolean(data.usernameAvailable);
+            }
+        } catch {
+            // Fall through to legacy staff-only check if available
         }
-        if (querySnapshot.empty) return true;
-        return querySnapshot.docs.every(d => d.id === currentUserId);
-    };
+    }
 
-    const isUniqueInPassengers = await checkCollection('passengers');
-    const isUniqueInEmployees = await checkCollection('employees');
-    const isUniqueInAdmin = await checkCollection('admin');
+    if (!hasValidFirebaseConfig || !db) return true;
 
-    return isUniqueInPassengers && isUniqueInEmployees && isUniqueInAdmin;
+    try {
+        const checkCollection = async (colName: string) => {
+            const q = query(collection(db, colName), where("username", "==", username));
+            const querySnapshot = await raceTimeout(getDocs(q), 6000);
+            if (querySnapshot === TIMEOUT_SYMBOL) return checkCachedCollection(colName);
+            if (querySnapshot.empty) return true;
+            return querySnapshot.docs.every(d => d.id === currentUserId);
+        };
+        const [pOk, eOk, aOk] = await Promise.all([
+            checkCollection('passengers'),
+            checkCollection('employees'),
+            checkCollection('admin'),
+        ]);
+        return pOk && eOk && aOk;
+    } catch {
+        return true;
+    }
 }
 
 export async function isDniUnique(dni: string, currentUserId?: string): Promise<boolean> {
@@ -2089,32 +2121,45 @@ export async function isDniUnique(dni: string, currentUserId?: string): Promise<
         return true;
     };
 
-    if (isOffline() || !hasValidFirebaseConfig || !db) {
+    if (isOffline()) {
         return checkCached();
     }
 
-    const q = query(collection(db, 'passengers'), where('dni', '==', dni));
-    const querySnapshot = await raceTimeout(getDocs(q), 6000);
-    if (querySnapshot === TIMEOUT_SYMBOL) {
-        return checkCached();
-    }
-
-    if (querySnapshot.empty) {
-        return true;
-    }
-
-    if (currentUserId && querySnapshot.docs.every(d => d.id === currentUserId)) {
-        return true;
-    }
-    
-    for (const d of querySnapshot.docs) {
-        const passenger = d.data() as Passenger;
-        if (d.id !== currentUserId && passenger.email && passenger.email.trim() !== '') {
-            return false; 
+    if (isBrowser()) {
+        try {
+            const authHeaders = await getOptionalAuthHeader();
+            const res = await fetch('/api/auth/check-availability', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...authHeaders },
+                body: JSON.stringify({ dni }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data?.ok) {
+                return Boolean(data.dniAvailable);
+            }
+        } catch {
+            // Fall through
         }
     }
-    
-    return true;
+
+    if (!hasValidFirebaseConfig || !db) return true;
+
+    try {
+        const q = query(collection(db, 'passengers'), where('dni', '==', dni));
+        const querySnapshot = await raceTimeout(getDocs(q), 6000);
+        if (querySnapshot === TIMEOUT_SYMBOL) return checkCached();
+        if (querySnapshot.empty) return true;
+        if (currentUserId && querySnapshot.docs.every(d => d.id === currentUserId)) return true;
+        for (const d of querySnapshot.docs) {
+            const passenger = d.data() as Passenger;
+            if (d.id !== currentUserId && passenger.email && passenger.email.trim() !== '') {
+                return false;
+            }
+        }
+        return true;
+    } catch {
+        return true;
+    }
 }
 
 
@@ -2130,105 +2175,92 @@ type HandleLoginResponse = {
   profilesToSelect?: { user: Passenger | Employee; role: UserRole }[];
 };
 
+async function resolveCandidateLoginEmails(identifier: string): Promise<string[]> {
+    const clean = identifier.trim();
+    if (!clean) return [];
+
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+        return [clean];
+    }
+
+    if (isBrowser()) {
+        try {
+            const res = await fetch('/api/auth/resolve-identifier', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ identifier: clean }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.status === 429) {
+                throw new Error(data?.error || 'Demasiados intentos de inicio de sesión.');
+            }
+            if (res.ok && data?.ok && Array.isArray(data.candidates)) {
+                return data.candidates
+                    .map((c: any) => (typeof c?.email === 'string' ? c.email.trim() : ''))
+                    .filter(Boolean);
+            }
+        } catch (err: any) {
+            if (err?.message?.includes('Demasiados intentos')) throw err;
+        }
+    }
+
+    return [];
+}
 
 export async function handleLogin(identifier: string, password_provided: string): Promise<HandleLoginResponse> {
     if (isOffline()) {
         throw new Error("El inicio de sesión requiere conexión a internet.");
     }
 
-    let allFoundRecords: { user: Passenger | Employee, role: UserRole }[] = [];
-    const foundUserIds = new Set<string>();
-
-    const collectionsToSearch: { name: 'admin' | 'employees' | 'passengers', role: 'admin' | 'employee' | 'client'}[] = [
-        { name: 'passengers', role: 'client' },
-        { name: 'employees', role: 'employee' },
-        { name: 'admin', role: 'admin' }
-    ];
-    
-    for (const colInfo of collectionsToSearch) {
-        const queries = [
-            query(collection(db, colInfo.name), where("email", "==", identifier)),
-            query(collection(db, colInfo.name), where("dni", "==", identifier)),
-            query(collection(db, colInfo.name), where("username", "==", identifier))
-        ];
-
-        for (const q of queries) {
-            const querySnapshot = await getDocs(q);
-            if (!querySnapshot.empty) {
-                querySnapshot.docs.forEach(userDoc => {
-                    if (!foundUserIds.has(userDoc.id)) {
-                        const userData = { id: userDoc.id, ...userDoc.data() } as Passenger | Employee;
-                        if ((userData as any).email) {
-                            allFoundRecords.push({ user: userData, role: colInfo.role });
-                            foundUserIds.add(userDoc.id);
-                        }
-                    }
-                });
-            }
-        }
-    }
-    
-    const uniqueRecords = allFoundRecords.filter((v,i,a)=>a.findIndex(t=>(t.user.id === v.user.id && t.role === v.role))===i)
-
-
-    if (uniqueRecords.length === 0) {
+    const candidateEmails = await resolveCandidateLoginEmails(identifier);
+    if (candidateEmails.length === 0) {
         throw new Error("Credenciales incorrectas o la cuenta no existe.");
     }
 
-    const validProfiles: { user: Passenger | Employee, role: UserRole, firebaseUser: FirebaseAuthUser }[] = [];
-    
-    for (const record of uniqueRecords) {
+    let authenticatedFirebaseUser: FirebaseAuthUser | null = null;
+    for (const email of candidateEmails) {
         try {
-            if ((record.user as any).email) {
-                const credential = await signInWithEmailAndPassword(auth, (record.user as any).email, password_provided);
-                if (credential.user) {
-                     if (!credential.user.emailVerified) {
-                        const error = new Error("Por favor, verifica tu correo electrónico antes de iniciar sesión.");
-                        (error as any).code = 'auth/email-not-verified';
-                        throw error;
-                    }
-                    validProfiles.push({ ...record, firebaseUser: credential.user });
+            const credential = await signInWithEmailAndPassword(auth, email, password_provided);
+            if (credential.user) {
+                if (!credential.user.emailVerified) {
+                    const error = new Error("Por favor, verifica tu correo electrónico antes de iniciar sesión.");
+                    (error as any).code = 'auth/email-not-verified';
+                    throw error;
                 }
+                authenticatedFirebaseUser = credential.user;
+                break;
             }
         } catch (error: any) {
             if (error.code === 'auth/email-not-verified') throw error;
         }
     }
 
-
-    if (validProfiles.length === 0) {
+    if (!authenticatedFirebaseUser) {
         throw new Error("La contraseña es incorrecta o la cuenta no está verificada.");
     }
-    
-    if (validProfiles.length > 1) {
-        return {
-            user: validProfiles[0].user,
-            firebaseUser: validProfiles[0].firebaseUser,
-            availableRoles: [],
-            primaryRole: 'client',
-            profilesToSelect: validProfiles.map(p => ({ user: p.user, role: p.role }))
-        };
-    }
 
-    const authenticatedProfile = validProfiles[0];
-    const { user: mainUser, firebaseUser } = authenticatedProfile;
+    const firebaseUser = authenticatedFirebaseUser;
 
+    // Fetch ONLY the authenticated user's own role documents (authorized by isOwner(uid))
     const [adminUser, employeeUser, passengerUser] = await Promise.all([
-        getDocumentById<Employee>('admin', firebaseUser.uid, { forceRefresh: true }),
-        getDocumentById<Employee>('employees', firebaseUser.uid, { forceRefresh: true }),
-        getDocumentById<Passenger>('passengers', firebaseUser.uid, { forceRefresh: true })
+        getDocumentById<Employee>('admin', firebaseUser.uid, { forceRefresh: true }).catch(() => null),
+        getDocumentById<Employee>('employees', firebaseUser.uid, { forceRefresh: true }).catch(() => null),
+        getDocumentById<Passenger>('passengers', firebaseUser.uid, { forceRefresh: true }).catch(() => null),
     ]);
-    
-    const finalUserRecords: { user: Passenger | Employee, role: UserRole }[] = [];
-    if (adminUser) finalUserRecords.push({ user: adminUser, role: 'admin'});
-    if (employeeUser) finalUserRecords.push({ user: employeeUser, role: 'employee'});
-    if (passengerUser) finalUserRecords.push({ user: passengerUser, role: 'client'});
+
+    const finalUserRecords: { user: Passenger | Employee; role: UserRole }[] = [];
+    if (adminUser && !adminUser.suspended) finalUserRecords.push({ user: adminUser, role: 'admin' });
+    if (employeeUser && !employeeUser.suspended) finalUserRecords.push({ user: employeeUser, role: 'employee' });
+    if (passengerUser && !passengerUser.suspended) finalUserRecords.push({ user: passengerUser, role: 'client' });
 
     const availableRoles = [...new Set(finalUserRecords.map(r => r.role))];
-    const primaryRecord = finalUserRecords.find(r => r.role === 'admin') || finalUserRecords.find(r => r.role === 'employee') || finalUserRecords.find(r => r.user.id === mainUser.id) || finalUserRecords[0];
-    
+    const primaryRecord =
+        finalUserRecords.find(r => r.role === 'admin') ||
+        finalUserRecords.find(r => r.role === 'employee') ||
+        finalUserRecords[0];
+
     if (!primaryRecord) {
-        throw new Error("No se pudo encontrar un perfil para el usuario autenticado.");
+        throw new Error("No se pudo encontrar un perfil activo para el usuario autenticado.");
     }
 
     return { user: primaryRecord.user, firebaseUser, availableRoles, primaryRole: primaryRecord.role };
@@ -2240,40 +2272,40 @@ export async function resendVerificationEmail(identifier: string, password_provi
         url: `${window.location.origin}/auth/action`,
         handleCodeInApp: true,
     };
-    
-    try {
-        await handleLogin(identifier, password_provided);
-    } catch (error: any) {
-        if (error.code === 'auth/email-not-verified') {
-            let emailToSend: string | undefined;
-             const collectionsToSearch: ('admin' | 'employees' | 'passengers')[] = ['admin', 'employees', 'passengers'];
-            for (const colName of collectionsToSearch) {
-                const queries = [
-                    query(collection(db, colName), where("email", "==", identifier)),
-                    query(collection(db, colName), where("dni", "==", identifier)),
-                    query(collection(db, colName), where("username", "==", identifier))
-                ];
-                for (const q of queries) {
-                    const snapshot = await getDocs(q);
-                    const userDoc = snapshot.docs[0];
-                    if (userDoc?.data()?.email) {
-                        emailToSend = userDoc.data().email;
-                        break;
-                    }
-                }
-                if (emailToSend) break;
-            }
-            
-            if (!emailToSend) {
-                throw new Error("No se pudo encontrar un correo asociado a este usuario para reenviar la verificación.");
-            }
+
+    const candidateEmails = await resolveCandidateLoginEmails(identifier);
+    if (candidateEmails.length === 0) {
+        throw new Error("No se pudo encontrar un correo asociado a este usuario para reenviar la verificación.");
+    }
+
+    let sent = false;
+    for (const emailToSend of candidateEmails) {
+        try {
             const userCredential = await signInWithEmailAndPassword(auth, emailToSend, password_provided);
             if (userCredential.user && !userCredential.user.emailVerified) {
-                 await sendEmailVerification(userCredential.user, actionCodeSettings);
+                await sendEmailVerification(userCredential.user, actionCodeSettings);
+                // Also request a secure server-generated 6-digit verification code if transactional email is configured
+                try {
+                    const idToken = await userCredential.user.getIdToken();
+                    await fetch('/api/verify-email', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${idToken}`,
+                        },
+                        body: JSON.stringify({ action: 'send' }),
+                    });
+                } catch {}
+                sent = true;
+                break;
             }
-        } else {
-            throw error;
+        } catch {
+            // Try next candidate if any
         }
+    }
+
+    if (!sent) {
+        throw new Error("Credenciales incorrectas o tu correo ya está verificado.");
     }
 }
 
@@ -2290,81 +2322,72 @@ export async function registerPassenger(formData: { username: string; firstName:
 
     const isUniqueUser = await isUsernameUnique(formData.username);
     if (!isUniqueUser) throw new Error("El nombre de usuario ya está en uso.");
-    
+
     const isDniAvailable = await isDniUnique(formData.dni);
     if (!isDniAvailable) {
         throw new Error("Este DNI ya está registrado con una cuenta de correo electrónico. Por favor, inicia sesión.");
     }
-    
-    const dniQuery = query(collection(db, "passengers"), where("dni", "==", formData.dni));
-    const querySnapshot = await getDocs(dniQuery);
-    const existingPassengerDoc = querySnapshot.docs.find(d => !d.data().email);
-
-    const baseFamilyName = `Familia ${formData.lastName}`.trim();
-    let familyName = baseFamilyName;
-    let suffix = 2;
-    while (true) {
-        const fq = query(collection(db, 'passengers'), where('family', '==', familyName));
-        const fsnap = await getDocs(fq);
-        if (fsnap.empty) break;
-        const hasConflict = fsnap.docs.some(d => {
-            const data = d.data();
-            return data.familyOwner && data.familyOwner !== existingPassengerDoc?.id;
-        });
-        if (!hasConflict) break;
-        familyName = `${baseFamilyName} ${suffix}`;
-        suffix++;
-    }
 
     const userCredential = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
     const authUser = userCredential.user;
-    
-    if (existingPassengerDoc) {
-        const batch = writeBatch(db);
-        const newDocRef = doc(db, "passengers", authUser.uid);
-        batch.set(newDocRef, {
-            ...existingPassengerDoc.data(),
-            id: authUser.uid,
-            fullName: `${formData.firstName} ${formData.lastName}`.trim(),
-            firstName: formData.firstName,
-            lastName: formData.lastName,
+    const idToken = await authUser.getIdToken();
+
+    // Finalize profile creation & guest claiming atomically on the server
+    const regRes = await fetch('/api/auth/complete-registration', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
             username: formData.username,
-            email: formData.email,
-            family: existingPassengerDoc.data().family || familyName,
-            familyOwner: authUser.uid,
-        });
-        batch.delete(doc(db, "passengers", existingPassengerDoc.id));
-        await batch.commit();
-    } else {
-        await saveDocument('passengers', {
-            id: authUser.uid,
-            fullName: `${formData.firstName} ${formData.lastName}`.trim(),
             firstName: formData.firstName,
             lastName: formData.lastName,
             dni: formData.dni,
-            email: formData.email,
-            username: formData.username,
-            family: familyName,
-            familyOwner: authUser.uid,
-            nationality: 'Argentina',
-            tierId: 'adult',
-        }, authUser.uid);
+        }),
+    });
+
+    if (!regRes.ok) {
+        const regErr = await regRes.json().catch(() => ({}));
+        // Fallback: if Admin SDK is unavailable in local dev, write own profile doc directly
+        if (regRes.status === 503 && regErr?.code === 'ADMIN_UNAVAILABLE') {
+            await saveDocument('passengers', {
+                id: authUser.uid,
+                fullName: `${formData.firstName} ${formData.lastName}`.trim(),
+                firstName: formData.firstName,
+                lastName: formData.lastName,
+                dni: formData.dni,
+                email: formData.email,
+                username: formData.username,
+                family: `Familia ${formData.lastName}`.trim(),
+                familyOwner: authUser.uid,
+                nationality: 'Argentina',
+                tierId: 'adult',
+            }, authUser.uid);
+        } else {
+            throw new Error(regErr?.error || 'No se pudo completar el registro de tu cuenta.');
+        }
     }
-    
+
     const actionCodeSettings = {
         url: `${window.location.origin}/auth/action`,
         handleCodeInApp: true,
     };
     await sendEmailVerification(authUser, actionCodeSettings);
 
-    const verificationCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    await setDoc(doc(db, 'verification_codes', authUser.uid), {
-        code: verificationCode,
-        expiresAt,
-        email: formData.email,
-        createdAt: new Date(),
-    });
+    // Trigger server-generated verification code (never write verification_codes from client!)
+    try {
+        await fetch('/api/verify-email', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ action: 'send' }),
+        });
+    } catch {
+        // Non-blocking: Firebase link verification remains active
+    }
 }
 
 
@@ -2384,17 +2407,21 @@ export async function signInWithGoogle(): Promise<{
     const firebaseUser = result.user;
 
     const [adminProfile, employeeProfile, passengerProfile] = await Promise.all([
-        getDocumentById<Employee>('admin', firebaseUser.uid, { forceRefresh: true }),
-        getDocumentById<Employee>('employees', firebaseUser.uid, { forceRefresh: true }),
-        getDocumentById<Passenger>('passengers', firebaseUser.uid, { forceRefresh: true }),
+        getDocumentById<Employee>('admin', firebaseUser.uid, { forceRefresh: true }).catch(() => null),
+        getDocumentById<Employee>('employees', firebaseUser.uid, { forceRefresh: true }).catch(() => null),
+        getDocumentById<Passenger>('passengers', firebaseUser.uid, { forceRefresh: true }).catch(() => null),
     ]);
 
     const availableRoles: string[] = [];
-    if (adminProfile) availableRoles.push('admin');
-    if (employeeProfile) availableRoles.push('employee');
-    if (passengerProfile) availableRoles.push('client');
+    if (adminProfile && !adminProfile.suspended) availableRoles.push('admin');
+    if (employeeProfile && !employeeProfile.suspended) availableRoles.push('employee');
+    if (passengerProfile && !passengerProfile.suspended) availableRoles.push('client');
 
-    const primaryProfile = adminProfile || employeeProfile || passengerProfile || null;
+    const primaryProfile =
+        (adminProfile && !adminProfile.suspended ? adminProfile : null) ||
+        (employeeProfile && !employeeProfile.suspended ? employeeProfile : null) ||
+        (passengerProfile && !passengerProfile.suspended ? passengerProfile : null) ||
+        null;
 
     return {
         isNewUser: availableRoles.length === 0,
@@ -2412,63 +2439,42 @@ export async function completeGoogleRegistration(
         throw new Error("Todos los campos son obligatorios.");
     }
 
-    const isUniqueUser = await isUsernameUnique(profileData.username);
-    if (!isUniqueUser) throw new Error("El nombre de usuario ya está en uso.");
-
-    const isDniAvailable = await isDniUnique(profileData.dni);
-    if (!isDniAvailable) throw new Error("Este DNI ya está registrado con otra cuenta.");
-
-    const baseFamilyName = `Familia ${profileData.lastName}`.trim();
-    let familyName = baseFamilyName;
-    let suffix = 2;
-    while (true) {
-        const fq = query(collection(db, 'passengers'), where('family', '==', familyName));
-        const fsnap = await getDocs(fq);
-        if (fsnap.empty) break;
-        const hasConflict = fsnap.docs.some(d => {
-            const data = d.data();
-            return data.familyOwner && data.familyOwner !== firebaseUser.uid;
-        });
-        if (!hasConflict) break;
-        familyName = `${baseFamilyName} ${suffix}`;
-        suffix++;
-    }
-
-    const dniQuery = query(collection(db, 'passengers'), where('dni', '==', profileData.dni));
-    const existingSnap = await getDocs(dniQuery);
-    const existingDoc = existingSnap.docs.find(d => !d.data().email);
-
-    if (existingDoc) {
-        const batch = writeBatch(db);
-        batch.set(doc(db, 'passengers', firebaseUser.uid), {
-            ...existingDoc.data(),
-            id: firebaseUser.uid,
-            fullName: `${profileData.firstName} ${profileData.lastName}`.trim(),
-            firstName: profileData.firstName,
-            lastName: profileData.lastName,
+    const idToken = await firebaseUser.getIdToken();
+    const res = await fetch('/api/auth/complete-registration', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
             username: profileData.username,
-            email: firebaseUser.email || '',
-            phone: profileData.phone || existingDoc.data().phone || '',
-            family: existingDoc.data().family || familyName,
-            familyOwner: firebaseUser.uid,
-        });
-        batch.delete(doc(db, 'passengers', existingDoc.id));
-        await batch.commit();
-    } else {
-        await saveDocument('passengers', {
-            id: firebaseUser.uid,
-            fullName: `${profileData.firstName} ${profileData.lastName}`.trim(),
             firstName: profileData.firstName,
             lastName: profileData.lastName,
             dni: profileData.dni,
-            email: firebaseUser.email || '',
             phone: profileData.phone || '',
-            username: profileData.username,
-            family: familyName,
-            familyOwner: firebaseUser.uid,
-            nationality: 'Argentina',
-            tierId: 'adult',
-        }, firebaseUser.uid);
+        }),
+    });
+
+    if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        if (res.status === 503 && errData?.code === 'ADMIN_UNAVAILABLE') {
+            await saveDocument('passengers', {
+                id: firebaseUser.uid,
+                fullName: `${profileData.firstName} ${profileData.lastName}`.trim(),
+                firstName: profileData.firstName,
+                lastName: profileData.lastName,
+                dni: profileData.dni,
+                email: firebaseUser.email || '',
+                phone: profileData.phone || '',
+                username: profileData.username,
+                family: `Familia ${profileData.lastName}`.trim(),
+                familyOwner: firebaseUser.uid,
+                nationality: 'Argentina',
+                tierId: 'adult',
+            }, firebaseUser.uid);
+            return;
+        }
+        throw new Error(errData?.error || 'No se pudo completar el registro con Google.');
     }
 }
 

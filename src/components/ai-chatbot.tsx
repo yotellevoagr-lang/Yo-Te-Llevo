@@ -187,7 +187,7 @@ export default function AIChatbot() {
   const [whatsappNumber, setWhatsappNumber] = useState<string | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
+  const { user, firebaseUser, loading: authLoading } = useAuth();
 
   const scrollToBottom = () => {
     if (scrollAreaRef.current) {
@@ -365,9 +365,19 @@ export default function AIChatbot() {
     try {
       const userContext = await buildUserContext();
 
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (firebaseUser) {
+        try {
+          const idToken = await firebaseUser.getIdToken();
+          if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        } catch {
+          // Proceed without auth header
+        }
+      }
+
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           messages: baseMessages
             .filter((m) => !m.isError)

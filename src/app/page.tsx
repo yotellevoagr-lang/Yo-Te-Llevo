@@ -79,6 +79,7 @@ const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
             image: HERO_FALLBACK_IMAGE,
             title: "Patagonia & Destinos de Argentina",
             subtitle: "Salidas grupales acompañadas todo el año",
+            isFallback: true,
           },
         ]
 

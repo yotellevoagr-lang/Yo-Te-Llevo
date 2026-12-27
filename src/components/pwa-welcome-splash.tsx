@@ -55,7 +55,7 @@ export function PwaWelcomeSplash() {
   const [closing, setClosing] = useState(false);
   const [cachedLogo, setCachedLogo] = useState<string | null>(null);
   const [logoImgFailed, setLogoImgFailed] = useState(false);
-  const [valiMood, setValiMood] = useState<ValiMood>("waving");
+  const [valiMood, setValiMood] = useState<ValiMood | "giggle">("waving");
   const [valiHop, setValiHop] = useState(true);
   const [replyIdx, setReplyIdx] = useState(-1);
   const [paused, setPaused] = useState(false);

@@ -168,8 +168,8 @@ export function MonthlyReportArchive({ isOpen, onOpenChange, allData }: MonthlyR
             return acc;
         }, {} as Record<PaymentMethod, CurrencyTotal>);
 
-        const tourExcursionIncome = allData.excursionIncomes.filter(i => i.tourId === tour.id).reduce((acc, item) => addTotals(acc, {ARS: item.currency === 'ARS' ? item.amount : 0, USD: item.currency === 'USD' ? item.amount : 0}), INITIAL_CURRENCY_TOTAL);
-        const tourExternalCommissionIncome = allData.externalCommissions.filter(i => i.tourId === tour.id).reduce((acc, item) => addTotals(acc, {ARS: item.currency === 'ARS' ? item.amount : 0, USD: item.currency === 'USD' ? item.amount : 0}), INITIAL_CURRENCY_TOTAL);
+        const tourExcursionIncome = allData.excursionIncomes.filter(i => (i as ExcursionIncome & { tourId?: string }).tourId === tour.id).reduce((acc, item) => addTotals(acc, {ARS: item.currency === 'ARS' ? item.amount : 0, USD: item.currency === 'USD' ? item.amount : 0}), INITIAL_CURRENCY_TOTAL);
+        const tourExternalCommissionIncome = allData.externalCommissions.filter(i => (i as ExternalCommission & { tourId?: string }).tourId === tour.id).reduce((acc, item) => addTotals(acc, {ARS: item.currency === 'ARS' ? item.amount : 0, USD: item.currency === 'USD' ? item.amount : 0}), INITIAL_CURRENCY_TOTAL);
         
         const tourReservationIncome = Object.values(tourIncomeByMethod).reduce(addTotals, INITIAL_CURRENCY_TOTAL);
         const tourIncome = addTotals(tourReservationIncome, addTotals(tourExcursionIncome, tourExternalCommissionIncome));

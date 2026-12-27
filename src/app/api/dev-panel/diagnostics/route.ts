@@ -10,6 +10,7 @@ import {
   COMPANY_PC_EMPLOYEE_COLLECTIONS,
 } from "@/lib/offline-vault-utils";
 import { firebaseConfig } from "@/lib/firebase";
+import { requireAdminCaller } from "@/lib/server-auth";
 
 export const runtime = "nodejs";
 
@@ -26,12 +27,17 @@ function hasConfiguredEnv(key: string): boolean {
 
 /**
  * GET /api/dev-panel/diagnostics
- * Protected by X-Dev-Session HMAC Bearer token (never exposes secret values).
+ * Protected by active Firebase Admin auth + bound X-Dev-Session HMAC token.
  */
 export async function GET(req: NextRequest) {
+  const adminAuth = await requireAdminCaller(req);
+  if (!adminAuth.ok) {
+    return NextResponse.json({ error: adminAuth.error }, { status: adminAuth.status });
+  }
+
   const token = req.headers.get("x-dev-session") || "";
   const session = verifyDevSessionToken(token);
-  if (!session) {
+  if (!session || session.uid !== adminAuth.user.uid) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
 

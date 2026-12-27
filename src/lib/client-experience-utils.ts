@@ -16,8 +16,11 @@ export type ValiMood =
 
 export type ValiOutfit =
   | 'default'
+  | 'classic'
+  | 'explorer'
   | 'beach'
   | 'mountain'
+  | 'winter'
   | 'party'
   | 'admin'
   | 'employee'

@@ -322,10 +322,10 @@ export default function ReservationsPage() {
     for (const res of reservations) {
       if (!activeTourIdSet.has(res.tripId)) continue;
       const alert = evaluateReservationHoldAlert(res, holdConfig);
-      if (alert.status === "overdue") {
+      if (alert.isOverdue) {
         overdueIds.add(res.id);
         overdueTripIds.add(res.tripId);
-      } else if (alert.status === "warning") {
+      } else if (alert.severity === "warning") {
         warningCount++;
       }
     }
@@ -530,7 +530,7 @@ export default function ReservationsPage() {
       setEditingReservation(prev => {
         if (!prev.reservation || prev.reservation.id !== reservationId) return prev;
 
-        let updatedRes = { ...prev.reservation };
+        const updatedRes = { ...prev.reservation };
         
         if (type === 'seat') {
             updatedRes.assignedSeats = updatedRes.assignedSeats || [];

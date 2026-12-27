@@ -23,7 +23,9 @@ export async function GET(
   context: { params: Promise<{ file: string }> }
 ) {
   const { file } = await context.params;
-  const canonicalKey = ALLOWED_FILE_ALIASES[file];
+  const canonicalKey = Object.hasOwn(ALLOWED_FILE_ALIASES, file)
+    ? ALLOWED_FILE_ALIASES[file]
+    : undefined;
   if (!canonicalKey) {
     return new NextResponse("Not found", { status: 404 });
   }

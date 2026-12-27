@@ -264,13 +264,23 @@ export function buildFECAESolicitar(
     const docTipoNormalized = req.docTipo === 0 ? 99 : req.docTipo;
     const docNroNormalized = docTipoNormalized === 99 ? '0' : String(req.docNro || '0').replace(/\D/g, '') || '0';
 
+    const safeInt = (v: unknown, fallback = 0) => {
+        const n = Math.trunc(Number(v));
+        return Number.isFinite(n) && n >= 0 ? n : fallback;
+    };
+    const safeDate8 = (v: unknown, fallback: string) => {
+        const clean = String(v ?? '').replace(/\D/g, '');
+        return /^\d{8}$/.test(clean) ? clean : fallback;
+    };
+    const safeFecha = safeDate8(req.fecha, todayARCA());
+
     const ivaXml =
         req.ivaItems && req.ivaItems.length > 0
             ? `<Iva>${req.ivaItems
                   .map(
                       (i) => `
             <AlicIva>
-              <Id>${i.id}</Id>
+              <Id>${safeInt(i.id)}</Id>
               <BaseImp>${fmt2(i.baseImp)}</BaseImp>
               <Importe>${fmt2(i.importe)}</Importe>
             </AlicIva>`
@@ -285,7 +295,7 @@ export function buildFECAESolicitar(
                   .map(
                       (t) => `
             <Tributo>
-              <Id>${t.id}</Id>
+              <Id>${safeInt(t.id)}</Id>
               <Desc>${escapeXml(t.desc)}</Desc>
               <BaseImp>${fmt2(t.baseImp)}</BaseImp>
               <Alic>${fmt2(t.alic)}</Alic>
@@ -299,9 +309,9 @@ export function buildFECAESolicitar(
     const cbtesAsocXml = req.associatedVoucher
         ? `<CbtesAsoc>
             <CbteAsoc>
-              <Tipo>${req.associatedVoucher.tipo}</Tipo>
-              <PtoVta>${req.associatedVoucher.ptoVta}</PtoVta>
-              <Nro>${req.associatedVoucher.nro}</Nro>
+              <Tipo>${safeInt(req.associatedVoucher.tipo)}</Tipo>
+              <PtoVta>${safeInt(req.associatedVoucher.ptoVta)}</PtoVta>
+              <Nro>${safeInt(req.associatedVoucher.nro)}</Nro>
               ${req.associatedVoucher.cuit ? `<Cuit>${req.associatedVoucher.cuit.replace(/\D/g, '')}</Cuit>` : `<Cuit>${cleanCuit}</Cuit>`}
               ${req.associatedVoucher.cbteFch ? `<CbteFch>${req.associatedVoucher.cbteFch.replace(/\D/g, '')}</CbteFch>` : ''}
             </CbteAsoc>
@@ -309,18 +319,19 @@ export function buildFECAESolicitar(
         : '';
 
     const serviceDates =
-        req.concepto !== 1
-            ? `<FchServDesde>${req.fchServDesde || req.fecha}</FchServDesde>
-              <FchServHasta>${req.fchServHasta || req.fecha}</FchServHasta>
-              <FchVtoPago>${req.fchVtoPago || req.fecha}</FchVtoPago>`
+        safeInt(req.concepto, 2) !== 1
+            ? `<FchServDesde>${safeDate8(req.fchServDesde, safeFecha)}</FchServDesde>
+              <FchServHasta>${safeDate8(req.fchServHasta, safeFecha)}</FchServHasta>
+              <FchVtoPago>${safeDate8(req.fchVtoPago, safeFecha)}</FchVtoPago>`
             : '';
 
     const condicionIvaXml = req.condicionIvaReceptorId
-        ? `<CondicionIVAReceptorId>${req.condicionIvaReceptorId}</CondicionIVAReceptorId>`
+        ? `<CondicionIVAReceptorId>${safeInt(req.condicionIvaReceptorId)}</CondicionIVAReceptorId>`
         : '';
 
     const monId = req.monId === 'DOL' ? 'DOL' : 'PES';
-    const monCotiz = monId === 'DOL' ? Number(req.monCotiz || 1) : 1;
+    const rawCotiz = Number(req.monCotiz || 1);
+    const monCotiz = monId === 'DOL' && Number.isFinite(rawCotiz) && rawCotiz > 0 ? rawCotiz : 1;
 
     return `<?xml version="1.0" encoding="utf-8"?>
 <soap12:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap12="http://www.w3.org/2003/05/soap-envelope">
@@ -334,17 +345,17 @@ export function buildFECAESolicitar(
       <FeCAEReq>
         <FeCabReq>
           <CantReg>1</CantReg>
-          <PtoVta>${req.puntoVenta}</PtoVta>
-          <CbteTipo>${req.tipoComprobante}</CbteTipo>
+          <PtoVta>${safeInt(req.puntoVenta)}</PtoVta>
+          <CbteTipo>${safeInt(req.tipoComprobante)}</CbteTipo>
         </FeCabReq>
         <FeDetReq>
           <FECAEDetRequest>
-            <Concepto>${req.concepto}</Concepto>
-            <DocTipo>${docTipoNormalized}</DocTipo>
+            <Concepto>${safeInt(req.concepto, 2)}</Concepto>
+            <DocTipo>${safeInt(docTipoNormalized, 99)}</DocTipo>
             <DocNro>${docNroNormalized}</DocNro>
-            <CbteDesde>${req.desde}</CbteDesde>
-            <CbteHasta>${req.hasta}</CbteHasta>
-            <CbteFch>${req.fecha}</CbteFch>
+            <CbteDesde>${safeInt(req.desde)}</CbteDesde>
+            <CbteHasta>${safeInt(req.hasta)}</CbteHasta>
+            <CbteFch>${safeFecha}</CbteFch>
             <ImpTotal>${fmt2(req.impTotal)}</ImpTotal>
             <ImpTotConc>${fmt2(req.impTotConc || 0)}</ImpTotConc>
             <ImpNeto>${fmt2(req.impNeto)}</ImpNeto>

@@ -154,7 +154,7 @@ export default function AdminRafflesPage() {
   const [adjustReason, setAdjustReason] = useState("");
   const [adjustingPoints, setAdjustingPoints] = useState(false);
 
-  const adminId = user?.uid || "admin";
+  const adminId = user?.id || "admin";
 
   const loadAll = useCallback(async () => {
     setLoading(true);

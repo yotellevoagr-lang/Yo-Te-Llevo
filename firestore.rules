@@ -1,381 +1,826 @@
 rules_version = '2';
 
+// ============================================================================
+// Assumed Data Model & Security Architecture (Yo Te Llevo)
+// ============================================================================
+//
+// Role / Authority Model:
+//   - admin/{uid}: Admin user profile; active when document exists and
+//     suspended != true.
+//   - employees/{uid}: Staff profile (accessLevel: 'common' | 'total'); active
+//     when document exists and suspended != true.
+//   - passengers/{uid}: Client user profile and non-account family members
+//     linked via familyOwner == ownerUid.
+//
+// Key Collections:
+//   - Public catalog: tours (isPublic == true), flyers (isActive != false),
+//     boarding_points, pensions, room_types, chatbot_flows.
+//   - Internal catalog/staff: sellers (contains DNI/phone/email PII -> staff only).
+//   - settings/{settingId}: Strict 3-tier read split:
+//       * Public: general, layouts, geo, raffle_points, tombola_live
+//       * Staff (admin/employee): staff_config, arca, zone_expansion,
+//         receiptTemplates, receiptTemplate, social_raffles, calendarBubbles,
+//         weather_registry
+//       * Admin-only: commissions, domains, and any unknown settingId.
+//   - Server-only secrets (Admin SDK only, client read/write denied):
+//     verification_codes, two_factor_secrets, admin_secrets,
+//     arca_idempotency, payment_events.
+//   - Bookings & tickets: reservations, tickets (staff/admin write; owners
+//     read own records; public/client booking creation goes through server API).
+//   - Financial: transactions (staff create, admin update/delete),
+//     custom_expenses, external_commissions, excursion_incomes, invoices.
+//   - Benefits & raffles: benefits, benefit_redemptions, raffles,
+//     raffle_entries, raffle_point_ledger (entries & counters via server API).
+//   - Community: community_posts (+ comments, reactions, poll_votes).
+//   - Notifications & audit: notifications, security_logs, dev_panel_auth.
+//   - Telemetry & check-in: fcmTokens, presence, page_views, location_votes,
+//     coordinator_links.
+//
+// Default Deny:
+//   - Explicit catch-all deny rule at the bottom rejects any unmatched path.
+// ============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // ==========================================
-    // HELPER FUNCTIONS
+    // AUTHENTICATION & ROLE HELPER FUNCTIONS
     // ==========================================
-    
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isAdmin() {
-      return isSignedIn() && exists(/databases/$(database)/documents/admin/$(request.auth.uid));
-    }
-
-    function isEmployee() {
-      return isSignedIn() && exists(/databases/$(database)/documents/employees/$(request.auth.uid));
-    }
-
-    function isPassenger() {
-      return isSignedIn() && exists(/databases/$(database)/documents/passengers/$(request.auth.uid));
-    }
-
-    function isAdminOrEmployee() {
-      return isAdmin() || isEmployee();
+    function isAuthenticated() {
+      return isSignedIn();
     }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admin/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admin/$(request.auth.uid)).data.get('suspended', false) != true;
+    }
+
+    function isEmployee() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/employees/$(request.auth.uid))
+        && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.get('suspended', false) != true;
+    }
+
+    function isAdminOrEmployee() {
+      return isAdmin() || isEmployee();
+    }
+
+    // Resolves employeeTierPermissions from settings/staff_config first,
+    // falling back to settings/general for backward compatibility.
+    function getTierPermSource() {
+      let hasStaffConfig = exists(/databases/$(database)/documents/settings/staff_config);
+      let staffData = hasStaffConfig ? get(/databases/$(database)/documents/settings/staff_config).data : {};
+      return ('employeeTierPermissions' in staffData && staffData.employeeTierPermissions is map)
+        ? staffData.employeeTierPermissions
+        : (exists(/databases/$(database)/documents/settings/general)
+            ? get(/databases/$(database)/documents/settings/general).data.get('employeeTierPermissions', {})
+            : {});
+    }
+
     function employeeHasTripPerm(permKey, defaultForCommon, defaultForTotal) {
       let empData = get(/databases/$(database)/documents/employees/$(request.auth.uid)).data;
       let tier = ('accessLevel' in empData && empData.accessLevel == 'total') ? 'total' : 'common';
       let defaultVal = tier == 'total' ? defaultForTotal : defaultForCommon;
-      let hasSettings = exists(/databases/$(database)/documents/settings/general);
-      let settingsData = hasSettings ? get(/databases/$(database)/documents/settings/general).data : {};
-      let hasPerms = ('employeeTierPermissions' in settingsData)
-        && (tier in settingsData.employeeTierPermissions)
-        && (permKey in settingsData.employeeTierPermissions[tier]);
-      return hasPerms
-        ? settingsData.employeeTierPermissions[tier][permKey] == true
-        : defaultVal;
+      let permsMap = getTierPermSource();
+      let hasPerm = (permsMap is map)
+        && (tier in permsMap)
+        && (permsMap[tier] is map)
+        && (permKey in permsMap[tier]);
+      return hasPerm ? permsMap[tier][permKey] == true : defaultVal;
     }
 
     // ==========================================
-    // PUBLIC DATA (lectura pública)
+    // GENERIC VALIDATION HELPER FUNCTIONS
     // ==========================================
-    
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == resource.data.uid;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidCoordinatorToken(token) {
+      return token is string
+        && token.size() >= 24
+        && token.size() <= 64
+        && token.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    // ==========================================
+    // DOMAIN VALIDATORS (used on create & update)
+    // ==========================================
+
+    function isValidTour(data) {
+      return data.keys().size() <= 100
+        && isOptionalString(data, 'destination', 200)
+        && isOptionalString(data, 'description', 10000)
+        && isOptionalString(data, 'observations', 5000)
+        && isOptionalString(data, 'cancellationPolicy', 5000)
+        && (!('isPublic' in data) || data.isPublic is bool)
+        && (!('price' in data) || data.price == null || (data.price is number && data.price >= 0));
+    }
+
+    function isValidFlyer(data) {
+      return data.keys().size() <= 40
+        && isOptionalString(data, 'title', 200)
+        && isOptionalString(data, 'url', 2048)
+        && (!('isActive' in data) || data.isActive is bool);
+    }
+
+    function isValidWeatherRegistry(data) {
+      return data.keys().hasOnly(['entries', 'updatedAt'])
+        && ('entries' in data)
+        && data.entries is list
+        && data.entries.size() <= 500
+        && ('updatedAt' in data)
+        && data.updatedAt is string
+        && data.updatedAt.size() <= 64;
+    }
+
+    function isValidUserDoc(data) {
+      return data.keys().size() <= 60
+        && isOptionalString(data, 'fullName', 150)
+        && isOptionalString(data, 'name', 150)
+        && isOptionalString(data, 'email', 254)
+        && isOptionalString(data, 'username', 64)
+        && isOptionalString(data, 'dni', 32)
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'suspendedReason', 500)
+        && isOptionalString(data, 'familyOwner', 128)
+        && (!('suspended' in data) || data.suspended is bool);
+    }
+
+    function isValidReservation(data) {
+      return data.keys().size() <= 80
+        && isOptionalString(data, 'tripId', 128)
+        && isOptionalString(data, 'status', 64)
+        && isOptionalString(data, 'paymentStatus', 64)
+        && (!('finalPrice' in data) || data.finalPrice == null || (data.finalPrice is number && data.finalPrice >= 0))
+        && (!('passengerIds' in data) || (data.passengerIds is list && data.passengerIds.size() <= 100));
+    }
+
+    function isValidTicket(data) {
+      return data.keys().size() <= 50
+        && isOptionalString(data, 'passengerId', 128)
+        && isOptionalString(data, 'reservationId', 128)
+        && isOptionalString(data, 'tripId', 128);
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().size() <= 30
+        && data.get('amount', 0) is number
+        && isOptionalString(data, 'type', 64)
+        && isOptionalString(data, 'description', 500)
+        && isOptionalString(data, 'method', 64);
+    }
+
+    function isValidBenefit(data) {
+      return data.keys().size() <= 60
+        && isOptionalString(data, 'title', 200)
+        && isOptionalString(data, 'status', 32)
+        && isOptionalString(data, 'visibilityScope', 32)
+        && (!('currentUsesTotal' in data) || (data.currentUsesTotal is int && data.currentUsesTotal >= 0))
+        && (!('selectedPassengerIds' in data) || (data.selectedPassengerIds is list && data.selectedPassengerIds.size() <= 1000));
+    }
+
+    function isValidBenefitRedemption(data) {
+      return data.keys().size() <= 40
+        && isOptionalString(data, 'benefitId', 128)
+        && isOptionalString(data, 'passengerId', 128)
+        && isOptionalString(data, 'reservationId', 128);
+    }
+
+    function isValidRaffle(data) {
+      return data.keys().size() <= 60
+        && isOptionalString(data, 'title', 200)
+        && isOptionalString(data, 'status', 32);
+    }
+
+    function isValidRaffleEntry(data) {
+      return data.keys().size() <= 40
+        && isOptionalString(data, 'raffleId', 128)
+        && isOptionalString(data, 'passengerId', 128);
+    }
+
+    function isValidRafflePointLedger(data) {
+      return data.keys().size() <= 30
+        && isOptionalString(data, 'passengerId', 128)
+        && isOptionalString(data, 'type', 64)
+        && (!('points' in data) || data.points is number);
+    }
+
+    function isValidCommunityPost(data) {
+      return data.keys().size() <= 60
+        && isOptionalString(data, 'title', 240)
+        && isOptionalString(data, 'content', 10000)
+        && isOptionalString(data, 'status', 32)
+        && isOptionalString(data, 'visibility', 32)
+        && (!('commentCount' in data) || data.commentCount is int)
+        && (!('reactionSummary' in data) || data.reactionSummary is map)
+        && (!('poll' in data) || data.poll == null || data.poll is map);
+    }
+
+    function isValidCommunityPostInteraction(data) {
+      return (!('commentCount' in data) || data.commentCount is int)
+        && (!('reactionSummary' in data) || data.reactionSummary is map)
+        && (!('poll' in data) || data.poll == null || data.poll is map);
+    }
+
+    function isValidCommunityComment(data) {
+      return data.keys().size() <= 20
+        && ('userId' in data)
+        && data.userId is string
+        && data.userId.size() >= 1
+        && data.userId.size() <= 128
+        && ('text' in data)
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 1000
+        && isOptionalString(data, 'userName', 120)
+        && isOptionalString(data, 'userRole', 32)
+        && isOptionalString(data, 'status', 32);
+    }
+
+    function isValidCommunityReaction(data) {
+      return data.keys().hasOnly(['type', 'userId', 'userName', 'createdAt'])
+        && data.get('type', '') in ['like', 'love', 'fire', 'party']
+        && (!('userId' in data) || data.userId == request.auth.uid)
+        && isOptionalString(data, 'userName', 120);
+    }
+
+    function isValidCommunityPollVote(data) {
+      return data.keys().hasOnly(['userId', 'optionId', 'votedAt'])
+        && (!('userId' in data) || data.userId == request.auth.uid)
+        && ('optionId' in data)
+        && data.optionId is string
+        && data.optionId.size() >= 1
+        && data.optionId.size() <= 64;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().size() <= 30
+        && isOptionalString(data, 'title', 200)
+        && isOptionalString(data, 'message', 2000)
+        && isOptionalString(data, 'target', 32);
+    }
+
+    function isValidSecurityLog(data) {
+      return data.keys().size() <= 12
+        && isOptionalString(data, 'detail', 600)
+        && isOptionalString(data, 'action', 120)
+        && isOptionalString(data, 'actorId', 128)
+        && isOptionalString(data, 'actorName', 120)
+        && isOptionalString(data, 'role', 32)
+        && isOptionalString(data, 'userAgent', 250);
+    }
+
+    function isValidDevPanelAuth(data) {
+      return data.keys().hasOnly(['version', 'salt', 'hash', 'createdAt', 'updatedAt'])
+        && ('version' in data)
+        && data.version == 1
+        && ('salt' in data)
+        && data.salt is string
+        && data.salt.size() >= 16
+        && data.salt.size() <= 128
+        && ('hash' in data)
+        && data.hash is string
+        && data.hash.size() == 128;
+    }
+
+    function isValidFcmToken(tokenId, data) {
+      return tokenId.size() >= 20
+        && tokenId.size() <= 300
+        && data.keys().hasOnly(['token', 'createdAt', 'userId', 'updatedAt'])
+        && ('token' in data)
+        && data.token is string
+        && data.token == tokenId;
+    }
+
+    function isValidPresence(sessionId, data) {
+      return sessionId.matches('^s-[0-9]{10,16}-[a-z0-9]{4,16}$')
+        && data.keys().hasOnly(['sessionId', 'userId', 'role', 'path', 'lastSeen', 'userAgent', 'deviceType', 'browser', 'source'])
+        && ('sessionId' in data)
+        && data.sessionId == sessionId
+        && ('path' in data)
+        && data.path is string
+        && data.path.size() <= 200
+        && (data.get('userId', null) == null || (isSignedIn() && data.userId == request.auth.uid))
+        && data.get('role', 'visitor') in ['visitor', 'client', 'employee', 'admin']
+        && isOptionalString(data, 'userAgent', 200)
+        && isOptionalString(data, 'deviceType', 32)
+        && isOptionalString(data, 'browser', 64)
+        && isOptionalString(data, 'source', 100);
+    }
+
+    function isValidPageView(data) {
+      return data.keys().hasOnly(['path', 'timestamp', 'userId', 'role', 'sessionId', 'deviceType', 'browser', 'source', 'referrer', 'utmSource'])
+        && ('path' in data)
+        && data.path is string
+        && data.path.size() <= 200
+        && (data.get('userId', null) == null || (isSignedIn() && data.userId == request.auth.uid))
+        && isOptionalString(data, 'role', 32)
+        && isOptionalString(data, 'sessionId', 64)
+        && isOptionalString(data, 'deviceType', 32)
+        && isOptionalString(data, 'browser', 64)
+        && isOptionalString(data, 'source', 100)
+        && isOptionalString(data, 'referrer', 300)
+        && isOptionalString(data, 'utmSource', 80);
+    }
+
+    function isValidLocationVote(data) {
+      return data.keys().size() <= 15
+        && ('city' in data)
+        && data.city is string
+        && data.city.size() >= 1
+        && data.city.size() <= 120
+        && isOptionalString(data, 'province', 120)
+        && isOptionalString(data, 'neighborhood', 120)
+        && isOptionalString(data, 'name', 120)
+        && isOptionalString(data, 'email', 254)
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'notes', 500);
+    }
+
+    function isValidCoordinatorLink(data) {
+      return data.keys().size() <= 30
+        && (!('active' in data) || data.active is bool)
+        && (!('rounds' in data) || (data.rounds is list && data.rounds.size() <= 20))
+        && isOptionalString(data, 'updatedAt', 64);
+    }
+
+    // ==========================================
+    // 1. PUBLIC CATALOG / REFERENCE COLLECTIONS
+    // ==========================================
+
     match /tours/{tourId} {
-      allow read: if true;
-      allow create, update: if isAdminOrEmployee();
+      allow read: if resource.data.get('isPublic', false) == true || isAdminOrEmployee();
+      allow create, update: if isAdminOrEmployee() && isValidTour(request.resource.data);
       allow delete: if isAdmin() || (isEmployee() && employeeHasTripPerm('canDeleteTrips', false, true));
     }
 
     match /flyers/{flyerId} {
-      allow read: if true;
-      allow write: if isAdminOrEmployee();
-    }
-
-    match /settings/{settingId} {
-      allow read: if true;
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin() || (
-        settingId == 'general' &&
-        isEmployee() &&
-        employeeHasTripPerm('canEditGlobalTripTexts', false, true) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['observations', 'cancellationPolicy'])
-      );
+      allow read: if resource.data.get('isActive', true) != false || isAdminOrEmployee();
+      allow create, update: if isAdminOrEmployee() && isValidFlyer(request.resource.data);
+      allow delete: if isAdminOrEmployee();
     }
 
     match /boarding_points/{bpId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().size() <= 40;
+      allow delete: if isAdmin();
     }
 
     match /pensions/{pensionId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().size() <= 40;
+      allow delete: if isAdmin();
     }
 
     match /room_types/{rtId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().size() <= 40;
+      allow delete: if isAdmin();
     }
 
-    match /sellers/{sellerId} {
+    match /chatbot_flows/{flowId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().size() <= 60;
+      allow delete: if isAdmin();
+    }
+
+    // Sellers contain PII (DNI, phone, email, commissions): staff/admin only.
+    match /sellers/{sellerId} {
+      allow read: if isAdminOrEmployee();
+      allow create, update: if isAdmin() && request.resource.data.keys().size() <= 40;
+      allow delete: if isAdmin();
     }
 
     // ==========================================
-    // USER COLLECTIONS (para login/registro)
+    // 2. SETTINGS (STRICT 3-TIER READ SPLIT)
+    // ==========================================
+
+    match /settings/{settingId} {
+      allow read: if (settingId in ['general', 'layouts', 'geo', 'raffle_points', 'tombola_live'])
+        || (isAdminOrEmployee() && settingId in [
+          'staff_config',
+          'arca',
+          'zone_expansion',
+          'receiptTemplates',
+          'receiptTemplate',
+          'social_raffles',
+          'calendarBubbles',
+          'weather_registry'
+        ])
+        || isAdmin();
+
+      allow create, delete: if isAdmin();
+
+      allow update: if isAdmin()
+        || (
+          settingId == 'general'
+          && isEmployee()
+          && employeeHasTripPerm('canEditGlobalTripTexts', false, true)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['observations', 'cancellationPolicy'])
+          && isOptionalString(request.resource.data, 'observations', 5000)
+          && isOptionalString(request.resource.data, 'cancellationPolicy', 5000)
+        )
+        || (
+          settingId == 'weather_registry'
+          && isEmployee()
+          && isValidWeatherRegistry(request.resource.data)
+        );
+    }
+
+    // ==========================================
+    // 3. SERVER-ONLY SECRET COLLECTIONS (ADMIN SDK ONLY)
+    // ==========================================
+
+    match /verification_codes/{uid} {
+      allow read, write: if false;
+    }
+
+    match /two_factor_secrets/{uid} {
+      allow read, write: if false;
+    }
+
+    match /admin_secrets/{docId} {
+      allow read, write: if false;
+    }
+
+    match /arca_idempotency/{docId} {
+      allow read, write: if false;
+    }
+
+    match /payment_events/{docId} {
+      allow read, write: if false;
+    }
+
+    // ==========================================
+    // 4. USER COLLECTIONS (ZERO PUBLIC READ / ZERO PRIVESC)
     // ==========================================
 
     match /admin/{adminId} {
-      allow read: if true;
-      allow create: if isAdmin();
-      allow update: if isOwner(adminId) || isAdmin();
+      allow read: if isOwner(adminId) || isAdmin();
+      allow create: if isAdmin() && isValidUserDoc(request.resource.data);
+      allow update: if isValidUserDoc(request.resource.data) && (
+        isAdmin() || (
+          isOwner(adminId)
+          && areImmutableFieldsUnchanged(['suspended', 'suspendedReason', 'role'])
+        )
+      );
       allow delete: if isAdmin();
     }
 
     match /employees/{employeeId} {
-      allow read: if true;
-      allow create: if isAdmin() || (
-        isOwner(employeeId) &&
-        (!('accessLevel' in request.resource.data) || request.resource.data.accessLevel == 'common')
+      allow read: if isOwner(employeeId) || isAdmin();
+      allow create: if isAdmin() && isValidUserDoc(request.resource.data);
+      allow update: if isValidUserDoc(request.resource.data) && (
+        isAdmin() || (
+          isOwner(employeeId)
+          && areImmutableFieldsUnchanged(['accessLevel', 'suspended', 'suspendedReason', 'fixedSalary', 'warning'])
+        )
       );
-      allow update: if isAdmin() || (
-        isOwner(employeeId) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accessLevel', 'suspended', 'suspendedReason', 'fixedSalary'])
-      );
-      allow delete: if isAdmin() || (isSignedIn() && (!('email' in resource.data) || resource.data.email == ''));
-    }
-
-    match /passengers/{passengerId} {
-      allow read: if true;
-      allow create: if true;
-      allow update: if isOwner(passengerId) || isAdminOrEmployee();
-      allow delete: if isAdmin() || (isSignedIn() && (!('email' in resource.data) || resource.data.email == ''));
-
-      match /benefits/{benefitId} {
-        allow read: if isOwner(passengerId) || isAdminOrEmployee();
-        allow write: if isSignedIn();
-      }
+      allow delete: if isAdmin();
     }
 
     match /ex_employees/{employeeId} {
       allow read, write: if isAdmin();
     }
 
+    match /passengers/{passengerId} {
+      allow read: if isAdminOrEmployee()
+        || isOwner(passengerId)
+        || (isSignedIn() && resource.data.get('familyOwner', '') == request.auth.uid);
+
+      allow create: if isValidUserDoc(request.resource.data) && (
+        isAdminOrEmployee()
+        || (
+          isOwner(passengerId)
+          && uidUnchanged()
+          && request.resource.data.get('suspended', false) == false
+          && !request.resource.data.keys().hasAny(['suspendedReason', 'twoFactor'])
+        )
+        || (
+          isSignedIn()
+          && request.resource.data.get('familyOwner', '') == request.auth.uid
+          && (!('email' in request.resource.data) || request.resource.data.email == '' || request.resource.data.email == null)
+          && request.resource.data.get('suspended', false) == false
+          && !request.resource.data.keys().hasAny(['suspendedReason', 'twoFactor'])
+        )
+      );
+
+      allow update: if isValidUserDoc(request.resource.data) && (
+        isAdminOrEmployee()
+        || (
+          (isOwner(passengerId) || (isSignedIn() && resource.data.get('familyOwner', '') == request.auth.uid))
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['suspended', 'suspendedReason', 'familyOwner'])
+        )
+      );
+
+      allow delete: if isAdmin() || (
+        isSignedIn()
+        && resource.data.get('familyOwner', '') == request.auth.uid
+        && passengerId != request.auth.uid
+        && (!('email' in resource.data) || resource.data.email == '' || resource.data.email == null)
+      );
+
+      match /benefits/{benefitId} {
+        allow read: if isOwner(passengerId) || isAdminOrEmployee();
+        allow create, update: if isAdminOrEmployee() && request.resource.data.keys().size() <= 40;
+        allow delete: if isAdminOrEmployee();
+      }
+    }
+
     // ==========================================
-    // RESERVATIONS
+    // 5. RESERVATIONS & TICKETS (ZERO PUBLIC READ/CREATE)
     // ==========================================
 
     match /reservations/{reservationId} {
-      allow read: if true;
-      allow create: if true;
-      allow update, delete: if isAdminOrEmployee();
+      allow read: if isAdminOrEmployee() || (
+        isSignedIn() && (
+          request.auth.uid in resource.data.get('passengerIds', [])
+          || (resource.data.get('createdBy', {}) is map && resource.data.get('createdBy', {}).get('by', '') == request.auth.uid)
+        )
+      );
+      allow create, update: if isAdminOrEmployee() && isValidReservation(request.resource.data);
+      allow delete: if isAdminOrEmployee();
     }
-
-    // ==========================================
-    // TICKETS
-    // ==========================================
 
     match /tickets/{ticketId} {
-      allow read: if isAdminOrEmployee() || isPassenger();
-      allow create: if isAdminOrEmployee();
-      allow update, delete: if isAdminOrEmployee();
+      allow read: if isAdminOrEmployee()
+        || (isSignedIn() && resource.data.get('passengerId', '') == request.auth.uid);
+      allow create, update: if isAdminOrEmployee() && isValidTicket(request.resource.data);
+      allow delete: if isAdminOrEmployee();
     }
 
     // ==========================================
-    // FINANCIAL (solo Admin)
+    // 6. FINANCIAL COLLECTIONS
     // ==========================================
 
     match /transactions/{transactionId} {
       allow read: if isAdminOrEmployee();
-      allow write: if isAdminOrEmployee();
+      allow create: if isAdminOrEmployee() && isValidTransaction(request.resource.data);
+      allow update: if isAdmin() && isValidTransaction(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     match /custom_expenses/{expenseId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().size() <= 40;
+      allow delete: if isAdmin();
     }
 
     match /external_commissions/{commissionId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().size() <= 40;
+      allow delete: if isAdmin();
     }
 
     match /excursion_incomes/{incomeId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().size() <= 40;
+      allow delete: if isAdmin();
+    }
+
+    match /invoices/{invoiceId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().size() <= 60;
+      allow delete: if isAdmin();
     }
 
     // ==========================================
-    // COMMUNITY (community_posts - snake_case)
+    // 7. BENEFITS & REDEMPTIONS
+    // ==========================================
+
+    match /benefits/{benefitId} {
+      allow read: if isAdminOrEmployee()
+        || (resource.data.get('status', '') == 'active' && resource.data.get('visibilityScope', '') == 'public')
+        || (isSignedIn() && resource.data.get('status', '') == 'active' && request.auth.uid in resource.data.get('selectedPassengerIds', []));
+
+      allow create: if isAdmin() && isValidBenefit(request.resource.data);
+
+      allow update: if (isAdmin() && isValidBenefit(request.resource.data))
+        || (
+          isEmployee()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentUsesTotal'])
+          && ('currentUsesTotal' in request.resource.data)
+          && request.resource.data.currentUsesTotal is int
+          && request.resource.data.currentUsesTotal == resource.data.get('currentUsesTotal', 0) + 1
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /benefit_redemptions/{redemptionId} {
+      allow read: if isAdminOrEmployee()
+        || (isSignedIn() && resource.data.get('passengerId', '') == request.auth.uid);
+      allow create: if isAdminOrEmployee() && isValidBenefitRedemption(request.resource.data);
+      allow update: if isAdmin() && isValidBenefitRedemption(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 8. RAFFLES & TRAVEL POINTS (SERVER API FOR ENTRIES)
+    // ==========================================
+
+    match /raffles/{raffleId} {
+      allow read: if isAdminOrEmployee()
+        || (resource.data.get('status', 'draft') in ['active', 'closed', 'drawn']);
+      allow create, update: if isAdmin() && isValidRaffle(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /raffle_entries/{entryId} {
+      allow read: if isAdminOrEmployee()
+        || (isSignedIn() && resource.data.get('passengerId', '') == request.auth.uid);
+      allow create, update: if isAdmin() && isValidRaffleEntry(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /raffle_point_ledger/{txId} {
+      allow read: if isAdminOrEmployee()
+        || (isSignedIn() && resource.data.get('passengerId', '') == request.auth.uid);
+      allow create, update: if isAdmin() && isValidRafflePointLedger(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 9. COMMUNITY POSTS & INTERACTIONS
     // ==========================================
 
     match /community_posts/{postId} {
-      allow read: if true;
-      allow create: if isAdminOrEmployee();
-      allow update, delete: if isAdminOrEmployee();
+      allow read: if isAdminOrEmployee() || (
+        resource.data.get('status', '') == 'active' && (
+          resource.data.get('visibility', 'public') == 'public'
+          || (isSignedIn() && resource.data.get('visibility', '') == 'registered')
+        )
+      );
+
+      allow create: if isAdminOrEmployee() && isValidCommunityPost(request.resource.data);
+
+      allow update: if (isAdminOrEmployee() && isValidCommunityPost(request.resource.data))
+        || (
+          isSignedIn()
+          && resource.data.get('status', '') == 'active'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactionSummary', 'commentCount', 'poll', 'updatedAt'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt']) || request.resource.data.updatedAt == request.time)
+          && isValidCommunityPostInteraction(request.resource.data)
+        );
+
+      allow delete: if isAdminOrEmployee();
 
       match /comments/{commentId} {
-        allow read: if true;
-        allow create: if isSignedIn();
-        allow update: if isOwner(resource.data.userId) || isAdminOrEmployee();
-        allow delete: if isAdminOrEmployee();
+        allow read: if isAdminOrEmployee() || resource.data.get('status', 'active') != 'hidden';
+
+        allow create: if isSignedIn()
+          && isValidCommunityComment(request.resource.data)
+          && request.resource.data.userId == request.auth.uid
+          && (isAdminOrEmployee() || request.resource.data.get('userRole', 'client') == 'client');
+
+        allow update: if isValidCommunityComment(request.resource.data) && (
+          isAdminOrEmployee() || (
+            isOwner(resource.data.get('userId', ''))
+            && areImmutableFieldsUnchanged(['userId', 'userRole', 'createdAt'])
+          )
+        );
+
+        allow delete: if isOwner(resource.data.get('userId', '')) || isAdminOrEmployee();
       }
 
       match /reactions/{reactionId} {
         allow read: if true;
-        allow write: if isSignedIn();
+        allow create, update: if isOwner(reactionId) && isValidCommunityReaction(request.resource.data);
+        allow delete: if isOwner(reactionId) || isAdminOrEmployee();
       }
 
       match /poll_votes/{voteId} {
         allow read: if isOwner(voteId) || isAdminOrEmployee();
-        allow create, update: if isOwner(voteId);
+        allow create, update: if isOwner(voteId) && isValidCommunityPollVote(request.resource.data);
         allow delete: if isOwner(voteId) || isAdminOrEmployee();
       }
     }
 
     // ==========================================
-    // BENEFITS (benefits + benefit_redemptions)
-    // ==========================================
-
-    match /benefits/{benefitId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /benefit_redemptions/{redemptionId} {
-      allow read: if isAdminOrEmployee() || (isSignedIn() && resource.data.passengerId == request.auth.uid);
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
-    }
-
-    // ==========================================
-    // CHATBOT
-    // ==========================================
-
-    match /chatbot_flows/{flowId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // ==========================================
-    // VOTOS POR ZONA
-    // ==========================================
-
-    match /location_votes/{voteId} {
-      allow read: if isAdminOrEmployee();
-      allow create: if true;
-      allow update, delete: if isAdmin();
-    }
-
-    // ==========================================
-    // NOTIFICACIONES PUSH (FCM TOKENS)
-    // ==========================================
-
-    match /fcmTokens/{tokenId} {
-      allow read: if isAdminOrEmployee();
-      allow create, update: if true;
-      allow delete: if isAdmin();
-    }
-
-    // ==========================================
-    // FACTURAS ARCA
-    // ==========================================
-
-    match /invoices/{invoiceId} {
-      allow read, write: if isAdmin();
-    }
-
-    // ==========================================
-    // ANALYTICS & PRESENCE (nuevo)
-    // ==========================================
-
-    // Presencia: cualquiera puede escribir su sesión, admin/employee puede leer todas
-    match /presence/{sessionId} {
-      allow read: if isAdminOrEmployee();
-      allow create, update: if true;
-      allow delete: if isAdminOrEmployee();
-    }
-
-    // Vistas de página: cualquiera puede registrar una vista, solo admin/employee puede leerlas
-    match /page_views/{viewId} {
-      allow read: if isAdminOrEmployee();
-      allow create: if true;
-      allow update, delete: if isAdmin();
-    }
-
-    // ==========================================
-    // VERIFICACIÓN DE EMAIL (códigos 6 dígitos)
-    // ==========================================
-
-    match /verification_codes/{uid} {
-      allow read: if false;
-      allow create, update: if true;
-      allow delete: if isAdmin();
-    }
-
-    // ==========================================
-    // SISTEMA DE SORTEO ÚNICO Y PUNTOS DE VIAJE
-    // ==========================================
-
-    match /raffles/{raffleId} {
-      allow read: if true;
-      allow create, delete: if isAdmin();
-      // Admin can edit everything; signed-in passengers can only increment counters during transaction entry
-      allow update: if isAdmin() || (
-        isSignedIn() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'totalTicketsIssued',
-          'uniqueParticipantsCount',
-          'lastTicketNumber',
-          'updatedAt'
-        ])
-      );
-    }
-
-    match /raffle_entries/{entryId} {
-      allow read: if true;
-      allow create: if isAdmin() || (
-        isSignedIn() &&
-        request.resource.data.passengerId == request.auth.uid
-      );
-      allow update, delete: if isAdmin();
-    }
-
-    match /raffle_point_ledger/{txId} {
-      allow read: if isAdminOrEmployee() || (isSignedIn() && resource.data.passengerId == request.auth.uid);
-      allow create: if isAdmin() || (
-        isSignedIn() &&
-        request.resource.data.passengerId == request.auth.uid &&
-        request.resource.data.type == 'raffle_spend' &&
-        request.resource.data.points < 0
-      );
-      allow update, delete: if isAdmin();
-    }
-
-    // ==========================================
-    // NOTIFICACIONES Y AUDITORÍA DE SEGURIDAD
+    // 10. NOTIFICATIONS, AUDIT LOGS & DEV PANEL AUTH
     // ==========================================
 
     match /notifications/{notificationId} {
-      allow read: if true;
-      allow create, update, delete: if isAdminOrEmployee();
+      allow read: if isAdminOrEmployee()
+        || resource.data.get('target', '') in ['clients', 'all'];
+      allow create, update: if isAdminOrEmployee() && isValidNotification(request.resource.data);
+      allow delete: if isAdminOrEmployee();
     }
 
     match /security_logs/{logId} {
       allow read: if isAdmin();
-      allow create: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidSecurityLog(request.resource.data)
+        && (
+          isAdmin()
+          || (isEmployee() && request.resource.data.get('role', '') == 'employee' && request.resource.data.get('actorId', '') == request.auth.uid)
+          || (request.resource.data.get('role', '') == 'client' && request.resource.data.get('actorId', '') == request.auth.uid)
+        );
       allow update, delete: if isAdmin();
     }
 
-    // ==========================================
-    // BÓVEDA SECRETA DE PROGRAMADOR (solo Admin)
-    // ==========================================
-
     match /dev_panel_auth/{docId} {
       allow read: if isAdmin();
-      allow create, update: if isAdmin() &&
-        request.resource.data.keys().hasOnly(['version', 'salt', 'hash', 'createdAt', 'updatedAt']) &&
-        request.resource.data.version == 1 &&
-        request.resource.data.salt is string &&
-        request.resource.data.salt.size() >= 16 &&
-        request.resource.data.salt.size() <= 128 &&
-        request.resource.data.hash is string &&
-        request.resource.data.hash.size() == 128;
+      allow create, update: if isAdmin() && isValidDevPanelAuth(request.resource.data);
       allow delete: if isAdmin();
     }
 
     // ==========================================
-    // LINKS TEMPORALES DE CHECK-IN PARA COORDINADOR
+    // 11. TELEMETRY, VOTES & PUSH TOKENS
     // ==========================================
 
-    function isValidCoordinatorToken(token) {
-      return token is string &&
-        token.size() >= 24 &&
-        token.size() <= 64 &&
-        token.matches('^[a-zA-Z0-9_\\-]+$');
+    match /fcmTokens/{tokenId} {
+      allow read: if isAdminOrEmployee();
+      allow create: if isValidFcmToken(tokenId, request.resource.data)
+        && (request.resource.data.get('userId', null) == null || (isSignedIn() && request.resource.data.userId == request.auth.uid));
+      allow update: if isValidFcmToken(tokenId, request.resource.data) && (
+        isAdmin() || (
+          isSignedIn()
+          && (resource.data.get('userId', null) == null || resource.data.userId == request.auth.uid)
+          && (request.resource.data.get('userId', null) == null || request.resource.data.userId == request.auth.uid)
+        )
+      );
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
     }
 
+    match /presence/{sessionId} {
+      allow read: if isAdminOrEmployee();
+      allow create, update: if isValidPresence(sessionId, request.resource.data);
+      allow delete: if isAdminOrEmployee();
+    }
+
+    match /page_views/{viewId} {
+      allow read: if isAdminOrEmployee();
+      allow create: if isValidPageView(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /location_votes/{voteId} {
+      allow read: if isAdminOrEmployee();
+      allow create: if isValidLocationVote(request.resource.data);
+      allow update: if isAdmin() && isValidLocationVote(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 12. COORDINATOR CHECK-IN LINKS
+    // ==========================================
+
     match /coordinator_links/{token} {
-      // Single-doc get allowed only with unguessable token (no collection listing by public)
-      allow get: if isValidCoordinatorToken(token);
+      allow get: if isAdminOrEmployee()
+        || (isValidCoordinatorToken(token) && resource.data.get('active', false) == true);
       allow list: if isAdminOrEmployee();
-      allow create, delete: if isAdminOrEmployee() && isValidCoordinatorToken(token);
-      allow update: if isAdminOrEmployee() || (
-        isValidCoordinatorToken(token) &&
-        resource.data.active == true &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rounds', 'updatedAt']) &&
-        request.resource.data.rounds is list &&
-        request.resource.data.rounds.size() <= 20 &&
-        request.resource.data.updatedAt is string &&
-        request.resource.data.updatedAt.size() <= 64
-      );
+      allow create: if isAdminOrEmployee()
+        && isValidCoordinatorToken(token)
+        && isValidCoordinatorLink(request.resource.data);
+      allow update: if (isAdminOrEmployee() && isValidCoordinatorLink(request.resource.data))
+        || (
+          isValidCoordinatorToken(token)
+          && resource.data.get('active', false) == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rounds', 'updatedAt'])
+          && ('rounds' in request.resource.data)
+          && request.resource.data.rounds is list
+          && request.resource.data.rounds.size() <= 20
+          && ('updatedAt' in request.resource.data)
+          && request.resource.data.updatedAt is string
+          && request.resource.data.updatedAt.size() <= 64
+        );
+      allow delete: if isAdminOrEmployee() && isValidCoordinatorToken(token);
+    }
+
+    // ==========================================
+    // 13. DEFAULT DENY CATCH-ALL
+    // ==========================================
+
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

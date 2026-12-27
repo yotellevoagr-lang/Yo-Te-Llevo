@@ -17,6 +17,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader) {
+    const parsedLength = Number(contentLengthHeader);
+    if (Number.isFinite(parsedLength) && parsedLength > MAX_CHUNK_BYTES) {
+      return NextResponse.json(
+        { ok: false, error: "Bloque de video demasiado grande." },
+        { status: 413, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+  }
+
   let arrayBuffer: ArrayBuffer;
   try {
     arrayBuffer = await request.arrayBuffer();

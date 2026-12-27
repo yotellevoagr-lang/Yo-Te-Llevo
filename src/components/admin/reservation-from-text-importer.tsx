@@ -113,7 +113,7 @@ export function ReservationFromTextImporter({ isOpen, onOpenChange, onReservatio
 
             // --- Main passenger ---
             let mainPassenger = allPassengers.find(p => p.dni === processedData.passenger.dni && processedData.passenger.dni);
-            let mainExisted = !!mainPassenger;
+            const mainExisted = !!mainPassenger;
 
             if (!mainPassenger) {
                 mainPassenger = {

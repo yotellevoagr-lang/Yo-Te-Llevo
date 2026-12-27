@@ -60,7 +60,7 @@ export const useCalendarBubbles = () => {
   startDate.setDate(startDate.getDate() - startDate.getDay());
 
   const days = [];
-  let currentDatePointer = new Date(startDate);
+  const currentDatePointer = new Date(startDate);
 
   while (days.length < 42) {
     const dateStr = currentDatePointer.toISOString().split("T")[0];
@@ -120,7 +120,7 @@ export const useCalendarBubbles = () => {
       const end = selection.start > selection.end ? selection.end : selection.start;
       
       const selectedDates = [];
-      let currentDate = new Date(start);
+      const currentDate = new Date(start);
       while (currentDate <= end) {
         selectedDates.push(currentDate.toISOString().split("T")[0]);
         currentDate.setDate(currentDate.getDate() + 1);

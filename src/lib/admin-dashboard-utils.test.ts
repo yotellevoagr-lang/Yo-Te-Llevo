@@ -61,9 +61,9 @@ const TOURS: Tour[] = [
     category: "nacional",
     isPublic: true,
     isFeatured: true,
-    transportUnits: [{ id: 1, category: "vehicles", type: "bus_46" }],
+    transportUnits: [{ id: 1, category: "vehicles", type: "bus_46", count: 1 }],
     costs: {
-      transport: { amount: 200000, currency: "ARS" },
+      transport: [{ unitId: 1, category: "vehicles", amount: 200000, currency: "ARS" }],
       hotel: { amount: 300000, currency: "ARS" },
       extras: [{ id: "e1", description: "Coordinador", amount: 50000, currency: "ARS" }],
     },
@@ -76,9 +76,11 @@ const TOURS: Tour[] = [
     currency: "ARS",
     category: "miniturismo",
     isPublic: true,
-    transportUnits: [{ id: 1, category: "vehicles", type: "minibus_19" }],
+    transportUnits: [{ id: 1, category: "vehicles", type: "minibus_19", count: 1 }],
     costs: {
-      transport: { amount: 80000, currency: "ARS" },
+      transport: [{ unitId: 1, category: "vehicles", amount: 80000, currency: "ARS" }],
+      hotel: { amount: 0, currency: "ARS" },
+      extras: [],
     },
   },
   {
@@ -89,7 +91,7 @@ const TOURS: Tour[] = [
     currency: "USD",
     category: "internacional",
     isPublic: true,
-    transportUnits: [{ id: 1, category: "vehicles", type: "bus_46" }],
+    transportUnits: [{ id: 1, category: "vehicles", type: "bus_46", count: 1 }],
   },
 ];
 
@@ -125,6 +127,8 @@ const PASSENGERS: Passenger[] = [
     dni: "30123456",
     phone: "1144445555",
     email: "ana@example.com",
+    nationality: "Argentina",
+    tierId: "adulto",
   },
   {
     id: "pax-2",
@@ -132,6 +136,8 @@ const PASSENGERS: Passenger[] = [
     dni: "",
     phone: "",
     email: "carlos@example.com",
+    nationality: "Argentina",
+    tierId: "adulto",
   },
 ];
 
@@ -256,9 +262,9 @@ describe("admin-dashboard-utils", () => {
         cae: "75123456789012",
         caeVencimiento: "2026-07-20",
         environment: "produccion",
-        status: "emitida",
-        createdAt: new Date("2026-07-10T11:00:00Z"),
-      },
+        status: "authorized",
+        createdAt: "2026-07-10T11:00:00Z",
+      } as unknown as ArcaInvoice & { id: string },
     ];
 
     const snapshot = computeDashboardMetrics({
@@ -267,12 +273,12 @@ describe("admin-dashboard-utils", () => {
       passengers: PASSENGERS,
       sellers: SELLERS,
       invoices,
-      arcaSettings: { enabled: true, cuit: "20123456789", environment: "produccion" },
+      arcaSettings: { cuit: "20123456789", mode: "prod" },
       raffles: [{ id: "raf-1", status: "active", totalTicketsIssued: 120 }],
       locationVotes: [
-        { id: "v1", location: "La Plata", createdAt: NOW },
-        { id: "v2", location: "La Plata", createdAt: NOW },
-        { id: "v3", location: "Quilmes", createdAt: NOW },
+        { id: "v1", province: "Buenos Aires", city: "La Plata", createdAt: NOW },
+        { id: "v2", province: "Buenos Aires", city: "La Plata", createdAt: NOW },
+        { id: "v3", province: "Buenos Aires", city: "Quilmes", createdAt: NOW },
       ],
       flyers: [],
       commissionSettings: COMMISSION_SETTINGS,

@@ -131,7 +131,7 @@ export function TemplateImporter({ isOpen, onOpenChange }: TemplateImporterProps
     }, [isOpen]);
 
     const processAndSaveData = async (trip: Tour, worksheet: XLSX.WorkSheet) => {
-        let resultCounts: ImportResult = { newTours: 0, newReservations: 0, newPassengers: 0, updatedPassengers: 0, newBoardingPoints: 0, newRoomTypes: 0, newSellers: 0, newPensions: 0, isNewTripFlow: false };
+        const resultCounts: ImportResult = { newTours: 0, newReservations: 0, newPassengers: 0, updatedPassengers: 0, newBoardingPoints: 0, newRoomTypes: 0, newSellers: 0, newPensions: 0, isNewTripFlow: false };
         
         const headers: string[] = (XLSX.utils.sheet_to_json(worksheet, { header: 1, range: "A6:AH6" })[0] as string[]).map(h => h ? String(h).toUpperCase().trim() : '');
         const colMap: Record<string, number> = headers.reduce((acc, header, index) => {
@@ -147,11 +147,11 @@ export function TemplateImporter({ isOpen, onOpenChange }: TemplateImporterProps
         const boardingPointsRaw: string[] = (XLSX.utils.sheet_to_json(worksheet, { header: 1, range: "AW261:AW298" }) as string[][]).flat().filter(Boolean);
         
         // --- GET CURRENT DATA FROM FIRESTORE ---
-        let allPassengers: Passenger[] = await getAllFromCollection<Passenger>('passengers');
-        let allBoardingPoints: BoardingPoint[] = await getAllFromCollection<BoardingPoint>('boarding_points');
-        let allRoomTypes: RoomType[] = await getAllFromCollection<RoomType>('room_types');
-        let allSellers: Seller[] = await getAllFromCollection<Seller>('sellers');
-        let allPensions: Pension[] = await getAllFromCollection<Pension>('pensions');
+        const allPassengers: Passenger[] = await getAllFromCollection<Passenger>('passengers');
+        const allBoardingPoints: BoardingPoint[] = await getAllFromCollection<BoardingPoint>('boarding_points');
+        const allRoomTypes: RoomType[] = await getAllFromCollection<RoomType>('room_types');
+        const allSellers: Seller[] = await getAllFromCollection<Seller>('sellers');
+        const allPensions: Pension[] = await getAllFromCollection<Pension>('pensions');
         
         for (const name of sellerNames) {
             const cleanName = toTitleCase(name);
@@ -248,7 +248,7 @@ export function TemplateImporter({ isOpen, onOpenChange }: TemplateImporterProps
                     }
                     
                     const phoneRaw = row[colMap['TELÉFONO O CELULAR']];
-                    const phoneCleaned = phoneRaw && /^\d+$/.test(String(phoneRaw)) ? String(phoneRaw).replace(/\D/g, '') : null;
+                    const phoneCleaned = phoneRaw && /^\d+$/.test(String(phoneRaw)) ? String(phoneRaw).replace(/\D/g, '') : undefined;
 
                     const passengerUpdate: Partial<Passenger> = {
                         fullName: passengerName,
@@ -345,7 +345,7 @@ export function TemplateImporter({ isOpen, onOpenChange }: TemplateImporterProps
                     tripId: trip!.id, passenger: mainPayer.fullName, passengerIds: reservationMembers.map(m => m.id), paxCount: totalPaxCount,
                     status: 'Confirmado', paymentStatus: finalPrice > 0 ? (paidAmount >= finalPrice ? "Pagado" : (paidAmount > 0 ? "Parcial" : "Pendiente")) : "Pendiente",
                     finalPrice: finalPrice, installments: { count: installments.length || 1, details: installments.length > 0 ? installments : [{ amount: finalPrice, isPaid: false }] },
-                    sellerId: seller?.id || 'unassigned', boardingPointId: mainPayer.boardingPointId || null, roomTypeId: roomType?.id || null, pensionId: pension?.id || null,
+                    sellerId: seller?.id || 'unassigned', boardingPointId: mainPayer.boardingPointId || undefined, roomTypeId: roomType?.id || undefined, pensionId: pension?.id || undefined,
                     assignedSeats: [], assignedCabins: [],
                     insuredPassengerIds: isInsured ? reservationMembers.map(m => m.id) : [], releasedPassengerIds: isReleased ? reservationMembers.map(m => m.id) : []
                 };
@@ -385,8 +385,8 @@ export function TemplateImporter({ isOpen, onOpenChange }: TemplateImporterProps
             
             const cleanedTripName = cleanTripName(file.name);
 
-            let allTours: Tour[] = await getAllFromCollection<Tour>('tours');
-            let trip = allTours.find(t => t.destination.toLowerCase() === cleanedTripName.toLowerCase());
+            const allTours: Tour[] = await getAllFromCollection<Tour>('tours');
+            const trip = allTours.find(t => t.destination.toLowerCase() === cleanedTripName.toLowerCase());
 
             if (!trip) {
                  const pricingData: any[] = XLSX.utils.sheet_to_json(worksheet, { header: 1, range: "AZ179:BA184" });
