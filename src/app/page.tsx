@@ -1,5 +1,5 @@
 "use client"
-import { useMemo, useState, useEffect, useRef } from "react"
+import { useMemo, useState, useEffect, useRef, type CSSProperties } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
@@ -49,6 +49,58 @@ import {
 } from "@/lib/client-experience-utils"
 
 const HERO_FALLBACK_IMAGE = "/api/assets/travel/hero-horizon.jpg"
+
+function isDarkCssColor(raw: string): boolean {
+  const value = raw.trim().toLowerCase()
+  if (!value) return false
+  if (value === "black") return true
+
+  let r: number | null = null
+  let g: number | null = null
+  let b: number | null = null
+
+  const hex3 = value.match(/^#([0-9a-f]{3})$/)
+  const hex6 = value.match(/^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/)
+  const rgbMatch = value.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/)
+
+  if (hex3) {
+    r = parseInt(hex3[1][0] + hex3[1][0], 16)
+    g = parseInt(hex3[1][1] + hex3[1][1], 16)
+    b = parseInt(hex3[1][2] + hex3[1][2], 16)
+  } else if (hex6) {
+    r = parseInt(hex6[1].slice(0, 2), 16)
+    g = parseInt(hex6[1].slice(2, 4), 16)
+    b = parseInt(hex6[1].slice(4, 6), 16)
+  } else if (rgbMatch) {
+    r = Number(rgbMatch[1])
+    g = Number(rgbMatch[2])
+    b = Number(rgbMatch[3])
+  }
+
+  if (r === null || g === null || b === null) return false
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+  return luminance < 0.35
+}
+
+function getAboutBlockColorProps(color?: string): {
+  className: string
+  style?: CSSProperties
+} {
+  if (!color || !color.trim()) {
+    return { className: "ytl-about-dark-safe", style: undefined }
+  }
+  const trimmed = color.trim()
+  if (isDarkCssColor(trimmed)) {
+    return {
+      className: "ytl-about-dark-safe",
+      style: { "--about-light-color": trimmed } as CSSProperties,
+    }
+  }
+  return {
+    className: "ytl-about-dark-safe",
+    style: { color: trimmed },
+  }
+}
 
 const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -925,28 +977,44 @@ export default function Home() {
                 />
                 {generalSettings?.aboutUsText?.blocks && generalSettings.aboutUsText.blocks.length > 0 ? (
                   <div className="space-y-3.5 pt-1">
-                    {generalSettings.aboutUsText.blocks.map((block: AboutUsBlock) =>
-                      block.type === "subtitle" ? (
-                        <h3
-                          key={block.id}
-                          className="flex items-center gap-2.5 text-lg sm:text-xl font-bold font-headline text-foreground pt-3"
-                          style={block.color ? { color: block.color } : undefined}
-                        >
-                          <span className="w-1.5 h-5 rounded-full bg-primary shrink-0" aria-hidden="true" />
-                          <span className="rich-text" dangerouslySetInnerHTML={{ __html: block.text }} />
-                        </h3>
-                      ) : block.type === "paragraph" ? (
+                    {generalSettings.aboutUsText.blocks.map((block: AboutUsBlock) => {
+                      const colorProps = getAboutBlockColorProps(block.color)
+                      if (block.type === "subtitle") {
+                        return (
+                          <h3
+                            key={block.id}
+                            className={cn(
+                              "flex items-center gap-2.5 text-lg sm:text-xl font-bold font-headline text-foreground pt-3",
+                              colorProps.className
+                            )}
+                            style={colorProps.style}
+                          >
+                            <span className="w-1.5 h-5 rounded-full bg-primary shrink-0" aria-hidden="true" />
+                            <span className="rich-text" dangerouslySetInnerHTML={{ __html: block.text }} />
+                          </h3>
+                        )
+                      }
+                      if (block.type === "paragraph") {
+                        return (
+                          <div
+                            key={block.id}
+                            className={cn(
+                              "text-base sm:text-[17px] text-muted-foreground leading-relaxed max-w-2xl rich-text",
+                              colorProps.className
+                            )}
+                            style={colorProps.style}
+                            dangerouslySetInnerHTML={{ __html: block.text }}
+                          />
+                        )
+                      }
+                      return (
                         <div
                           key={block.id}
-                          className="text-base sm:text-[17px] text-muted-foreground leading-relaxed max-w-2xl rich-text"
-                          style={block.color ? { color: block.color } : undefined}
-                          dangerouslySetInnerHTML={{ __html: block.text }}
-                        />
-                      ) : (
-                        <div
-                          key={block.id}
-                          className="flex items-start gap-3.5 p-3.5 sm:p-4 rounded-2xl border border-border/70 bg-card/95 backdrop-blur-sm shadow-sm hover:border-primary/35 hover:shadow-md transition-all"
-                          style={block.color ? { color: block.color } : undefined}
+                          className={cn(
+                            "flex items-start gap-3.5 p-3.5 sm:p-4 rounded-2xl border border-border/70 bg-card/95 backdrop-blur-sm shadow-sm hover:border-primary/35 hover:shadow-md transition-all",
+                            colorProps.className
+                          )}
+                          style={colorProps.style}
                         >
                           {block.icon && (
                             <span
@@ -958,13 +1026,13 @@ export default function Home() {
                           )}
                           {block.text && (
                             <span
-                              className="text-sm sm:text-[15px] leading-relaxed text-foreground/90 font-medium pt-1.5 rich-text"
+                              className="text-sm sm:text-[15px] leading-relaxed text-foreground/90 font-medium pt-1.5 rich-text ytl-about-dark-safe"
                               dangerouslySetInnerHTML={{ __html: block.text }}
                             />
                           )}
                         </div>
                       )
-                    )}
+                    })}
                   </div>
                 ) : (
                   <>

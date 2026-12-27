@@ -1152,6 +1152,21 @@ html[data-theme-variant="dark-plum"] {
   left: 145%;
 }
 
+.ytl-about-dark-safe[style*="--about-light-color"] {
+  color: var(--about-light-color);
+}
+.dark .ytl-about-dark-safe {
+  color: hsl(var(--foreground) / 0.92);
+}
+.dark .ytl-about-dark-safe [style*="color:#000"],
+.dark .ytl-about-dark-safe [style*="color: #000"],
+.dark .ytl-about-dark-safe [style*="color: rgb(0, 0, 0)"],
+.dark .ytl-about-dark-safe [style*="color:rgb(0,0,0)"],
+.dark .ytl-about-dark-safe [style*="color: black"],
+.dark .ytl-about-dark-safe [style*="color:black"] {
+  color: hsl(var(--foreground) / 0.92) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ytl-page-stage,
   .ytl-pop-in,
