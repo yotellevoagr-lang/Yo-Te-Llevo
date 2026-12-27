@@ -54,6 +54,7 @@ interface TourData {
   gallery?: { url: string; type: string }[];
   isFeatured?: boolean;
   isPublic?: boolean;
+  isArchived?: boolean;
   availableSeats?: number;
   tags?: string[];
   description?: string;
@@ -144,6 +145,7 @@ async function getAllToursAdmin(): Promise<TourData[]> {
               : undefined,
           isFeatured: Boolean(data.isFeatured),
           isPublic: data.isPublic === true,
+          isArchived: data.isArchived === true,
           availableSeats: data.availableSeats || undefined,
           tags: Array.isArray(data.tags) ? data.tags : [],
           description: data.description || data.observations || undefined,
@@ -231,6 +233,7 @@ async function getAllToursREST(): Promise<TourData[]> {
               : undefined,
           isFeatured: Boolean(fields.isFeatured?.booleanValue),
           isPublic,
+          isArchived: fields.isArchived?.booleanValue === true,
           availableSeats: parseInt(fields.availableSeats?.integerValue || '0', 10) || undefined,
           tags: tagsArray,
           description: fields.description?.stringValue || fields.observations?.stringValue || undefined,
@@ -315,11 +318,15 @@ async function getAllPublicUpcomingTours(): Promise<TourData[]> {
   if (adminOk) {
     const adminTours = await getAllToursAdmin();
     if (adminTours.length > 0) {
-      return adminTours.filter((t) => t.isPublic === true && isTourUpcomingArgentina(t.date));
+      return adminTours.filter(
+        (t) => t.isPublic === true && t.isArchived !== true && isTourUpcomingArgentina(t.date)
+      );
     }
   }
   const restTours = await getAllToursREST();
-  return restTours.filter((t) => t.isPublic === true && isTourUpcomingArgentina(t.date));
+  return restTours.filter(
+    (t) => t.isPublic === true && t.isArchived !== true && isTourUpcomingArgentina(t.date)
+  );
 }
 
 async function getContactInfo(): Promise<ContactData | null> {
@@ -382,7 +389,8 @@ async function getCatalogFromCloudflareR2(): Promise<{
             }))
           : undefined,
         isFeatured: Boolean(t.isFeatured),
-        isPublic: t.isPublic !== false,
+        isPublic: t.isPublic === true,
+        isArchived: t.isArchived === true,
         availableSeats: typeof t.availableSeats === 'number' ? t.availableSeats : undefined,
         tags: Array.isArray(t.tags) ? t.tags : undefined,
         description: t.description,
@@ -391,7 +399,14 @@ async function getCatalogFromCloudflareR2(): Promise<{
         presentationTime: t.presentationTime,
         departurePoint: t.departurePoint,
       }))
-      .filter((t) => t.id && t.destination && t.isPublic === true && isTourUpcomingArgentina(t.date));
+      .filter(
+        (t) =>
+          t.id &&
+          t.destination &&
+          t.isPublic === true &&
+          t.isArchived !== true &&
+          isTourUpcomingArgentina(t.date)
+      );
 
     const c = snapshot.settings?.general?.contact;
     const contactInfo: ContactData | null = c
@@ -1014,21 +1029,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Resolve tours in exact requested order
+    // Resolve tours in exact requested order (strictly public & non-archived)
+    const publicUpcomingTours = allTours.filter(
+      (t) => t.isPublic === true && t.isArchived !== true
+    );
     let tours: TourData[] | null = null;
     const isComparison = parsed.action === 'showComparison';
 
     if (Array.isArray(parsed.tourIds) && parsed.tourIds.length > 0) {
       const matched = parsed.tourIds
-        .map((id) => allTours.find((t) => t.id === id))
+        .map((id) => publicUpcomingTours.find((t) => t.id === id))
         .filter((t): t is TourData => Boolean(t));
       if (matched.length > 0) tours = matched;
     }
 
-    if ((!tours || tours.length === 0) && parsed.action === 'showTours') {
+    if ((!tours || tours.length === 0) && (parsed.action === 'showTours' || safePanel === 'client')) {
       const msgLower = parsed.message.toLowerCase();
-      const byName = allTours.filter((t) => msgLower.includes(t.destination.toLowerCase().trim()));
-      if (byName.length > 0) tours = byName;
+      const byName = publicUpcomingTours.filter((t) => {
+        const dest = t.destination.toLowerCase().trim();
+        return dest.length >= 4 && msgLower.includes(dest);
+      });
+      if (byName.length > 0) tours = byName.slice(0, 3);
     }
 
     let weather: WeatherData | null = null;
@@ -1036,8 +1057,9 @@ export async function POST(request: NextRequest) {
       weather = await getWeatherOpenMeteo(parsed.weatherDestination);
     }
 
+    const showContactCard = parsed.action === 'showContact';
     let links: Array<{ text: string; url: string; icon?: string }> | null = null;
-    if (parsed.action === 'showContact' && contactInfo) {
+    if (showContactCard && contactInfo) {
       links = [];
       if (contactInfo.whatsapp) {
         links.push({
@@ -1086,6 +1108,7 @@ export async function POST(request: NextRequest) {
       links,
       weather,
       isComparison,
+      showContactCard,
       packingList: parsed.action === 'showPackingList' ? parsed.packingList || null : null,
       itinerary: parsed.action === 'showItinerary' ? parsed.itinerary || null : null,
       pinWidgetId: parsed.action === 'pinWidget' ? parsed.pinWidgetId || null : null,

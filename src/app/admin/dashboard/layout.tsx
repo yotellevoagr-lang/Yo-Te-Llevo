@@ -83,6 +83,7 @@ import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { StaffNotificationBell } from "@/components/notifications/staff-notification-bell";
+import { ValiLiveChatInbox } from "@/components/notifications/vali-live-chat-inbox";
 import { OfflineStatusBar } from "@/components/admin/offline-status-bar";
 import {
   OfflineDashboardViewport,
@@ -869,6 +870,7 @@ export default function DashboardLayout({
                   <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                     <PublishCatalogButton />
                     <OfflineStatusBar role="admin" />
+                    <ValiLiveChatInbox role="admin" />
                     <StaffNotificationBell role="admin" />
                     <LanguageToggle />
                     <ThemeToggle />

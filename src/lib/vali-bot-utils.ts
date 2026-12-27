@@ -36,6 +36,7 @@ export interface ValiProgrammedResponse {
   mode: 'bot';
   mood: ValiMood;
   nextNodeId?: string | null;
+  showContactCard?: boolean;
 }
 
 export interface ValiRoamingState {
@@ -159,7 +160,10 @@ export function executeValiFlowNode(input: {
   userContext?: ValiBotUserContext | null;
   action?: string;
 }): ValiProgrammedResponse | null {
-  const { nodeId, flows, tours, settings, userContext, action } = input;
+  const { nodeId, flows, settings, userContext, action } = input;
+  const tours = (input.tours || []).filter(
+    (t) => t.isPublic === true && !(t as { isArchived?: boolean }).isArchived
+  );
 
   if (action === 'fetchFeaturedTours') {
     const featured = tours.filter((t) => t.isFeatured).slice(0, 3);
@@ -215,6 +219,7 @@ export function executeValiFlowNode(input: {
       message:
         '¡Claro! Acá tenés nuestros canales directos para hablar con el equipo de **YO TE LLEVO**.',
       links: buildContactLinksFromSettings(settings),
+      showContactCard: true,
       quickOptions: getDefaultValiMenuOptions(flows),
     };
   }
@@ -259,13 +264,15 @@ export function resolveValiProgrammedReply(input: {
 }): ValiProgrammedResponse {
   const {
     query,
-    tours = [],
     flows = [],
     settings,
     userContext,
     surpriseSeed = 1,
     aiFallbackNotice = false,
   } = input;
+  const tours = (input.tours || []).filter(
+    (t) => t.isPublic === true && !(t as { isArchived?: boolean }).isArchived
+  );
 
   const q = normalizeText(query);
   const menuOptions = getDefaultValiMenuOptions(flows);
@@ -460,6 +467,7 @@ export function resolveValiProgrammedReply(input: {
       mood: 'helpful',
       message: `${noticePrefix}¡Acá tenés todos los canales oficiales de **YO TE LLEVO** para hablar directo con el equipo!${addressLine}${hoursLine}`,
       links: buildContactLinksFromSettings(settings),
+      showContactCard: true,
       quickOptions: menuOptions,
     };
   }

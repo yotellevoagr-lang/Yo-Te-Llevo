@@ -18,6 +18,7 @@ import {
   Compass,
   Droplets,
   ExternalLink,
+  Headphones,
   Heart,
   Instagram,
   Facebook,
@@ -48,6 +49,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ValiMascotSvg } from "./vali-mascot-svg";
+import { ValiCompactContactCard } from "./vali-compact-contact-card";
+import {
+  buildAdvisorWhatsappUrl,
+  detectHumanAdvisorIntent,
+  isWithinBusinessHoursArgentina,
+} from "@/lib/vali-handoff-utils";
 import { type ValiMood } from "@/lib/client-experience-utils";
 import {
   detectValiInteractiveCommand,
@@ -143,9 +150,18 @@ const VALI_MINIMIZED_KEY = "ytl_vali_minimized_v2";
 const VALI_MODE_KEY = "ytl_vali_motion_mode_v2";
 const VALI_STAFF_MODE_KEY = "ytl_vali_motion_mode_staff_v1";
 const VALI_SILENT_BUBBLES_KEY = "ytl_vali_silent_bubbles_v1";
+const VALI_LIVE_CHAT_STORAGE_KEY = "ytl_vali_live_chat_session_v1";
 const IDLE_NAP_MS = 45_000;
 
 type ValiMotionMode = "follow" | "sections" | "parked";
+
+interface LiveChatSessionState {
+  chatId: string;
+  sessionToken: string;
+  status: "waiting" | "active" | "closed";
+  assignedStaffName?: string | null;
+  whatsappEscalationUrl?: string | null;
+}
 
 interface WeatherData {
   city: string;
@@ -166,17 +182,24 @@ interface ChatTourSummary {
   nights?: number;
   backgroundImage?: string;
   category?: string;
+  isPublic?: boolean;
+  isArchived?: boolean;
 }
 
 interface ValiChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
-  mode?: "ai" | "bot";
+  mode?: "ai" | "bot" | "human";
+  senderTag?: string;
+  isSystemNotice?: boolean;
   tours?: ChatTourSummary[];
   links?: ValiLinkItem[];
   weather?: WeatherData | null;
   isComparison?: boolean;
+  showContactCard?: boolean;
+  isOutOfHours?: boolean;
+  hoursLabel?: string | null;
   quickOptions?: ValiQuickOption[];
   packingList?: ValiPackingItem[];
   itinerary?: ValiItineraryStop[];
@@ -233,7 +256,7 @@ function LinkBadgeIcon({ icon }: { icon?: string }) {
 
 export function ValiCompanion() {
   const pathname = usePathname();
-  const { user, firebaseUser, userRole } = useAuth();
+  const { user, firebaseUser, userRole, logoUrl } = useAuth();
 
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
@@ -334,6 +357,115 @@ export function ValiCompanion() {
   const dataLoadedRef = useRef(false);
   const staffDataLoadedRef = useRef(false);
   const lastPanelRef = useRef<string | null>(null);
+  const [liveChatSession, setLiveChatSession] = useState<LiveChatSessionState | null>(null);
+  const seenLiveMsgIdsRef = useRef<Set<string>>(new Set());
+
+  // Restore active live advisor chat session if the user reloads during an active handoff
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.sessionStorage.getItem(VALI_LIVE_CHAT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as LiveChatSessionState;
+      if (parsed?.chatId && parsed?.sessionToken && parsed.status !== "closed") {
+        setLiveChatSession(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // Persist live advisor session changes
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (liveChatSession && liveChatSession.status !== "closed") {
+        window.sessionStorage.setItem(
+          VALI_LIVE_CHAT_STORAGE_KEY,
+          JSON.stringify(liveChatSession)
+        );
+      } else {
+        window.sessionStorage.removeItem(VALI_LIVE_CHAT_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [liveChatSession]);
+
+  // Poll live human advisor replies when a client handoff session is waiting/active
+  useEffect(() => {
+    if (!liveChatSession || liveChatSession.status === "closed") return;
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        const res = await fetch(
+          `/api/vali/live-chat?mode=client&chatId=${encodeURIComponent(liveChatSession.chatId)}`,
+          {
+            headers: { "x-vali-session-token": liveChatSession.sessionToken },
+            cache: "no-store",
+          }
+        );
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (cancelled || !data?.ok || !data?.chat) return;
+
+        const remoteStatus = data.chat.status as LiveChatSessionState["status"];
+        const remoteStaffName = data.chat.assignedStaffName || null;
+        const remoteMsgs = Array.isArray(data.chat.messages) ? data.chat.messages : [];
+
+        setLiveChatSession((prev) =>
+          prev && prev.chatId === liveChatSession.chatId
+            ? {
+                ...prev,
+                status: remoteStatus,
+                assignedStaffName: remoteStaffName,
+                whatsappEscalationUrl:
+                  data.chat.whatsappEscalationUrl || prev.whatsappEscalationUrl,
+              }
+            : prev
+        );
+
+        const freshMessages: ValiChatMessage[] = [];
+        for (const m of remoteMsgs) {
+          if (!m?.id || seenLiveMsgIdsRef.current.has(m.id)) continue;
+          seenLiveMsgIdsRef.current.add(m.id);
+          if (m.sender === "staff") {
+            freshMessages.push({
+              id: `live-${m.id}`,
+              role: "assistant",
+              content: String(m.text || ""),
+              mode: "human",
+              senderTag: `${m.senderName || "Asesor"} · YO TE LLEVO`,
+            });
+          } else if (m.sender === "system" && !String(m.id).startsWith("ctx-")) {
+            freshMessages.push({
+              id: `live-${m.id}`,
+              role: "assistant",
+              content: String(m.text || ""),
+              mode: "human",
+              isSystemNotice: true,
+            });
+          }
+        }
+
+        if (freshMessages.length > 0) {
+          setMessages((prev) => [...prev, ...freshMessages]);
+          playValiSound("snap");
+          setActiveMood("celebrating");
+        }
+      } catch {
+        // silent poll retry
+      }
+    };
+
+    poll();
+    const interval = window.setInterval(poll, 3500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [liveChatSession?.chatId, liveChatSession?.sessionToken, liveChatSession?.status]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -949,7 +1081,14 @@ export function ValiCompanion() {
           ...t,
           date: (t.date as any)?.toDate ? (t.date as any).toDate() : new Date(t.date),
         }))
-        .filter((t) => t.isPublic && t.date instanceof Date && !isNaN(t.date.getTime()) && t.date >= today)
+        .filter(
+          (t) =>
+            t.isPublic === true &&
+            !(t as { isArchived?: boolean }).isArchived &&
+            t.date instanceof Date &&
+            !isNaN(t.date.getTime()) &&
+            t.date >= today
+        )
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     };
 
@@ -1213,6 +1352,7 @@ export function ValiCompanion() {
           mode: "bot",
           tours: botReply.tours,
           links: botReply.links,
+          showContactCard: botReply.showContactCard,
           quickOptions: botReply.quickOptions,
           pinWidgetId: detectedPinWidget,
         },
@@ -1221,9 +1361,166 @@ export function ValiCompanion() {
     [flows, panelContext, pathname, settings, staffSnapshot, surpriseSeed, tours, triggerHop, user, userContext]
   );
 
+  const handleCloseLiveChat = async () => {
+    const active = liveChatSession;
+    setLiveChatSession(null);
+    seenLiveMsgIdsRef.current.clear();
+    if (active && active.status !== "closed") {
+      fetch("/api/vali/live-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "client_close",
+          chatId: active.chatId,
+          sessionToken: active.sessionToken,
+        }),
+      }).catch(() => {});
+    }
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `vali-back-${Date.now()}`,
+        role: "assistant",
+        content: "¡Listo! Volvimos a chatear conmigo. ¿En qué más te puedo ayudar?",
+        mode: "bot",
+        quickOptions: getDefaultValiMenuOptions(flows),
+      },
+    ]);
+  };
+
+  const handleStartHumanHandoff = async (text: string) => {
+    setInputValue("");
+    const userMsg: ValiChatMessage = {
+      id: `user-${Date.now()}`,
+      role: "user",
+      content: text,
+    };
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+
+    const hoursStatus = isWithinBusinessHoursArgentina(settings?.contact?.hours);
+    const agencyPhone =
+      settings?.whatsappApiConfig?.displayPhoneNumber ||
+      settings?.mainWhatsappNumber ||
+      settings?.contact?.phone ||
+      "";
+    const waUrl = buildAdvisorWhatsappUrl(agencyPhone, text);
+
+    // Outside business hours → compact contact & expandable social cards right inside chat
+    if (!hoursStatus.isOpen) {
+      setActiveMood("helpful");
+      setLastMode("bot");
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `vali-ooh-${Date.now()}`,
+          role: "assistant",
+          content: `En este momento estamos **fuera de horario laboral** (${hoursStatus.hoursLabel}). ¡Pero no te quedés con la duda! Acá tenés nuestros canales directos y redes — podés tocar cualquiera para abrirlo o expandirlo acá mismo:`,
+          mode: "bot",
+          showContactCard: true,
+          isOutOfHours: true,
+          hoursLabel: hoursStatus.hoursLabel,
+        },
+      ]);
+      return;
+    }
+
+    // Within business hours → notify online staff (admin/employee) + offer WhatsApp escalation
+    setIsThinking(true);
+    setActiveMood("excited");
+    try {
+      const clientName =
+        (user as any)?.name || userContext?.name || "Visitante web";
+      const res = await fetch("/api/vali/live-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "start",
+          message: text,
+          clientName,
+          clientEmail: (user as any)?.email || null,
+          clientPath: pathname || "/",
+          contextMessages: messages
+            .filter((m) => m.id !== "vali-welcome" && !m.isSystemNotice)
+            .slice(-6)
+            .map((m) => ({ role: m.role, content: m.content })),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (res.ok && data?.ok && data?.chatId && data?.sessionToken) {
+        setLiveChatSession({
+          chatId: data.chatId,
+          sessionToken: data.sessionToken,
+          status: "waiting",
+          whatsappEscalationUrl: data.whatsappEscalationUrl || waUrl,
+        });
+        setLastMode("bot");
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `vali-handoff-${Date.now()}`,
+            role: "assistant",
+            content:
+              "¡Ya le avisé a nuestro equipo! **Un asesor conectado de YO TE LLEVO** se va a sumar a este mismo chat en instantes. Mientras tanto, si preferís escribirnos directo por WhatsApp también podés hacerlo acá abajo:",
+            mode: "human",
+            senderTag: "Conexión con asesor",
+            links: (data.whatsappEscalationUrl || waUrl)
+              ? [
+                  {
+                    text: "Seguir por WhatsApp",
+                    url: data.whatsappEscalationUrl || waUrl!,
+                    icon: "whatsapp",
+                  },
+                ]
+              : undefined,
+          },
+        ]);
+        playValiSound("giggle");
+        return;
+      }
+
+      // Graceful fallback if live chat backend isn't available
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `vali-handoff-fb-${Date.now()}`,
+          role: "assistant",
+          content:
+            "Estamos en horario de atención, pero ahora mismo la conexión en vivo no está disponible. Escribinos directo por **WhatsApp** o cualquiera de nuestros canales así un asesor te atiende enseguida:",
+          mode: "bot",
+          showContactCard: true,
+          hoursLabel: hoursStatus.hoursLabel,
+        },
+      ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `vali-handoff-err-${Date.now()}`,
+          role: "assistant",
+          content:
+            "No pudimos conectarte en vivo en este instante. Podés escribirnos directo por **WhatsApp** o nuestras redes acá abajo:",
+          mode: "bot",
+          showContactCard: true,
+          hoursLabel: hoursStatus.hoursLabel,
+        },
+      ]);
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
   const handleQuickOption = (option: ValiQuickOption) => {
     if (isThinking) return;
     const label = option.label;
+    if (
+      !isStaffPanel &&
+      (option.id === "builtin_contact" || detectHumanAdvisorIntent(option.query || label))
+    ) {
+      handleStartHumanHandoff(option.query || label);
+      return;
+    }
     setMessages((prev) => [
       ...prev,
       { id: `user-${Date.now()}`, role: "user", content: label },
@@ -1234,6 +1531,40 @@ export function ValiCompanion() {
   const handleSendMessage = async (rawText?: string) => {
     const text = (rawText ?? inputValue).trim();
     if (!text || isThinking) return;
+
+    // 1. If a client live-advisor session is already active/waiting, route directly to staff
+    if (!isStaffPanel && liveChatSession && liveChatSession.status !== "closed") {
+      setInputValue("");
+      setMessages((prev) => [
+        ...prev,
+        { id: `user-${Date.now()}`, role: "user", content: text },
+      ]);
+      try {
+        const res = await fetch("/api/vali/live-chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "client_message",
+            chatId: liveChatSession.chatId,
+            sessionToken: liveChatSession.sessionToken,
+            message: text,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok && data?.message?.id) {
+          seenLiveMsgIdsRef.current.add(data.message.id);
+        }
+      } catch {
+        // silent retry on next message
+      }
+      return;
+    }
+
+    // 2. Universal human advisor intent detection for client chat
+    if (!isStaffPanel && detectHumanAdvisorIntent(text)) {
+      await handleStartHumanHandoff(text);
+      return;
+    }
 
     const directCommand = detectValiInteractiveCommand(text, surpriseSeed + 1);
     if (directCommand) {
@@ -1337,10 +1668,16 @@ export function ValiCompanion() {
             role: "assistant",
             content: data.message,
             mode: "ai",
-            tours: !isStaffPanel && Array.isArray(data.tours) ? data.tours : undefined,
+            tours:
+              !isStaffPanel && Array.isArray(data.tours)
+                ? data.tours.filter(
+                    (t: ChatTourSummary) => t.isPublic !== false && !t.isArchived
+                  )
+                : undefined,
             links: Array.isArray(data.links) ? data.links : undefined,
             weather: data.weather || null,
             isComparison: Boolean(data.isComparison),
+            showContactCard: !isStaffPanel && Boolean(data.showContactCard),
             quickOptions: staffSectionContext ? staffSectionContext.quickOptions.slice(0, 3) : undefined,
             packingList:
               !isStaffPanel && Array.isArray(data.packingList) && data.packingList.length > 0
@@ -1975,6 +2312,43 @@ export function ValiCompanion() {
               </div>
             ) : (
               <>
+            {/* Live Human Advisor Status Banner */}
+            {!isStaffPanel && liveChatSession && liveChatSession.status !== "closed" && (
+              <div
+                data-vali-live-banner="1"
+                className="px-3 py-2 border-b border-emerald-500/30 bg-emerald-500/10 flex items-center justify-between gap-2 shrink-0"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                  <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 truncate">
+                    {liveChatSession.status === "active" && liveChatSession.assignedStaffName
+                      ? `${liveChatSession.assignedStaffName} está atendiendo tu chat`
+                      : "Esperando un asesor de YO TE LLEVO..."}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {liveChatSession.whatsappEscalationUrl && (
+                    <a
+                      href={liveChatSession.whatsappEscalationUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-card px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
+                    >
+                      <MessageCircle className="w-2.5 h-2.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCloseLiveChat}
+                    className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-card px-2 py-0.5 text-[10px] font-semibold text-foreground hover:border-primary/50"
+                  >
+                    <span>Volver con Vali</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Messages Stream */}
             <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3.5 bg-background/40">
               {/* Stage 3: Pre-Departure Trip Readiness Card for logged-in passengers */}
@@ -2020,19 +2394,46 @@ export function ValiCompanion() {
                   key={msg.id}
                   className={cn(
                     "flex flex-col gap-2",
-                    msg.role === "user" ? "items-end" : "items-start"
+                    msg.isSystemNotice
+                      ? "items-center"
+                      : msg.role === "user"
+                        ? "items-end"
+                        : "items-start"
                   )}
                 >
-                  <div
-                    className={cn(
-                      "max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-[13px] leading-relaxed shadow-sm",
-                      msg.role === "user"
-                        ? "bg-primary text-primary-foreground rounded-br-sm"
-                        : "bg-card border border-border/80 text-foreground/90 rounded-bl-sm"
-                    )}
-                  >
-                    {renderFormattedText(msg.content)}
-                  </div>
+                  {msg.isSystemNotice ? (
+                    <span className="inline-block rounded-full bg-muted px-3 py-1 text-[10px] font-medium text-muted-foreground text-center">
+                      {msg.content}
+                    </span>
+                  ) : (
+                    <div className={cn("flex flex-col gap-0.5 max-w-[90%]", msg.role === "user" ? "items-end" : "items-start")}>
+                      {msg.senderTag && (
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 px-1.5 text-[10px] font-semibold",
+                            msg.mode === "human"
+                              ? "text-emerald-700 dark:text-emerald-300"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          <Headphones className="w-2.5 h-2.5 shrink-0" />
+                          <span>{msg.senderTag}</span>
+                        </span>
+                      )}
+                      <div
+                        className={cn(
+                          "w-full rounded-2xl px-3.5 py-2.5 text-xs sm:text-[13px] leading-relaxed shadow-sm",
+                          msg.role === "user"
+                            ? "bg-primary text-primary-foreground rounded-br-sm"
+                            : msg.mode === "human"
+                              ? "bg-emerald-500/10 border border-emerald-500/35 text-foreground rounded-bl-sm"
+                              : "bg-card border border-border/80 text-foreground/90 rounded-bl-sm"
+                        )}
+                      >
+                        {renderFormattedText(msg.content)}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Live Weather Card */}
                   {msg.weather && (
@@ -2227,82 +2628,133 @@ export function ValiCompanion() {
                     );
                   })()}
 
-                  {/* Tour Comparison or Tour Cards */}
-                  {msg.tours && msg.tours.length > 0 && (
-                    <div className="w-full max-w-[96%] space-y-2">
-                      {msg.isComparison && msg.tours.length >= 2 ? (
-                        <div className="grid grid-cols-2 gap-2">
-                          {msg.tours.slice(0, 2).map((tour) => (
-                            <Link
-                              key={tour.id}
-                              href={`/booking/${tour.id}`}
-                              onClick={() => setIsOpen(false)}
-                              className="rounded-xl border border-border/80 bg-card p-2.5 hover:border-primary/50 transition-colors flex flex-col justify-between gap-1.5 shadow-sm"
-                            >
-                              <p className="text-xs font-headline font-bold text-foreground leading-snug line-clamp-2">
-                                {tour.destination}
-                              </p>
-                              <p className="text-[11px] text-muted-foreground">
-                                {new Date(tour.date).toLocaleDateString("es-AR", {
-                                  day: "numeric",
-                                  month: "short",
-                                })}
-                              </p>
-                              <p className="text-xs font-bold text-primary tabular-nums">
-                                {tour.currency === "USD" ? "U$S" : "$"}
-                                {Number(tour.price || 0).toLocaleString("es-AR")}
-                              </p>
-                            </Link>
-                          ))}
-                        </div>
-                      ) : (
-                        msg.tours.slice(0, 3).map((tour) => {
-                          const imgSrc = tour.backgroundImage
-                            ? getDisplayUrl(tour.backgroundImage)
-                            : "/api/assets/travel/hero-horizon.jpg";
-                          return (
-                            <Link
-                              key={tour.id}
-                              href={`/booking/${tour.id}`}
-                              onClick={() => setIsOpen(false)}
-                              className="group flex items-center gap-2.5 rounded-xl border border-border/80 bg-card p-2 hover:border-primary/50 hover:shadow-md transition-all"
-                            >
-                              <div className="relative w-14 h-14 rounded-lg overflow-hidden shrink-0 bg-muted">
-                                <Image
-                                  src={imgSrc}
-                                  alt={tour.destination}
-                                  fill
-                                  sizes="56px"
-                                  className="object-cover group-hover:scale-105 transition-transform"
-                                />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-xs font-headline font-bold text-foreground truncate group-hover:text-primary transition-colors">
-                                  {tour.destination}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                                  <Calendar className="w-3 h-3 shrink-0" />
-                                  {new Date(tour.date).toLocaleDateString("es-AR", {
-                                    day: "numeric",
-                                    month: "short",
-                                    year: "numeric",
-                                  })}
-                                </p>
-                                <p className="text-xs font-bold text-primary tabular-nums mt-0.5">
-                                  {tour.currency === "USD" ? "U$S" : "$"}
-                                  {Number(tour.price || 0).toLocaleString("es-AR")}
-                                </p>
-                              </div>
-                              <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0 mr-1" />
-                            </Link>
-                          );
-                        })
-                      )}
-                    </div>
+                  {/* Tour Comparison or Rich Public Tour Cards */}
+                  {msg.tours && (() => {
+                    const visiblePublicTours = msg.tours.filter(
+                      (t) => t.isPublic !== false && !t.isArchived
+                    );
+                    if (visiblePublicTours.length === 0) return null;
+                    return (
+                      <div className="w-full max-w-[96%] space-y-2" data-vali-public-tours="1">
+                        {msg.isComparison && visiblePublicTours.length >= 2 ? (
+                          <div className="grid grid-cols-2 gap-2">
+                            {visiblePublicTours.slice(0, 2).map((tour) => {
+                              const imgSrc = tour.backgroundImage
+                                ? getDisplayUrl(tour.backgroundImage)
+                                : "/api/assets/travel/hero-horizon.jpg";
+                              return (
+                                <Link
+                                  key={tour.id}
+                                  href={`/booking/${tour.id}`}
+                                  onClick={() => setIsOpen(false)}
+                                  className="group overflow-hidden rounded-xl border border-border/80 bg-card hover:border-primary/50 transition-all flex flex-col shadow-sm"
+                                >
+                                  <div className="relative h-16 w-full bg-muted overflow-hidden">
+                                    <Image
+                                      src={imgSrc}
+                                      alt={tour.destination}
+                                      fill
+                                      sizes="140px"
+                                      className="object-cover group-hover:scale-105 transition-transform"
+                                    />
+                                    {tour.days && tour.nights ? (
+                                      <span className="absolute bottom-1 left-1 rounded bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+                                        {tour.days}d/{tour.nights}n
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="p-2 flex flex-col justify-between gap-1 flex-1">
+                                    <p className="text-[11px] font-headline font-bold text-foreground leading-snug line-clamp-2 group-hover:text-primary">
+                                      {tour.destination}
+                                    </p>
+                                    <p className="text-[10px] text-muted-foreground">
+                                      {new Date(tour.date).toLocaleDateString("es-AR", {
+                                        day: "numeric",
+                                        month: "short",
+                                      })}
+                                    </p>
+                                    <p className="text-xs font-bold text-primary tabular-nums">
+                                      {tour.currency === "USD" ? "U$S" : "$"}
+                                      {Number(tour.price || 0).toLocaleString("es-AR")}
+                                    </p>
+                                  </div>
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          visiblePublicTours.slice(0, 3).map((tour) => {
+                            const imgSrc = tour.backgroundImage
+                              ? getDisplayUrl(tour.backgroundImage)
+                              : "/api/assets/travel/hero-horizon.jpg";
+                            return (
+                              <Link
+                                key={tour.id}
+                                href={`/booking/${tour.id}`}
+                                onClick={() => setIsOpen(false)}
+                                className="group flex items-center gap-2.5 rounded-xl border border-border/80 bg-card p-2 hover:border-primary/50 hover:shadow-md transition-all"
+                              >
+                                <div className="relative w-16 h-16 rounded-lg overflow-hidden shrink-0 bg-muted">
+                                  <Image
+                                    src={imgSrc}
+                                    alt={tour.destination}
+                                    fill
+                                    sizes="64px"
+                                    className="object-cover group-hover:scale-105 transition-transform"
+                                  />
+                                  {tour.days && tour.nights ? (
+                                    <span className="absolute bottom-0.5 inset-x-0.5 text-center rounded bg-slate-950/75 px-1 py-px text-[9px] font-semibold text-white">
+                                      {tour.days}d/{tour.nights}n
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <p className="text-xs font-headline font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                                      {tour.destination}
+                                    </p>
+                                  </div>
+                                  <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                                    <Calendar className="w-3 h-3 shrink-0" />
+                                    {new Date(tour.date).toLocaleDateString("es-AR", {
+                                      day: "numeric",
+                                      month: "short",
+                                      year: "numeric",
+                                    })}
+                                    {tour.category ? ` · ${tour.category}` : ""}
+                                  </p>
+                                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                                    <p className="text-xs font-bold text-primary tabular-nums">
+                                      {tour.currency === "USD" ? "U$S" : "$"}
+                                      {Number(tour.price || 0).toLocaleString("es-AR")}
+                                    </p>
+                                    <span className="inline-flex items-center gap-0.5 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                                      Reservar
+                                      <ArrowRight className="w-2.5 h-2.5" />
+                                    </span>
+                                  </div>
+                                </div>
+                              </Link>
+                            );
+                          })
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Compact Expandable Contact & Social Card (out-of-hours or on contact requests) */}
+                  {!isStaffPanel && msg.showContactCard && (
+                    <ValiCompactContactCard
+                      settings={settings}
+                      logoUrl={logoUrl}
+                      isOutOfHours={msg.isOutOfHours}
+                      hoursLabel={msg.hoursLabel}
+                      onNavigate={() => setIsOpen(false)}
+                    />
                   )}
 
                   {/* Direct Links / WhatsApp / Contact */}
-                  {msg.links && msg.links.length > 0 && (
+                  {msg.links && msg.links.length > 0 && !msg.showContactCard && (
                     <div className="flex flex-wrap gap-1.5 max-w-[96%]">
                       {msg.links.map((item, idx) => {
                         const isExternal = item.url.startsWith("http") || item.url.startsWith("mailto:") || item.url.startsWith("tel:");
@@ -2477,6 +2929,15 @@ export function ValiCompanion() {
                   </button>
                   <button
                     type="button"
+                    disabled={isThinking || (liveChatSession?.status === "waiting" || liveChatSession?.status === "active")}
+                    onClick={() => handleSendMessage("Quiero hablar con un asesor")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-600 hover:text-white text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 transition-colors disabled:opacity-50"
+                  >
+                    <Headphones className="w-3 h-3" />
+                    <span>Asesor</span>
+                  </button>
+                  <button
+                    type="button"
                     disabled={isThinking}
                     onClick={() => handleSendMessage("quiz viajero")}
                     className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
@@ -2538,7 +2999,13 @@ export function ValiCompanion() {
                   type="text"
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
-                  placeholder={isListening ? "Escuchando tu voz..." : panelIdentity.inputPlaceholder}
+                  placeholder={
+                    isListening
+                      ? "Escuchando tu voz..."
+                      : !isStaffPanel && liveChatSession && liveChatSession.status !== "closed"
+                        ? "Escribile al asesor de YO TE LLEVO..."
+                        : panelIdentity.inputPlaceholder
+                  }
                   disabled={isThinking}
                   className="flex-1 h-9 px-3 rounded-xl border border-input bg-background text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
