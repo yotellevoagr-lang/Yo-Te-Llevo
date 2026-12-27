@@ -3,10 +3,29 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "./auth/auth-provider";
-import { Skeleton } from "./ui/skeleton";
+import { getCachedPublicCatalogSync } from "@/lib/public-catalog-client";
 import { cn, getDisplayUrl } from "@/lib/utils";
 
+const DYNAMIC_PWA_ICON = "/api/pwa/icon?size=192";
 const LOCAL_BRAND_ICON = "/icons/icon-192x192.png";
+
+function readCachedLogoUrlSync(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const cat = getCachedPublicCatalogSync();
+    if (cat?.settings?.general?.logoUrl) {
+      return String(cat.settings.general.logoUrl);
+    }
+    const raw = localStorage.getItem("ytl_general_settings");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.logoUrl) return String(parsed.logoUrl);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+  return null;
+}
 
 interface BrandEmblemProps {
   size?: number;
@@ -18,8 +37,9 @@ interface BrandEmblemProps {
 /**
  * Multi-tier Zero-Broken-Image agency emblem:
  * Tier 0: Configured agency logoUrl (via getDisplayUrl)
- * Tier 1: Local bundled PWA icon (/icons/icon-192x192.png)
- * Tier 2: Inline YTL vector badge (guaranteed even fully offline)
+ * Tier 1: Dynamic server icon (/api/pwa/icon?size=192)
+ * Tier 2: Local bundled brand icon (/icons/icon-192x192.png)
+ * Tier 3: Inline YTL vector badge (guaranteed even fully offline)
  */
 export function BrandEmblem({
   size = 36,
@@ -27,31 +47,38 @@ export function BrandEmblem({
   logoUrl,
   alt = "YO TE LLEVO Logo",
 }: BrandEmblemProps) {
-  const primarySrc = logoUrl ? getDisplayUrl(logoUrl) : LOCAL_BRAND_ICON;
-  const [tier, setTier] = useState<0 | 1 | 2>(0);
+  const customSrc = logoUrl ? getDisplayUrl(logoUrl) : null;
+  const [tier, setTier] = useState<0 | 1 | 2 | 3>(customSrc ? 0 : 1);
 
   useEffect(() => {
-    setTier(0);
-  }, [primarySrc]);
+    setTier(customSrc ? 0 : 1);
+  }, [customSrc]);
 
   const activeSrc =
-    tier === 0 ? primarySrc : tier === 1 ? LOCAL_BRAND_ICON : null;
+    tier === 0
+      ? customSrc
+      : tier === 1
+        ? DYNAMIC_PWA_ICON
+        : tier === 2
+          ? LOCAL_BRAND_ICON
+          : null;
 
   const handleImageError = () => {
     setTier((prev) => {
-      if (prev === 0 && primarySrc !== LOCAL_BRAND_ICON) return 1;
-      return 2;
+      if (prev === 0) return 1;
+      if (prev === 1) return 2;
+      return 3;
     });
   };
 
-  if (tier === 2 || !activeSrc) {
+  if (tier === 3 || !activeSrc) {
     return (
       <span
         role="img"
         aria-label={alt}
         style={{ width: size, height: size }}
         className={cn(
-          "inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground font-headline font-bold tracking-tight select-none shrink-0 ring-1 ring-white/25 shadow-sm",
+          "inline-flex items-center justify-center rounded-full bg-black text-white font-headline font-bold tracking-tight select-none shrink-0 ring-1 ring-white/25 shadow-sm",
           className
         )}
       >
@@ -96,7 +123,7 @@ export function BrandEmblem({
       onError={handleImageError}
       style={{ width: size, height: size }}
       className={cn(
-        "rounded-full object-cover shrink-0 ring-1 ring-white/20 bg-primary/10",
+        "rounded-full object-contain shrink-0 ring-1 ring-white/20 bg-black",
         className
       )}
     />
@@ -104,23 +131,19 @@ export function BrandEmblem({
 }
 
 export function Logo({ inverted = false }: { inverted?: boolean } = {}) {
-  const { logoUrl, loading } = useAuth();
-  const textTone = inverted ? "text-white drop-shadow-sm" : "text-foreground";
+  const { logoUrl } = useAuth();
+  const [cachedLogoUrl, setCachedLogoUrl] = useState<string | null>(null);
 
-  if (loading) {
-    return (
-      <Link href="/" className="flex items-center gap-2 shrink-0 whitespace-nowrap" prefetch={false}>
-        <Skeleton className="w-9 h-9 rounded-full shrink-0" />
-        <span className={`text-xl sm:text-2xl font-bold tracking-tight font-headline whitespace-nowrap transition-colors ${textTone}`}>
-          YO TE LLEVO
-        </span>
-      </Link>
-    );
-  }
+  useEffect(() => {
+    setCachedLogoUrl(readCachedLogoUrlSync());
+  }, []);
+
+  const resolvedLogoUrl = logoUrl || cachedLogoUrl;
+  const textTone = inverted ? "text-white drop-shadow-sm" : "text-foreground";
 
   return (
     <Link href="/" className="flex items-center gap-2 shrink-0 whitespace-nowrap" prefetch={false}>
-      <BrandEmblem logoUrl={logoUrl} size={36} />
+      <BrandEmblem logoUrl={resolvedLogoUrl} size={36} />
       <span className={`text-xl sm:text-2xl font-bold tracking-tight font-headline whitespace-nowrap transition-colors ${textTone}`}>
         YO TE LLEVO
       </span>

@@ -12,7 +12,11 @@ export type ValiMood =
   | 'relieved'
   | 'rolling'
   | 'dizzy'
-  | 'sleeping';
+  | 'sleeping'
+  | 'dancing'
+  | 'thinking'
+  | 'love'
+  | 'spin';
 
 export type ValiOutfit =
   | 'default'
@@ -22,6 +26,8 @@ export type ValiOutfit =
   | 'mountain'
   | 'winter'
   | 'party'
+  | 'gaucho'
+  | 'pilot'
   | 'admin'
   | 'employee'
   | 'community'

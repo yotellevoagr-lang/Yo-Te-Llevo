@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">YO TE LLEVO</string>
+    <string name="widget_next_departure_title">Próxima Salida</string>
+    <string name="widget_next_departure_desc">Cuenta regresiva en vivo hacia la próxima salida grupal de Yo Te Llevo.</string>
+    <string name="widget_weather_title">Clima del Destino</string>
+    <string name="widget_weather_desc">Temperatura actual y consejo de valija de Vali para tu próximo destino.</string>
+    <string name="widget_quick_actions_title">Accesos Rápidos</string>
+    <string name="widget_quick_actions_desc">Atajos en tu pantalla de inicio a Salidas, Mis Viajes, Flyers y Vali.</string>
+    <string name="shortcut_tours_short">Salidas</string>
+    <string name="shortcut_tours_long">Ver próximas salidas</string>
+    <string name="shortcut_trips_short">Mis Viajes</string>
+    <string name="shortcut_trips_long">Mi Pase QR y reservas</string>
+    <string name="shortcut_flyers_short">Flyers</string>
+    <string name="shortcut_flyers_long">Flyers promocionales</string>
+</resources>

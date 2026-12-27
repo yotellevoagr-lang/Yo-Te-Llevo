@@ -192,4 +192,41 @@ describe('vali-bot-utils: section roaming & auth password privacy', () => {
     });
     assert.ok(longInput.eyeOffset.x > shortInput.eyeOffset.x);
   });
+
+  it('detects direct Spanish commands for Vali outfits, animations, jokes, and travel facts', async () => {
+    const { detectValiInteractiveCommand } = await import('./vali-bot-utils');
+
+    const winterCmd = detectValiInteractiveCommand('ponete el traje de invierno');
+    assert.ok(winterCmd);
+    assert.equal(winterCmd.type, 'outfit');
+    assert.equal(winterCmd.outfit, 'winter');
+    assert.equal(winterCmd.mood, 'spin');
+
+    const gauchoCmd = detectValiInteractiveCommand('traje gaucho');
+    assert.ok(gauchoCmd);
+    assert.equal(gauchoCmd.outfit, 'gaucho');
+
+    const pilotCmd = detectValiInteractiveCommand('cambiá al look capitán');
+    assert.ok(pilotCmd);
+    assert.equal(pilotCmd.outfit, 'pilot');
+
+    const danceCmd = detectValiInteractiveCommand('¡Bailá Vali!');
+    assert.ok(danceCmd);
+    assert.equal(danceCmd.type, 'animation');
+    assert.equal(danceCmd.mood, 'dancing');
+
+    const loveCmd = detectValiInteractiveCommand('te quiero mucho vali');
+    assert.ok(loveCmd);
+    assert.equal(loveCmd.mood, 'love');
+
+    const jokeCmd = detectValiInteractiveCommand('contame un chiste', 2);
+    assert.ok(jokeCmd);
+    assert.equal(jokeCmd.type, 'fun');
+
+    const factCmd = detectValiInteractiveCommand('dame un dato viajero', 1);
+    assert.ok(factCmd);
+    assert.equal(factCmd.type, 'fun');
+
+    assert.equal(detectValiInteractiveCommand('cuánto sale viajar a mendoza'), null);
+  });
 });

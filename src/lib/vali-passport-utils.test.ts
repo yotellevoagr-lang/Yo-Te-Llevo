@@ -39,18 +39,18 @@ test("Vali Stage 3 Passport, Wardrobe & Shareable Plans", async (t) => {
     assert.equal(lvl3.title, "Aventurero Pro");
   });
 
-  await t.test("gates premium Vali wardrobe outfits by XP and respects staff panels", () => {
+  await t.test("unlocks all Vali wardrobe outfits and respects explicit choice even on staff panels", () => {
     assert.equal(isWardrobeOptionUnlocked("beach", 0), true);
-    assert.equal(isWardrobeOptionUnlocked("winter", 20), false);
-    assert.equal(isWardrobeOptionUnlocked("winter", 45), true);
-    assert.equal(isWardrobeOptionUnlocked("party", 80), false);
-    assert.equal(isWardrobeOptionUnlocked("party", 90), true);
+    assert.equal(isWardrobeOptionUnlocked("winter", 0), true);
+    assert.equal(isWardrobeOptionUnlocked("party", 0), true);
+    assert.equal(isWardrobeOptionUnlocked("gaucho", 0), true);
+    assert.equal(isWardrobeOptionUnlocked("pilot", 0), true);
 
     assert.equal(
       resolveEffectiveValiOutfit({
         autoOutfit: "classic",
-        wardrobeChoice: "winter",
-        xp: 20,
+        wardrobeChoice: "auto",
+        xp: 0,
         isStaffPanel: false,
       }),
       "classic"
@@ -60,7 +60,7 @@ test("Vali Stage 3 Passport, Wardrobe & Shareable Plans", async (t) => {
       resolveEffectiveValiOutfit({
         autoOutfit: "classic",
         wardrobeChoice: "winter",
-        xp: 50,
+        xp: 0,
         isStaffPanel: false,
       }),
       "winter"
@@ -68,9 +68,29 @@ test("Vali Stage 3 Passport, Wardrobe & Shareable Plans", async (t) => {
 
     assert.equal(
       resolveEffectiveValiOutfit({
+        autoOutfit: "classic",
+        wardrobeChoice: "gaucho",
+        xp: 0,
+        isStaffPanel: false,
+      }),
+      "gaucho"
+    );
+
+    assert.equal(
+      resolveEffectiveValiOutfit({
         autoOutfit: "admin",
-        wardrobeChoice: "beach",
-        xp: 120,
+        wardrobeChoice: "pilot",
+        xp: 0,
+        isStaffPanel: true,
+      }),
+      "pilot"
+    );
+
+    assert.equal(
+      resolveEffectiveValiOutfit({
+        autoOutfit: "admin",
+        wardrobeChoice: "auto",
+        xp: 0,
         isStaffPanel: true,
       }),
       "admin"

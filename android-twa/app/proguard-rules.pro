@@ -1,0 +1,2 @@
+-keep class cc.yotellevo.app.** { *; }
+-keep class com.google.androidbrowserhelper.** { *; }

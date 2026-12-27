@@ -94,8 +94,10 @@ export const VALI_WARDROBE_OPTIONS: readonly ValiWardrobeOption[] = [
   { id: "classic", label: "Clásica", minXp: 0 },
   { id: "explorer", label: "Exploradora", minXp: 0 },
   { id: "beach", label: "Playera", minXp: 0 },
-  { id: "winter", label: "Invierno", minXp: 45 },
-  { id: "party", label: "Fiesta VIP", minXp: 90 },
+  { id: "winter", label: "Invierno", minXp: 0 },
+  { id: "party", label: "Fiesta VIP", minXp: 0 },
+  { id: "gaucho", label: "Gaucho", minXp: 0 },
+  { id: "pilot", label: "Capitán", minXp: 0 },
 ] as const;
 
 const VALID_STAMP_IDS = new Set<ValiStampId>(VALI_STAMPS_CATALOG.map((s) => s.id));
@@ -210,7 +212,7 @@ export function resolveEffectiveValiOutfit(params: {
   xp: number;
   isStaffPanel: boolean;
 }): ValiOutfit {
-  if (params.isStaffPanel || params.wardrobeChoice === "auto") {
+  if (params.wardrobeChoice === "auto") {
     return params.autoOutfit;
   }
   if (!isWardrobeOptionUnlocked(params.wardrobeChoice, params.xp)) {

@@ -36,6 +36,7 @@ import {
   RotateCcw,
   Send,
   Share2,
+  Shirt,
   Sparkles,
   Square,
   Thermometer,
@@ -49,6 +50,7 @@ import { Button } from "@/components/ui/button";
 import { ValiMascotSvg } from "./vali-mascot-svg";
 import { type ValiMood } from "@/lib/client-experience-utils";
 import {
+  detectValiInteractiveCommand,
   executeValiFlowNode,
   getDefaultValiMenuOptions,
   getValiRoamingStateForSection,
@@ -1082,6 +1084,30 @@ export function ValiCompanion() {
         return;
       }
 
+      const interactiveCmd = detectValiInteractiveCommand(query, surpriseSeed + 1);
+      if (interactiveCmd) {
+        if (interactiveCmd.type === "outfit" && interactiveCmd.outfit) {
+          const nextPassport = setValiWardrobePreference(interactiveCmd.outfit);
+          setPassportState(nextPassport);
+        }
+        setSurpriseSeed((s) => s + 1);
+        setActiveMood(interactiveCmd.mood);
+        setLastMode("bot");
+        triggerHop(false);
+        playValiSound(interactiveCmd.type === "outfit" ? "snap" : "giggle");
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `vali-cmd-${Date.now()}`,
+            role: "assistant",
+            content: interactiveCmd.reply,
+            mode: "bot",
+            quickOptions: interactiveCmd.quickOptions,
+          },
+        ]);
+        return;
+      }
+
       const nextSeed = surpriseSeed + 1;
       setSurpriseSeed(nextSeed);
 
@@ -1164,7 +1190,7 @@ export function ValiCompanion() {
         },
       ]);
     },
-    [flows, panelContext, pathname, settings, staffSnapshot, surpriseSeed, tours, user, userContext]
+    [flows, panelContext, pathname, settings, staffSnapshot, surpriseSeed, tours, triggerHop, user, userContext]
   );
 
   const handleQuickOption = (option: ValiQuickOption) => {
@@ -1180,6 +1206,32 @@ export function ValiCompanion() {
   const handleSendMessage = async (rawText?: string) => {
     const text = (rawText ?? inputValue).trim();
     if (!text || isThinking) return;
+
+    const directCommand = detectValiInteractiveCommand(text, surpriseSeed + 1);
+    if (directCommand) {
+      setInputValue("");
+      if (directCommand.type === "outfit" && directCommand.outfit) {
+        const nextPassport = setValiWardrobePreference(directCommand.outfit);
+        setPassportState(nextPassport);
+      }
+      setSurpriseSeed((s) => s + 1);
+      setActiveMood(directCommand.mood);
+      setLastMode("bot");
+      triggerHop(false);
+      playValiSound(directCommand.type === "outfit" ? "snap" : "giggle");
+      setMessages((prev) => [
+        ...prev,
+        { id: `user-${Date.now()}`, role: "user", content: text },
+        {
+          id: `vali-cmd-${Date.now() + 1}`,
+          role: "assistant",
+          content: directCommand.reply,
+          mode: "bot",
+          quickOptions: directCommand.quickOptions,
+        },
+      ]);
+      return;
+    }
 
     let nextMemory = travelerMemory;
     if (!isStaffPanel) {
@@ -1200,7 +1252,7 @@ export function ValiCompanion() {
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
     setIsThinking(true);
-    setActiveMood("curious");
+    setActiveMood("thinking");
 
     try {
       const apiMessages = nextHistory
@@ -1344,8 +1396,14 @@ export function ValiCompanion() {
   const handleSelectWardrobe = (choice: ValiWardrobeChoice) => {
     const next = setValiWardrobePreference(choice);
     setPassportState(next);
+    setActiveMood("spin");
     triggerHop(false);
     playValiSound("snap");
+    const label = VALI_WARDROBE_OPTIONS.find((o) => o.id === choice)?.label || choice;
+    showBubble(`¡Look ${label} activado!`, 3200, { force: true });
+    window.setTimeout(() => {
+      setActiveMood((prev) => (prev === "spin" ? "celebrating" : prev));
+    }, 900);
   };
 
   const handleSharePlan = async (noticeId: string, shareText: string, title: string) => {
@@ -1678,9 +1736,9 @@ export function ValiCompanion() {
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >
-                    <Award className="w-3 h-3" />
+                    <Shirt className="w-3 h-3" />
                     <span>
-                      Pasaporte ({passportSummary.unlockedCount}/{passportSummary.totalStamps})
+                      Trajes y Pasaporte ({passportSummary.unlockedCount}/{passportSummary.totalStamps})
                     </span>
                   </button>
                 </div>
@@ -1824,11 +1882,24 @@ export function ValiCompanion() {
                   </div>
                 </div>
 
-                {/* Vali Wardrobe Picker */}
-                <div className="space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Guardarropa de Vali
-                  </p>
+                {/* Vali Wardrobe Picker with Live Preview */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Trajes y Guardarropa de Vali
+                    </p>
+                    <span className="text-[10px] font-semibold text-primary">
+                      Todos desbloqueados ✨
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-center rounded-2xl border border-primary/25 bg-gradient-to-b from-primary/5 to-primary/10 py-3">
+                    <ValiMascotSvg
+                      size={104}
+                      mood={activeMood}
+                      outfit={currentOutfit}
+                      hop={isHopping}
+                    />
+                  </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {VALI_WARDROBE_OPTIONS.map((opt) => {
                       const canUse = isWardrobeOptionUnlocked(opt.id, passportSummary.xp);
@@ -1843,7 +1914,7 @@ export function ValiCompanion() {
                           className={cn(
                             "rounded-xl border px-2 py-2 text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 transition-all",
                             selected
-                              ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                              ? "border-primary bg-primary text-primary-foreground shadow-sm scale-[1.02]"
                               : canUse
                                 ? "border-border/80 bg-card text-foreground hover:border-primary/50"
                                 : "border-border/50 bg-muted/50 text-muted-foreground cursor-not-allowed opacity-70"
@@ -2266,6 +2337,24 @@ export function ValiCompanion() {
                   <button
                     type="button"
                     disabled={isThinking}
+                    onClick={() => setDrawerTab("passport")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary hover:text-primary-foreground text-[10px] font-semibold text-primary transition-colors"
+                  >
+                    <Shirt className="w-3 h-3" />
+                    <span>Trajes</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThinking}
+                    onClick={() => handleSendMessage("bailá")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                  >
+                    <Sparkles className="w-3 h-3 text-primary" />
+                    <span>Bailar</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThinking}
                     onClick={() => handleSendMessage("Armame la valija para mi próximo viaje")}
                     className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
                   >
@@ -2275,20 +2364,29 @@ export function ValiCompanion() {
                   <button
                     type="button"
                     disabled={isThinking}
-                    onClick={() => handleSendMessage("Fijá el widget de clima en mi inicio")}
+                    onClick={() => handleSendMessage("¿Cómo funciona el plan de cuotas?")}
                     className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
                   >
-                    <Pin className="w-3 h-3 text-primary" />
-                    <span>Fijar clima</span>
+                    <Calendar className="w-3 h-3 text-primary" />
+                    <span>Ver cuotas</span>
                   </button>
                   <button
                     type="button"
                     disabled={isThinking}
-                    onClick={() => handleSendMessage("¿Cómo funciona el plan de cuotas?")}
+                    onClick={() => handleSendMessage("contame un chiste")}
                     className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
                   >
-                    <Sparkles className="w-3 h-3 text-primary" />
-                    <span>Ver cuotas</span>
+                    <Heart className="w-3 h-3 text-primary" />
+                    <span>Chiste</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThinking}
+                    onClick={() => handleSendMessage("dame un dato viajero")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                  >
+                    <Compass className="w-3 h-3 text-primary" />
+                    <span>Dato</span>
                   </button>
                 </div>
               )}

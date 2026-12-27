@@ -47,7 +47,6 @@ import {
   pickRecommendedTourForMood,
   type TravelMoodKey,
 } from "@/lib/client-experience-utils"
-import { PinnedHomeWidgets } from "@/components/mobile/pinned-home-widgets"
 
 const HERO_FALLBACK_IMAGE = "/api/assets/travel/hero-horizon.jpg"
 
@@ -344,9 +343,6 @@ export default function Home() {
       <SiteHeader />
       <FeaturedTripPopup tours={popupTours} />
       <main className="flex-1">
-        {/* Widgets fijados por el usuario: visibles al instante arriba del Inicio */}
-        <PinnedHomeWidgets tours={activeTours} generalSettings={generalSettings} />
-
         {/* Hero Editorial Portada Principal */}
         <section
           data-header-surface="dark"

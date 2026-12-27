@@ -48,3 +48,11 @@ bun.lock
 bun.lockb
 /.apphosting/
 next.config.original.*
+
+# Android TWA build & signing artifacts
+android-twa/.gradle/
+android-twa/app/build/
+android-twa/build/
+android-twa/local.properties
+android-twa/*.jks
+android-twa/*.keystore

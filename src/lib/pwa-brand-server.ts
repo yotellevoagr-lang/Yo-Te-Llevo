@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { getFirebaseAdminDb } from "@/lib/firebase-admin";
 
 export interface PwaBrandSnapshot {
   logoUrl: string | null;
@@ -86,6 +87,19 @@ async function fetchFromR2(): Promise<PwaBrandSnapshot | null> {
   }
 }
 
+async function fetchLogoFromFirestoreAdmin(): Promise<string | null> {
+  try {
+    const db = getFirebaseAdminDb();
+    if (!db) return null;
+    const snap = await db.collection("settings").doc("general").get();
+    if (!snap.exists) return null;
+    const rawLogo = snap.data()?.logoUrl;
+    return resolveAbsoluteLogoUrl(rawLogo);
+  } catch {
+    return null;
+  }
+}
+
 async function fetchLogoFromFirestoreRest(): Promise<string | null> {
   try {
     const projectId =
@@ -117,7 +131,8 @@ export async function getPwaBrandSnapshot(): Promise<PwaBrandSnapshot> {
       return fromR2;
     }
 
-    const firestoreLogo = await fetchLogoFromFirestoreRest();
+    const adminLogo = await fetchLogoFromFirestoreAdmin();
+    const firestoreLogo = adminLogo || (await fetchLogoFromFirestoreRest());
     const finalLogo = firestoreLogo || fromR2?.logoUrl || null;
     const result: PwaBrandSnapshot = {
       logoUrl: finalLogo,

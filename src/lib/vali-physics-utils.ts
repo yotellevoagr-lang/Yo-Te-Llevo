@@ -218,6 +218,11 @@ const PETTING_QUIPS = [
   '¡Boop! ¿A dónde nos escapamos hoy?',
   '¡Uy, qué buena onda! Ya estoy lista para subir al micro.',
   '¡Rueditas cargadas al 100%! Tocame si querés chatear.',
+  '¡Che, qué lindo mimo! Si me pedís "bailá" te tiro un pasito.',
+  '¡Epa! Me tenés lista para Bariloche, Cataratas o Brasil.',
+  '¡Jaja! Decime "ponete el traje gaucho" y te cebo un mate.',
+  '¡Ayyyy! Así dan ganas de armar la valija todos los días.',
+  '¡Chocá esos cinco! Hoy es un gran día para planear un viaje.',
 ];
 
 export function getValiPetQuip(petCount: number): string {
@@ -380,12 +385,16 @@ const DIZZY_QUIPS = [
   "¡Ay, paré un segundo que me mareé las rueditas!",
   "¡Jaja, basta de dar vueltas que se me mezcla el equipaje!",
   "¡Whoa! Parezco valija en cinta de aeropuerto turbo.",
+  "¡Epaaa! Me quedé mirando estrellitas como en Bariloche de noche.",
+  "¡Parááá que todavía no salimos a la ruta y ya me mareé!",
 ];
 
 const WAKE_UP_QUIPS = [
   "¡Mmm! ¿Ya salimos? ¡Me había pegado una siestita viajera!",
   "¡Uy, acá estoy! Rueditas despiertas y listas para ayudarte.",
   "¡Bostezo cortito! ¿Vemos destinos juntos?",
+  "¡Presente! Soñé que nos íbamos todos a la playa en micro.",
+  "¡Despierta y con el mate listo! ¿En qué viaje te doy una mano?",
 ];
 
 export function getValiDizzyQuip(count: number): string {

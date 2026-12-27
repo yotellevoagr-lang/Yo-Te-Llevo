@@ -55,23 +55,23 @@ export async function GET() {
     // OS Long-Press App Icon Shortcuts (Android launcher long-press menu + draggable home shortcuts)
     shortcuts: [
       {
-        name: "Widget: Próxima Salida",
+        name: "Próxima Salida",
         short_name: "Próx. Salida",
-        description: "Abrí la cuenta regresiva en vivo y fijala en tu inicio",
-        url: "/?widget=countdown",
+        description: "Abrí la cuenta regresiva en vivo de la próxima salida",
+        url: "/tours",
         icons: [{ src: iconUrl(96), sizes: "96x96", type: "image/png" }],
       },
       {
-        name: "Widget: Clima en Vivo",
+        name: "Clima en Vivo",
         short_name: "Clima Viaje",
         description: "Consultá el clima del destino y el tip de Vali",
         url: "/?widget=weather",
         icons: [{ src: iconUrl(96), sizes: "96x96", type: "image/png" }],
       },
       {
-        name: "Widget: Cotizar Cuotas",
+        name: "Cotizar Cuotas",
         short_name: "Cuotas",
-        description: "Calculá seña y cuotas al instante con Vali Express",
+        description: "Calculá seña y cuotas al instante con Vali",
         url: "/?widget=quote",
         icons: [{ src: iconUrl(96), sizes: "96x96", type: "image/png" }],
       },

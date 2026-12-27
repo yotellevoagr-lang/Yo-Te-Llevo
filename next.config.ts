@@ -42,6 +42,10 @@ const nextConfig: NextConfig = {
           source: '/manifest.json',
           destination: '/api/pwa/manifest',
         },
+        {
+          source: '/.well-known/assetlinks.json',
+          destination: '/api/well-known/assetlinks',
+        },
       ],
       fallback: [
         {

@@ -91,7 +91,11 @@ export function ValiMascotSvg({
   const isPeeking = !isPrivacy && mood === "peeking";
   const isGiggle = !isPrivacy && mood === "giggle";
   const isError = !isPrivacy && mood === "error";
-  const isCelebrating = !isPrivacy && !isDizzy && !isSleeping && (mood === "celebrating" || mood === "excited" || isGiggle);
+  const isDancing = !isPrivacy && !isSleeping && mood === "dancing";
+  const isThinking = !isPrivacy && !isSleeping && mood === "thinking";
+  const isLove = !isPrivacy && !isSleeping && mood === "love";
+  const isSpinning = !isPrivacy && !isSleeping && mood === "spin";
+  const isCelebrating = !isPrivacy && !isDizzy && !isSleeping && (mood === "celebrating" || mood === "excited" || isGiggle || isDancing || isLove || isSpinning);
   const isWaving = !isPrivacy && !isDizzy && !isSleeping && mood === "waving";
   const isRolling = !isPrivacy && !isSleeping && (mood === "rolling" || speedRatio > 0.22);
 
@@ -99,31 +103,37 @@ export function ValiMascotSvg({
   const backShiftX = isSleeping ? 0 : -nx * 2.8;
   const backShiftY = isSleeping ? 1.5 : -ny * 1.4;
   const bodyShiftX = isSleeping ? 0 : nx * 1.8;
-  const bodyTilt = isSleeping ? -3 : clampVal(nx * 4.5 + leanDeg, -18, 18);
-  const faceShiftX = isSleeping ? 0 : (isPrivacy ? (peekOneEye ? 1.5 : -2.8) : nx * 6.8);
-  const faceShiftY = isSleeping ? 2.6 : (isPrivacy ? -1.2 : ny * 4.4);
-  const pupilX = clampVal(isPrivacy && peekOneEye ? 1.4 : nx * 3.8, -4.0, 4.0);
-  const pupilY = clampVal(isPrivacy && peekOneEye ? 0.8 : ny * 2.9, -3.1, 3.1);
+  const bodyTilt = isSleeping ? -3 : isThinking ? -6 : clampVal(nx * 4.5 + leanDeg, -18, 18);
+  const faceShiftX = isSleeping ? 0 : (isPrivacy ? (peekOneEye ? 1.5 : -2.8) : isThinking ? -2.2 : nx * 6.8);
+  const faceShiftY = isSleeping ? 2.6 : (isPrivacy ? -1.2 : isThinking ? -2.4 : ny * 4.4);
+  const pupilX = clampVal(isPrivacy && peekOneEye ? 1.4 : isThinking ? -2.2 : nx * 3.8, -4.0, 4.0);
+  const pupilY = clampVal(isPrivacy && peekOneEye ? 0.8 : isThinking ? -2.4 : ny * 2.9, -3.1, 3.1);
 
   const leftArmPose = isPrivacy
     ? peekOneEye
       ? "translate(15px, -8px) rotate(-14deg)"
       : "translate(26px, -23px) rotate(-20deg)"
-    : isCelebrating
-      ? "translate(-3px, -22px) rotate(36deg)"
-      : isPeeking
-        ? "translate(11px, -6px) rotate(-14deg)"
-        : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
+    : isDancing
+      ? "translate(-5px, -25px) rotate(48deg)"
+      : isCelebrating
+        ? "translate(-3px, -22px) rotate(36deg)"
+        : isThinking
+          ? "translate(12px, -12px) rotate(-18deg)"
+          : isPeeking
+            ? "translate(11px, -6px) rotate(-14deg)"
+            : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
 
   const rightArmPose = isPrivacy
     ? "translate(-26px, -23px) rotate(20deg)"
-    : isCelebrating
-      ? "translate(3px, -22px) rotate(-36deg)"
-      : isWaving
-        ? "translate(4px, -20px) rotate(-42deg)"
-        : isPeeking
-          ? "translate(-11px, -6px) rotate(14deg)"
-          : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
+    : isDancing
+      ? "translate(5px, -25px) rotate(-48deg)"
+      : isCelebrating
+        ? "translate(3px, -22px) rotate(-36deg)"
+        : isWaving
+          ? "translate(4px, -20px) rotate(-42deg)"
+          : isPeeking
+            ? "translate(-11px, -6px) rotate(14deg)"
+            : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
 
   return (
     <svg
@@ -215,16 +225,20 @@ export function ValiMascotSvg({
         </g>
       )}
 
-      {/* Main Articulated Rig Group (float + sleep + dizzy + shake + hop + physics lean + squash/stretch) */}
+      {/* Main Articulated Rig Group (float + sleep + dizzy + dance + think + love + spin + shake + hop + physics lean + squash/stretch) */}
       <g
         className={cn(
-          animateFloat && !isRolling && !isSleeping && !isDizzy && "ytl-vali-float",
+          animateFloat && !isRolling && !isSleeping && !isDizzy && !isDancing && !isThinking && !isLove && !isSpinning && "ytl-vali-float",
           isSleeping && "ytl-vali-sleep",
           isDizzy && "ytl-vali-dizzy",
+          isDancing && "ytl-vali-dance",
+          isThinking && "ytl-vali-think",
+          isLove && "ytl-vali-love",
+          isSpinning && "ytl-vali-spin",
           shake && "ytl-vali-shake",
           hop && "ytl-vali-hop"
         )}
-        style={{ transformOrigin: "70px 128px" }}
+        style={{ transformOrigin: "70px 104px" }}
       >
         <g
           style={{
@@ -588,30 +602,78 @@ export function ValiMascotSvg({
             </g>
           </g>
 
-          {/* CONTEXTUAL OUTFITS & ACCESSORIES (Vali 2.0) */}
-          {!isPrivacy && outfit === "beach" && (
-            <g transform="translate(23 28) rotate(-14)">
-              <circle cx="9" cy="9" r="4.8" fill="#fb7185" />
-              <circle cx="15.5" cy="9" r="4.8" fill="#f43f5e" />
-              <circle cx="12.2" cy="4.2" r="4.6" fill="#fda4af" />
-              <circle cx="12.2" cy="13.8" r="4.6" fill="#fb7185" />
-              <circle cx="12.2" cy="9" r="2.7" fill="#fef08a" />
+          {/* CONTEXTUAL OUTFITS & ACCESSORIES (Vali 3.0 — every traje clearly rendered!) */}
+          {!isPrivacy && outfit === "classic" && (
+            <g>
+              {/* Classic red & gold bow tie */}
+              <g transform="translate(52 94)">
+                <polygon points="0,2 14,9 0,16" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.3" strokeLinejoin="round" />
+                <polygon points="36,2 22,9 36,16" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.3" strokeLinejoin="round" />
+                <circle cx="18" cy="9" r="4.2" fill="#fbbf24" stroke="#92400e" strokeWidth="1.3" />
+              </g>
+              {/* Vintage leather luggage badge */}
+              <g transform="translate(97 29) rotate(12)">
+                <rect x="0" y="0" width="18" height="12" rx="3" fill="#fef3c7" stroke="#92400e" strokeWidth="1.5" />
+                <text x="9" y="8.8" textAnchor="middle" fontSize="6.5" fontWeight="800" fill="#92400e">VIP</text>
+              </g>
             </g>
           )}
 
-          {!isPrivacy && outfit === "mountain" && (
+          {!isPrivacy && outfit === "explorer" && (
+            <g>
+              {/* Safari / explorer wide-brim hat */}
+              <g transform="translate(26 15) rotate(-5)">
+                <ellipse cx="44" cy="24" rx="38" ry="6.5" fill="#a16207" stroke="#713f12" strokeWidth="1.6" />
+                <path d="M18 24C20 11 30 6 44 6C58 6 68 11 70 24Z" fill="#ca8a04" stroke="#713f12" strokeWidth="1.6" />
+                <path d="M19 20H69" stroke="#78350f" strokeWidth="4" strokeLinecap="round" />
+              </g>
+              {/* Brass compass badge on front strap */}
+              <g transform="translate(99 48)">
+                <circle cx="9" cy="9" r="8.5" fill="#fef9c3" stroke="#92400e" strokeWidth="1.8" />
+                <polygon points="9,2.5 11.5,9 9,15.5 6.5,9" fill="#dc2626" />
+                <circle cx="9" cy="9" r="1.5" fill="#0f172a" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "beach" && (
+            <g>
+              {/* Straw sun-hat rim */}
+              <g transform="translate(27 17) rotate(-6)">
+                <ellipse cx="43" cy="22" rx="36" ry="6" fill="#fde68a" stroke="#d97706" strokeWidth="1.5" />
+                <path d="M21 22C23 11 32 7 43 7C54 7 63 11 65 22Z" fill="#fcd34d" stroke="#d97706" strokeWidth="1.5" />
+                <path d="M22 19H64" stroke="#f43f5e" strokeWidth="3.5" strokeLinecap="round" />
+              </g>
+              {/* Tropical hibiscus flower */}
+              <g transform="translate(23 28) rotate(-14)">
+                <circle cx="9" cy="9" r="4.8" fill="#fb7185" />
+                <circle cx="15.5" cy="9" r="4.8" fill="#f43f5e" />
+                <circle cx="12.2" cy="4.2" r="4.6" fill="#fda4af" />
+                <circle cx="12.2" cy="13.8" r="4.6" fill="#fb7185" />
+                <circle cx="12.2" cy="9" r="2.7" fill="#fef08a" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && (outfit === "mountain" || outfit === "winter") && (
             <g>
               {/* Cozy striped knit beanie perched on suitcase top */}
               <g transform="translate(36 16) rotate(-6)">
-                <path d="M5 24C7 10 18 4 30 4C42 4 53 10 55 24Z" fill="#0f766e" stroke="#134e4a" strokeWidth="1.8" />
-                <path d="M8 17C16 14 44 14 52 17" stroke="#fef08a" strokeWidth="3.2" strokeLinecap="round" />
-                <rect x="3" y="21" width="54" height="7" rx="3.5" fill="#115e59" stroke="#134e4a" strokeWidth="1.5" />
-                <circle cx="30" cy="3" r="5" fill="#fef08a" stroke="#d97706" strokeWidth="1.4" />
+                <path d="M5 24C7 10 18 4 30 4C42 4 53 10 55 24Z" fill={outfit === "winter" ? "#1d4ed8" : "#0f766e"} stroke={outfit === "winter" ? "#1e3a8a" : "#134e4a"} strokeWidth="1.8" />
+                <path d="M8 17C16 14 44 14 52 17" stroke={outfit === "winter" ? "#bae6fd" : "#fef08a"} strokeWidth="3.2" strokeLinecap="round" />
+                <rect x="3" y="21" width="54" height="7" rx="3.5" fill={outfit === "winter" ? "#1e40af" : "#115e59"} stroke={outfit === "winter" ? "#1e3a8a" : "#134e4a"} strokeWidth="1.5" />
+                <circle cx="30" cy="3" r="5" fill={outfit === "winter" ? "#ffffff" : "#fef08a"} stroke={outfit === "winter" ? "#60a5fa" : "#d97706"} strokeWidth="1.4" />
               </g>
               {/* Warm woven scarf below chin */}
-              <path d="M40 100C54 106 86 106 100 100" stroke="#0d9488" strokeWidth="7.5" strokeLinecap="round" />
-              <path d="M46 102C58 106 82 106 94 102" stroke="#fef08a" strokeWidth="2" strokeDasharray="4 4" strokeLinecap="round" />
-              <rect x="82" y="101" width="9" height="16" rx="3.5" fill="#0f766e" stroke="#134e4a" strokeWidth="1.3" />
+              <path d="M40 100C54 106 86 106 100 100" stroke={outfit === "winter" ? "#2563eb" : "#0d9488"} strokeWidth="7.5" strokeLinecap="round" />
+              <path d="M46 102C58 106 82 106 94 102" stroke={outfit === "winter" ? "#e0f2fe" : "#fef08a"} strokeWidth="2" strokeDasharray="4 4" strokeLinecap="round" />
+              <rect x="82" y="101" width="9" height="16" rx="3.5" fill={outfit === "winter" ? "#1d4ed8" : "#0f766e"} stroke={outfit === "winter" ? "#1e3a8a" : "#134e4a"} strokeWidth="1.3" />
+              {outfit === "winter" && (
+                <g fill="#bae6fd" opacity="0.95">
+                  <text x="14" y="54" fontSize="12">❄</text>
+                  <text x="118" y="38" fontSize="11">❄</text>
+                </g>
+              )}
             </g>
           )}
 
@@ -627,6 +689,43 @@ export function ValiMascotSvg({
               <circle cx="122" cy="28" r="2.6" fill="#38bdf8" />
               <rect x="115" y="17" width="5" height="3" rx="1" fill="#fbbf24" transform="rotate(24 115 17)" />
               <circle cx="18" cy="48" r="2.4" fill="#a855f7" />
+              <rect x="108" y="52" width="5" height="3" rx="1" fill="#22c55e" transform="rotate(-18 108 52)" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "gaucho" && (
+            <g>
+              {/* Classic Argentine boina gaucha */}
+              <g transform="translate(32 16) rotate(-7)">
+                <ellipse cx="38" cy="20" rx="31" ry="10.5" fill="#7c2d12" stroke="#431407" strokeWidth="1.7" />
+                <rect x="12" y="21" width="50" height="5.5" rx="2.75" fill="#431407" />
+                <circle cx="38" cy="9" r="3" fill="#431407" />
+              </g>
+              {/* Celeste y blanco neckerchief */}
+              <path d="M40 99C54 107 86 107 100 99L88 112C76 116 64 116 52 112Z" fill="#38bdf8" stroke="#0284c7" strokeWidth="1.4" />
+              <path d="M46 103C58 109 82 109 94 103" stroke="#ffffff" strokeWidth="2.8" fill="none" />
+              {/* Tiny mate & bombilla held on the side */}
+              <g transform="translate(106 86) rotate(8)">
+                <ellipse cx="9" cy="11" rx="7.5" ry="8" fill="#78350f" stroke="#451a03" strokeWidth="1.5" />
+                <rect x="3" y="2.5" width="12" height="3.2" rx="1.5" fill="#d4d4d8" />
+                <line x1="11" y1="3" x2="16" y2="-6" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "pilot" && (
+            <g>
+              {/* Captain / pilot peaked cap with golden wings */}
+              <g transform="translate(31 12)">
+                <path d="M8 24C10 9 22 4 39 4C56 4 68 9 70 24Z" fill="#0f172a" stroke="#1e293b" strokeWidth="1.8" />
+                <rect x="8" y="21" width="62" height="6" rx="2" fill="#1e293b" />
+                <path d="M4 25C20 31 58 31 74 25C68 32 10 32 4 25Z" fill="#020617" />
+                {/* Golden wings badge */}
+                <path d="M26 14L39 17L52 14L49 18L39 19L29 18Z" fill="#fbbf24" />
+                <circle cx="39" cy="15" r="3.4" fill="#fef08a" stroke="#b45309" strokeWidth="1.2" />
+              </g>
+              {/* Navy captain tie */}
+              <polygon points="70,99 65,105 68,118 72,118 75,105" fill="#0f172a" stroke="#fbbf24" strokeWidth="1" />
             </g>
           )}
 
@@ -669,6 +768,36 @@ export function ValiMascotSvg({
               <path d="M3 10L16 4V18L3 12V10Z" fill="#fbbf24" stroke="#b45309" strokeWidth="1.6" strokeLinejoin="round" />
               <rect x="1" y="9" width="4" height="4" rx="1" fill="#0f172a" />
               <path d="M19 8L23 6M19 11H24M19 14L23 16" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" />
+            </g>
+          )}
+
+          {/* DANCING FLOATING MUSICAL NOTES */}
+          {isDancing && (
+            <g className="ytl-vali-note" fill="#ec4899" fontWeight="800">
+              <text x="12" y="34" fontSize="16">♪</text>
+              <text x="116" y="30" fontSize="14" fill="#8b5cf6">♫</text>
+              <text x="122" y="58" fontSize="12" fill="#f59e0b">♪</text>
+            </g>
+          )}
+
+          {/* THINKING BUBBLE DOTS */}
+          {isThinking && (
+            <g>
+              <circle cx="108" cy="28" r="3" fill="#ffffff" stroke="hsl(var(--primary))" strokeWidth="1.4" />
+              <circle cx="116" cy="21" r="4" fill="#ffffff" stroke="hsl(var(--primary))" strokeWidth="1.4" />
+              <rect x="108" y="3" width="28" height="15" rx="7.5" fill="#ffffff" stroke="hsl(var(--primary))" strokeWidth="1.5" />
+              <circle cx="115" cy="10.5" r="1.9" fill="hsl(var(--primary))" />
+              <circle cx="122" cy="10.5" r="1.9" fill="hsl(var(--primary))" opacity="0.7" />
+              <circle cx="129" cy="10.5" r="1.9" fill="hsl(var(--primary))" opacity="0.45" />
+            </g>
+          )}
+
+          {/* LOVE FLOATING HEARTS */}
+          {isLove && (
+            <g className="ytl-vali-heart" fill="#f43f5e">
+              <text x="12" y="32" fontSize="16">♥</text>
+              <text x="116" y="28" fontSize="18" fill="#ec4899">♥</text>
+              <text x="100" y="16" fontSize="12" fill="#fb7185">♥</text>
             </g>
           )}
 

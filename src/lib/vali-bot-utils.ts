@@ -779,3 +779,179 @@ export function getValiAuthReaction(input: {
         eyeOffset: { x: 0, y: 0 },
       };
 }
+
+export type ValiWardrobeId =
+  | 'auto'
+  | 'classic'
+  | 'explorer'
+  | 'beach'
+  | 'winter'
+  | 'party'
+  | 'gaucho'
+  | 'pilot';
+
+export interface ValiInteractiveCommandResult {
+  type: 'outfit' | 'animation' | 'fun';
+  mood: ValiMood;
+  reply: string;
+  outfit?: ValiWardrobeId;
+  quickOptions?: ValiQuickOption[];
+}
+
+const VALI_TRAVEL_JOKES = [
+  '¿Por qué las valijas nunca guardan secretos? ¡Porque siempre se les escapa todo por el cierre! 🧳😄',
+  '¿Qué le dijo el micro a la valija antes de salir a Bariloche? "¡Subí rápido que no te dejo en la terminal!" 🚌',
+  '¿Cuál es el colmo de una agencia de viajes? Que su mascota se pierda… ¡pero tranquila, yo tengo GPS en las rueditas! 🧭',
+  'Un amigo me preguntó si me mareo en la ruta. Le dije: "¡No, a mí me encantan las curvas de las sierras!" 🏔️',
+  '¿Cómo saluda una valija argentina? "¡Che, qué hacés! ¿Llevás el mate en el bolso de mano?" 🧉',
+];
+
+const VALI_TRAVEL_FACTS = [
+  'Dato viajero: La Ruta Nacional 40 atraviesa Argentina de punta a punta con más de 5.000 km de paisajes increíbles — ¡una de las más largas del mundo!',
+  'Dato viajero: Las Cataratas del Iguazú tienen 275 saltos de agua y la Garganta del Diablo alcanza unos 80 metros de altura.',
+  'Dato viajero: En Bariloche hay más de 200 chocolaterías artesanales — tip de Vali: llevá espacio extra en la valija 😉.',
+  'Dato viajero: El Parque Nacional Talampaya y el Valle de la Luna conservan fósiles de los dinosaurios más antiguos conocidos.',
+  'Dato viajero: Mendoza produce alrededor del 70% del vino argentino y tiene el Aconcagua, el pico más alto de América (6.962 m).',
+  'Dato viajero: Reservar tu salida con anticipación te permite elegir las mejores butacas del micro y congelar el valor con la seña.',
+];
+
+/**
+ * Detects direct Spanish commands for Vali's wardrobe (trajes), animations, jokes, and travel facts
+ * so Vali reacts instantaneously with zero latency.
+ */
+export function detectValiInteractiveCommand(
+  rawMessage: string,
+  seed = 0
+): ValiInteractiveCommandResult | null {
+  const norm = normalizeText(rawMessage);
+  if (!norm) return null;
+
+  // Outfit / Traje commands
+  const mentionsOutfitVerb =
+    /(ponete|cambiate|usa|usar|vesti|vestite|cambia|mostrar|probate|pon|quiero.*traje|traje|look|ropa|disfraz|outfit)/.test(
+      norm
+    );
+
+  const outfitMap: Array<{ outfit: ValiWardrobeId; pattern: RegExp; label: string }> = [
+    { outfit: 'winter', pattern: /\b(invierno|frio|nieve|gorro|bufanda|montana|bariloche)\b/, label: 'Invierno' },
+    { outfit: 'beach', pattern: /\b(playa|playera|playero|verano|sol|lentes|brasil|caribe)\b/, label: 'Playera' },
+    { outfit: 'gaucho', pattern: /\b(gaucho|gaucha|boina|mate|criollo|argentino|argentina|folklore)\b/, label: 'Gaucho' },
+    { outfit: 'pilot', pattern: /\b(piloto|capitan|capitana|aviador|comodoro|comandante)\b/, label: 'Capitán' },
+    { outfit: 'party', pattern: /\b(fiesta|vip|cumple|festejo|gorrito|cotillon)\b/, label: 'Fiesta VIP' },
+    { outfit: 'explorer', pattern: /\b(explorador|exploradora|safari|aventura|brujula)\b/, label: 'Exploradora' },
+    { outfit: 'classic', pattern: /\b(clasico|clasica|moño|mono|elegante|gala)\b/, label: 'Clásica' },
+    { outfit: 'auto', pattern: /\b(automatico|automatica|normal|original|default)\b/, label: 'Automático' },
+  ];
+
+  if (mentionsOutfitVerb) {
+    for (const entry of outfitMap) {
+      if (entry.pattern.test(norm)) {
+        return {
+          type: 'outfit',
+          outfit: entry.outfit,
+          mood: 'spin',
+          reply:
+            entry.outfit === 'auto'
+              ? '¡Listo! Volví a mi look **Automático**, así me voy cambiando según la sección que visités. ¿Te gusta?'
+              : `¡Giro mágico! Ya me puse el traje **${entry.label}** ✨ ¿Cómo me queda? Podés probar todos los demás en la pestaña **Trajes**.`,
+          quickOptions: [
+            { id: 'cmd_dance', label: '¡Bailá con este traje!', query: 'bailá' },
+            { id: 'cmd_gaucho', label: 'Traje Gaucho', query: 'ponete el traje gaucho' },
+            { id: 'cmd_pilot', label: 'Traje Capitán', query: 'ponete el traje de capitán' },
+            { id: 'cmd_winter', label: 'Traje Invierno', query: 'ponete el traje de invierno' },
+          ],
+        };
+      }
+    }
+
+    // Generic request to see outfits
+    if (/(trajes|guardarropa|looks|que ropa|cambiate de ropa)/.test(norm)) {
+      return {
+        type: 'fun',
+        mood: 'excited',
+        reply:
+          '¡Tengo un guardarropa lleno! Tocá cualquiera de estos botones para cambiarme al instante (también podés abrir la pestaña **Trajes** arriba):',
+        quickOptions: [
+          { id: 'ward_beach', label: 'Playera', query: 'ponete el traje playero' },
+          { id: 'ward_winter', label: 'Invierno', query: 'ponete el traje de invierno' },
+          { id: 'ward_gaucho', label: 'Gaucho', query: 'ponete el traje gaucho' },
+          { id: 'ward_pilot', label: 'Capitán', query: 'ponete el traje de capitán' },
+          { id: 'ward_party', label: 'Fiesta VIP', query: 'ponete el traje de fiesta' },
+        ],
+      };
+    }
+  }
+
+  // Dance animation
+  if (/\b(baila|bailar|baile|cumbia|cuarteto|festeja|tirate un paso)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'dancing',
+      reply: '¡Ahí va mi pasito viajero! ♪ ♫ ¡A mover las rueditas que nos vamos de viaje!',
+      quickOptions: [
+        { id: 'cmd_spin', label: '¡Hacé un giro!', query: 'girá' },
+        { id: 'cmd_joke', label: 'Contame un chiste', query: 'contame un chiste' },
+        { id: 'cmd_surprise', label: '¡Sorprendeme!', query: '¡Sorprendeme con un viaje!' },
+      ],
+    };
+  }
+
+  // Spin / trick animation
+  if (/\b(gira|girar|vuelta|pirueta|truco|salta|saltar)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'spin',
+      reply: '¡Wiiiii! Giro de 360° con rueditas turbo ✨ ¿A qué destino te llevo hoy?',
+      quickOptions: [
+        { id: 'cmd_dance', label: '¡Bailá!', query: 'bailá' },
+        { id: 'cmd_fact', label: 'Dato viajero', query: 'dame un dato viajero' },
+        { id: 'cmd_tours', label: 'Próximas salidas', query: '¿Cuáles son las próximas salidas?' },
+      ],
+    };
+  }
+
+  // Love / affection
+  if (/\b(te quiero|te amo|sos genial|sos lo mas|linda|crack|gracias vali|abrazo|genia)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'love',
+      reply: '¡Aww, me hacés poner las rueditas coloradas! ♥ Gracias por viajar conmigo, siempre estoy acá para ayudarte.',
+      quickOptions: [
+        { id: 'cmd_dance', label: '¡Festejemos!', query: 'bailá' },
+        { id: 'cmd_trips', label: 'Ver salidas', query: '¿Cuáles son las próximas salidas?' },
+      ],
+    };
+  }
+
+  // Jokes
+  if (/\b(chiste|contame algo|haceme reir|humor|broma)\b/.test(norm)) {
+    const joke = VALI_TRAVEL_JOKES[Math.abs(seed) % VALI_TRAVEL_JOKES.length];
+    return {
+      type: 'fun',
+      mood: 'celebrating',
+      reply: joke,
+      quickOptions: [
+        { id: 'cmd_joke2', label: 'Otro chiste', query: 'contame otro chiste' },
+        { id: 'cmd_fact', label: 'Dato viajero', query: 'dame un dato viajero' },
+        { id: 'cmd_surprise', label: '¡Sorprendeme!', query: '¡Sorprendeme con un viaje!' },
+      ],
+    };
+  }
+
+  // Travel fact
+  if (/\b(dato viajero|dato curioso|curiosidad|sabias que)\b/.test(norm)) {
+    const fact = VALI_TRAVEL_FACTS[Math.abs(seed) % VALI_TRAVEL_FACTS.length];
+    return {
+      type: 'fun',
+      mood: 'helpful',
+      reply: fact,
+      quickOptions: [
+        { id: 'cmd_fact2', label: 'Otro dato', query: 'dame otro dato viajero' },
+        { id: 'cmd_tours', label: 'Ver salidas', query: '¿Cuáles son las próximas salidas?' },
+        { id: 'cmd_pack', label: 'Armar valija', query: 'Armame la valija para mi próximo viaje' },
+      ],
+    };
+  }
+
+  return null;
+}

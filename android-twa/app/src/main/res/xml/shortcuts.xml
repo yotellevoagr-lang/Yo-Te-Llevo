@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="tours"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_tours_short"
+        android:shortcutLongLabel="@string/shortcut_tours_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cc.yotellevo.app"
+            android:targetClass="cc.yotellevo.app.YoTeLlevoTwaActivity"
+            android:data="https://yotellevo.cc/tours" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="my_trips"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_trips_short"
+        android:shortcutLongLabel="@string/shortcut_trips_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cc.yotellevo.app"
+            android:targetClass="cc.yotellevo.app.YoTeLlevoTwaActivity"
+            android:data="https://yotellevo.cc/profile/my-trips" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="flyers"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_flyers_short"
+        android:shortcutLongLabel="@string/shortcut_flyers_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cc.yotellevo.app"
+            android:targetClass="cc.yotellevo.app.YoTeLlevoTwaActivity"
+            android:data="https://yotellevo.cc/flyers" />
+    </shortcut>
+</shortcuts>

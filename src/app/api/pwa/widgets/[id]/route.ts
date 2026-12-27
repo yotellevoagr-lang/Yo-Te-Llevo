@@ -1,7 +1,57 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPwaBrandSnapshot } from "@/lib/pwa-brand-server";
+import { wmoCodeToSpanish } from "@/lib/chat-utils";
 
 export const runtime = "nodejs";
+
+async function fetchLiveWidgetWeather(cityQuery: string): Promise<{
+  tempC: number;
+  condition: string;
+  tip: string;
+} | null> {
+  try {
+    const cleanCity = cityQuery.split("+")[0].split("/")[0].trim();
+    if (!cleanCity) return null;
+
+    const geoRes = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanCity)}&count=3&language=es&format=json`,
+      { cache: "no-store", signal: AbortSignal.timeout(3000) }
+    );
+    if (!geoRes.ok) return null;
+    const geoData = await geoRes.json();
+    const results: Array<{ latitude: number; longitude: number; country_code?: string }> =
+      geoData?.results || [];
+    if (results.length === 0) return null;
+
+    const loc =
+      results.find((r) => r.country_code === "AR") ||
+      results.find((r) => ["BR", "UY", "CL", "PY", "BO", "PE"].includes(r.country_code || "")) ||
+      results[0];
+
+    const wxRes = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,weather_code&timezone=auto`,
+      { cache: "no-store", signal: AbortSignal.timeout(3000) }
+    );
+    if (!wxRes.ok) return null;
+    const wx = await wxRes.json();
+    const tempRaw = wx?.current?.temperature_2m;
+    const code = Number(wx?.current?.weather_code ?? 0);
+    if (typeof tempRaw !== "number" || Number.isNaN(tempRaw)) return null;
+
+    const tempC = Math.round(tempRaw);
+    const condition = wmoCodeToSpanish(code);
+    const tip =
+      tempC <= 12
+        ? "Vali dice: llevá campera abrigada y bufanda."
+        : tempC >= 26
+          ? "Vali dice: protector solar, gorra y agua fresca."
+          : "Vali dice: clima ideal, llevá abrigo liviano.";
+
+    return { tempC, condition, tip };
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(
   request: NextRequest,
@@ -23,15 +73,36 @@ export async function GET(
     : "Consultá salidas";
 
   if (mode === "data") {
-    return NextResponse.json({
-      agency: brand.agencyName,
-      widgetId: id,
-      destination: dep?.destination || "Nuevos destinos disponibles",
-      daysLeft: daysLeft ?? 0,
-      price: formattedPrice,
-      actionUrl: dep ? `/booking/${dep.id}` : "/tours",
-      updatedAt: new Date().toISOString(),
-    });
+    const weather =
+      id === "clima-destino"
+        ? await fetchLiveWidgetWeather(dep?.destination || "Bariloche")
+        : null;
+
+    return NextResponse.json(
+      {
+        agency: brand.agencyName,
+        widgetId: id,
+        destination: dep?.destination || "Nuevos destinos disponibles",
+        daysLeft: daysLeft ?? 0,
+        price: formattedPrice,
+        actionUrl:
+          id === "clima-destino"
+            ? "/tours"
+            : dep
+              ? `/booking/${dep.id}`
+              : "/tours",
+        weatherTemp: weather ? `${weather.tempC}°C` : null,
+        weatherCondition: weather ? weather.condition : "Consultá el pronóstico",
+        valiTip: weather ? weather.tip : "Tocá para ver el clima y los tips de Vali.",
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "public, max-age=300, stale-while-revalidate=900",
+        },
+      }
+    );
   }
 
   // W3C / Adaptive Card v1.5 JSON template for PWA Widgets hosts

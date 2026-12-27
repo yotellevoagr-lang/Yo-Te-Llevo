@@ -1,0 +1,12 @@
+<resources>
+    <color name="brand_primary">#E95289</color>
+    <color name="brand_primary_dark">#C4346A</color>
+    <color name="brand_surface">#FAF5F0</color>
+    <color name="splash_bg">#000000</color>
+    <color name="widget_bg">#18131A</color>
+    <color name="widget_bg_end">#2A1622</color>
+    <color name="widget_text_primary">#FFFFFF</color>
+    <color name="widget_text_secondary">#E5D9DF</color>
+    <color name="widget_pill_bg">#E95289</color>
+    <color name="widget_chip_bg">#33FFFFFF</color>
+</resources>

@@ -17,9 +17,11 @@ let hasShownSplashThisBoot = false;
 
 const SPLASH_VALI_REPLIES = [
   "¡Jaja, qué lindo saludarte! Ya tengo las rueditas listas para tu próximo viaje.",
-  "¡Holaaa! Si mantenés apretado el botón Widgets abajo, podés fijar clima y cuenta regresiva en tu inicio.",
+  "¡Holaaa! Tocame en cualquier momento para pedirme un viaje, cuotas, clima o cambiarme de traje.",
   "¡Chocá esos cinco! Vamos a buscar tu próxima escapada con Yo Te Llevo.",
 ];
+
+const LOCAL_SPLASH_LOGO = "/icons/icon-192x192.png";
 
 function readInitialCachedLogoUrl(): string | null {
   if (typeof window === "undefined") return null;
@@ -41,8 +43,8 @@ function readInitialCachedLogoUrl(): string | null {
 
 /**
  * Interactive PWA Welcome Splash:
- * - Respects the admin's uploaded logo (never flashes a black default icon: uses dynamic /api/pwa/icon?size=192
- *   or the exact uploaded logoUrl from R2/Firestore, with a clean light brand badge).
+ * - Respects the admin's uploaded logo (uses uploaded logoUrl from R2/Firestore, then /api/pwa/icon?size=192,
+ *   then bundled /icons/icon-192x192.png, framed cleanly on a dark brand badge).
  * - Stays visible ~5.8s so Vali can genuinely greet and interact with the user right on the logo screen.
  * - Tapping Vali or "¡Hola Vali!" triggers a playful hop + giggle reply and extends the splash comfortably.
  */
@@ -54,7 +56,7 @@ export function PwaWelcomeSplash() {
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
   const [cachedLogo, setCachedLogo] = useState<string | null>(null);
-  const [logoImgFailed, setLogoImgFailed] = useState(false);
+  const [logoTier, setLogoTier] = useState<0 | 1 | 2>(0);
   const [valiMood, setValiMood] = useState<ValiMood | "giggle">("waving");
   const [valiHop, setValiHop] = useState(true);
   const [replyIdx, setReplyIdx] = useState(-1);
@@ -90,7 +92,7 @@ export function PwaWelcomeSplash() {
 
     const params = new URLSearchParams(window.location.search);
     const forcePreview = params.get("pwa_splash") === "1";
-    const fromPwaLaunch = params.get("source") === "pwa";
+    const fromPwaLaunch = params.get("source") === "pwa" || params.get("source") === "twa";
     const isStandalone = detectIsStandalone();
 
     if (!forcePreview && !isStandalone && !fromPwaLaunch) return;
@@ -131,10 +133,10 @@ export function PwaWelcomeSplash() {
     }
   }, [visible, user]);
 
-  // Reset image failure state if uploaded logoUrl arrives from AuthProvider
+  // Reset image failure tier if uploaded logoUrl arrives from AuthProvider
   useEffect(() => {
     if (logoUrl) {
-      setLogoImgFailed(false);
+      setLogoTier(0);
     }
   }, [logoUrl]);
 
@@ -159,10 +161,15 @@ export function PwaWelcomeSplash() {
 
   const outfit = resolveValiOutfit({ pathname });
   const resolvedRawLogo = logoUrl || cachedLogo;
-  // Prefer the agency's real uploaded logo URL; otherwise use dynamic /api/pwa/icon (which also renders the uploaded logo!)
-  const displayLogoSrc = resolvedRawLogo
+  const primaryLogoSrc = resolvedRawLogo
     ? getDisplayUrl(resolvedRawLogo)
     : "/api/pwa/icon?size=192";
+  const displayLogoSrc =
+    logoTier === 0
+      ? primaryLogoSrc
+      : logoTier === 1
+        ? LOCAL_SPLASH_LOGO
+        : null;
 
   return (
     <div
@@ -174,10 +181,10 @@ export function PwaWelcomeSplash() {
       }`}
     >
       <div className="w-full max-w-sm flex flex-col items-center text-center space-y-5">
-        {/* Agency Uploaded Logo — Light Warm Frame (never black fallback) */}
+        {/* Agency Uploaded Logo — Dark seamless frame matching the official brand logo */}
         <div className="flex flex-col items-center gap-3">
-          <div className="w-[96px] h-[96px] rounded-[26px] bg-white dark:bg-card shadow-xl ring-2 ring-primary/25 flex items-center justify-center overflow-hidden">
-            {!logoImgFailed ? (
+          <div className="w-[96px] h-[96px] rounded-[26px] bg-black shadow-xl ring-2 ring-primary/25 flex items-center justify-center overflow-hidden">
+            {displayLogoSrc ? (
               <img
                 src={displayLogoSrc}
                 alt="Logo YO TE LLEVO"
@@ -185,8 +192,13 @@ export function PwaWelcomeSplash() {
                 height={96}
                 loading="eager"
                 decoding="async"
-                onError={() => setLogoImgFailed(true)}
-                className="w-full h-full object-cover"
+                onError={() =>
+                  setLogoTier((prev) => {
+                    if (prev === 0 && primaryLogoSrc !== LOCAL_SPLASH_LOGO) return 1;
+                    return 2;
+                  })
+                }
+                className="w-full h-full object-contain"
               />
             ) : (
               <div className="w-full h-full rounded-2xl bg-primary text-primary-foreground font-headline text-2xl flex items-center justify-center">
