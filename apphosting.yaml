@@ -42,3 +42,19 @@ env:
     value: "https://cdn.yotellevo.cc/catalogo.json"
   - variable: NEXT_PUBLIC_CF_PUBLIC_CATALOG_URL
     value: "https://cdn.yotellevo.cc/catalogo.json"
+  - variable: FIREBASE_SERVICE_ACCOUNT_KEY
+    secret: FIREBASE_SERVICE_ACCOUNT_KEY
+    availability:
+      - RUNTIME
+  - variable: GEMINI_API_KEY
+    secret: GEMINI_API_KEY
+    availability:
+      - RUNTIME
+  - variable: ANDROID_TWA_PACKAGE_NAME
+    value: "cc.yotellevo.app"
+    availability:
+      - RUNTIME
+  - variable: ANDROID_TWA_SHA256_FINGERPRINTS
+    value: "E9:6D:D0:B8:C6:99:7E:FF:17:D8:13:70:0C:3E:64:C6:DC:4E:DA:97:98:EB:A2:DA:FD:E0:45:F2:9A:AD:CD:A5"
+    availability:
+      - RUNTIME
