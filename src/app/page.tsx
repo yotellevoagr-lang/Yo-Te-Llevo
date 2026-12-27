@@ -880,58 +880,85 @@ export default function Home() {
         {/* Sección: Sobre Nosotros */}
         <section
           data-vali-section="about"
-          className="w-full py-16 md:py-24"
-          style={(() => {
-            const s = generalSettings?.aboutUsStyle
-            if (!s || !s.bgType || s.bgType === "none") return {}
-            if (s.bgType === "color") return s.bgColor ? { backgroundColor: s.bgColor } : {}
-            if (s.bgType === "gradient") {
-              const c1 = s.bgColor || "transparent"
-              const c3 = s.bgColorTo || "transparent"
-              const stops = [c1, s.bgColorMid, c3].filter(Boolean).join(", ")
-              return { background: `linear-gradient(${s.bgDirection || "to bottom right"}, ${stops})` }
-            }
-            return {}
-          })()}
+          className="relative w-full py-16 md:py-24 overflow-hidden bg-gradient-to-b from-background via-muted/25 to-background border-y border-border/60"
         >
-          <div className="container px-4 md:px-6">
-            <div className="grid items-center gap-12 lg:grid-cols-12">
+          {/* Ambient tint preserving admin-configured aboutUsStyle without hurting contrast */}
+          {(() => {
+            const s = generalSettings?.aboutUsStyle
+            if (!s || !s.bgType || s.bgType === "none") return null
+            const styleObj =
+              s.bgType === "color" && s.bgColor
+                ? { backgroundColor: s.bgColor }
+                : s.bgType === "gradient"
+                  ? {
+                      background: `linear-gradient(${s.bgDirection || "to bottom right"}, ${[
+                        s.bgColor || "transparent",
+                        s.bgColorMid,
+                        s.bgColorTo || "transparent",
+                      ]
+                        .filter(Boolean)
+                        .join(", ")})`,
+                    }
+                  : null
+            if (!styleObj) return null
+            return (
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 pointer-events-none opacity-[0.14] dark:opacity-[0.12]"
+                style={styleObj}
+              />
+            )
+          })()}
+
+          <div className="container relative z-10 px-4 md:px-6">
+            <div className="grid items-center gap-10 lg:gap-14 lg:grid-cols-12">
               <RevealOnScroll className="lg:col-span-7 space-y-5">
-                <p
-                  className="text-xs font-semibold uppercase tracking-[0.2em] text-primary rich-text"
-                  dangerouslySetInnerHTML={{ __html: generalSettings?.aboutUsText?.badge || t("about.badge") }}
-                />
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20">
+                  <span
+                    className="text-xs font-semibold uppercase tracking-[0.18em] text-primary rich-text"
+                    dangerouslySetInnerHTML={{ __html: generalSettings?.aboutUsText?.badge || t("about.badge") }}
+                  />
+                </div>
                 <h2
-                  className="text-3xl md:text-4xl font-bold tracking-tight font-headline text-foreground sm:text-5xl rich-text"
+                  className="text-3xl sm:text-4xl lg:text-[2.75rem] font-bold tracking-tight font-headline text-foreground leading-[1.12] rich-text"
                   dangerouslySetInnerHTML={{ __html: generalSettings?.aboutUsText?.title || t("about.title") }}
                 />
                 {generalSettings?.aboutUsText?.blocks && generalSettings.aboutUsText.blocks.length > 0 ? (
-                  <div className="space-y-3 pt-1">
+                  <div className="space-y-3.5 pt-1">
                     {generalSettings.aboutUsText.blocks.map((block: AboutUsBlock) =>
                       block.type === "subtitle" ? (
                         <h3
                           key={block.id}
-                          className="text-xl font-bold text-primary mt-5"
+                          className="flex items-center gap-2.5 text-lg sm:text-xl font-bold font-headline text-foreground pt-3"
                           style={block.color ? { color: block.color } : undefined}
-                          dangerouslySetInnerHTML={{ __html: block.text }}
-                        />
+                        >
+                          <span className="w-1.5 h-5 rounded-full bg-primary shrink-0" aria-hidden="true" />
+                          <span className="rich-text" dangerouslySetInnerHTML={{ __html: block.text }} />
+                        </h3>
                       ) : block.type === "paragraph" ? (
                         <div
                           key={block.id}
-                          className="text-base sm:text-lg text-muted-foreground leading-relaxed rich-text"
+                          className="text-base sm:text-[17px] text-muted-foreground leading-relaxed max-w-2xl rich-text"
                           style={block.color ? { color: block.color } : undefined}
                           dangerouslySetInnerHTML={{ __html: block.text }}
                         />
                       ) : (
                         <div
                           key={block.id}
-                          className="flex items-center gap-2.5 pt-1"
+                          className="flex items-start gap-3.5 p-3.5 sm:p-4 rounded-2xl border border-border/70 bg-card/95 backdrop-blur-sm shadow-sm hover:border-primary/35 hover:shadow-md transition-all"
                           style={block.color ? { color: block.color } : undefined}
                         >
-                          {block.icon && <span className="text-xl">{block.icon}</span>}
+                          {block.icon && (
+                            <span
+                              className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/15 flex items-center justify-center text-lg shrink-0"
+                              aria-hidden="true"
+                            >
+                              {block.icon}
+                            </span>
+                          )}
                           {block.text && (
                             <span
-                              className="font-medium rich-text"
+                              className="text-sm sm:text-[15px] leading-relaxed text-foreground/90 font-medium pt-1.5 rich-text"
                               dangerouslySetInnerHTML={{ __html: block.text }}
                             />
                           )}
@@ -941,22 +968,26 @@ export default function Home() {
                   </div>
                 ) : (
                   <>
-                    <p className="text-base sm:text-lg text-muted-foreground leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-muted-foreground leading-relaxed max-w-2xl">
                       {generalSettings?.aboutUsText?.p1 || t("about.p1")}
                     </p>
-                    <p className="text-base sm:text-lg text-muted-foreground leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-muted-foreground leading-relaxed max-w-2xl">
                       {generalSettings?.aboutUsText?.p2 || t("about.p2")}
                     </p>
-                    <div className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="flex items-start gap-3 p-4 rounded-xl border border-border/70 bg-card/90 shadow-sm">
-                        <PlaneIcon className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                        <span className="text-sm font-medium text-foreground">
+                    <div className="pt-3 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="flex items-start gap-3.5 p-4 rounded-2xl border border-border/70 bg-card/95 backdrop-blur-sm shadow-sm hover:border-primary/35 transition-colors">
+                        <span className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/15 flex items-center justify-center shrink-0">
+                          <PlaneIcon className="w-5 h-5 text-primary" />
+                        </span>
+                        <span className="text-sm font-medium text-foreground leading-relaxed pt-1">
                           {generalSettings?.aboutUsText?.feature1 || t("about.feature1")}
                         </span>
                       </div>
-                      <div className="flex items-start gap-3 p-4 rounded-xl border border-border/70 bg-card/90 shadow-sm">
-                        <SparklesIcon className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                        <span className="text-sm font-medium text-foreground">
+                      <div className="flex items-start gap-3.5 p-4 rounded-2xl border border-border/70 bg-card/95 backdrop-blur-sm shadow-sm hover:border-primary/35 transition-colors">
+                        <span className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/15 flex items-center justify-center shrink-0">
+                          <SparklesIcon className="w-5 h-5 text-primary" />
+                        </span>
+                        <span className="text-sm font-medium text-foreground leading-relaxed pt-1">
                           {generalSettings?.aboutUsText?.feature2 || t("about.feature2")}
                         </span>
                       </div>
@@ -965,16 +996,16 @@ export default function Home() {
                 )}
 
                 {/* Pilares de confianza */}
-                <div className="pt-6 border-t border-border/60 grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-                  <div className="flex items-center gap-2.5">
+                <div className="pt-5 border-t border-border/60 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                  <div className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/80 px-3.5 py-2.5 shadow-sm">
                     <Bus className="w-4 h-4 text-primary shrink-0" />
                     <span className="font-medium text-foreground/85">Unidades confortables</span>
                   </div>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/80 px-3.5 py-2.5 shadow-sm">
                     <HeartHandshake className="w-4 h-4 text-primary shrink-0" />
                     <span className="font-medium text-foreground/85">Coordinación en viaje</span>
                   </div>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/80 px-3.5 py-2.5 shadow-sm">
                     <CreditCard className="w-4 h-4 text-primary shrink-0" />
                     <span className="font-medium text-foreground/85">Facilidades de pago</span>
                   </div>
@@ -982,7 +1013,7 @@ export default function Home() {
               </RevealOnScroll>
 
               <RevealOnScroll delayMs={120} className="lg:col-span-5">
-                <div className="relative w-full h-80 sm:h-96 lg:h-[440px] rounded-3xl overflow-hidden shadow-2xl border border-border/50 group">
+                <div className="relative w-full h-80 sm:h-[420px] lg:h-[520px] rounded-3xl overflow-hidden shadow-xl border border-border/60 bg-card ring-1 ring-black/5 group">
                   {generalSettings?.aboutUsMedia && getDisplayUrl(generalSettings.aboutUsMedia.url) ? (
                     generalSettings.aboutUsMedia.type === "video" ? (
                       <video
@@ -1015,6 +1046,16 @@ export default function Home() {
                       sizes="(max-width: 768px) 100vw, 45vw"
                     />
                   )}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/55 via-black/20 to-transparent pointer-events-none"
+                  />
+                  <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2 pointer-events-none">
+                    <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-medium text-white shadow-sm">
+                      <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
+                      YO TE LLEVO · Comunidad en movimiento
+                    </span>
+                  </div>
                 </div>
               </RevealOnScroll>
             </div>
