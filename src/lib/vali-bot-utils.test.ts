@@ -228,5 +228,38 @@ describe('vali-bot-utils: section roaming & auth password privacy', () => {
     assert.equal(factCmd.type, 'fun');
 
     assert.equal(detectValiInteractiveCommand('cuánto sale viajar a mendoza'), null);
+
+    // 5 new studio outfits
+    assert.equal(detectValiInteractiveCommand('ponete la camiseta de la selección')?.outfit, 'argentina');
+    assert.equal(detectValiInteractiveCommand('traje de termas')?.outfit, 'spa');
+    assert.equal(detectValiInteractiveCommand('look de navidad')?.outfit, 'festive');
+    assert.equal(detectValiInteractiveCommand('traje buzo')?.outfit, 'diver');
+    assert.equal(detectValiInteractiveCommand('ponete el traje de chef')?.outfit, 'chef');
+  });
+
+  it('supports Quiz Viajero, group quotes with WhatsApp share, and budget filtering', async () => {
+    const { computeGroupTripQuote } = await import('./vali-bot-utils');
+
+    const quote = computeGroupTripQuote('somos 4 para cataratas', SAMPLE_TOURS);
+    assert.ok(quote);
+    assert.equal(quote.passengers, 4);
+    assert.equal(quote.subtotal, 380000 * 4);
+    assert.equal(quote.depositAmount, Math.round(380000 * 4 * 0.3));
+    assert.match(quote.whatsappShareUrl, /^https:\/\/wa\.me\/\?text=/);
+
+    const budgetReply = resolveValiProgrammedReply({
+      query: 'tengo hasta 200000',
+      tours: SAMPLE_TOURS,
+    });
+    assert.ok(budgetReply.tours && budgetReply.tours.length === 1);
+    assert.equal(budgetReply.tours[0].id, 'tour-termas');
+
+    const quiz1 = resolveValiProgrammedReply({ query: 'quiz viajero', tours: SAMPLE_TOURS });
+    assert.equal(quiz1.quickOptions?.length, 3);
+    const quiz2 = resolveValiProgrammedReply({ query: 'quiz_step2:playa', tours: SAMPLE_TOURS });
+    assert.equal(quiz2.quickOptions?.length, 2);
+    const quiz3 = resolveValiProgrammedReply({ query: 'quiz_result:playa:full', tours: SAMPLE_TOURS });
+    assert.equal(quiz3.mood, 'dancing');
+    assert.ok(quiz3.tours && quiz3.tours.length > 0);
   });
 });

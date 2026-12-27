@@ -45,6 +45,11 @@ test("Vali Stage 3 Passport, Wardrobe & Shareable Plans", async (t) => {
     assert.equal(isWardrobeOptionUnlocked("party", 0), true);
     assert.equal(isWardrobeOptionUnlocked("gaucho", 0), true);
     assert.equal(isWardrobeOptionUnlocked("pilot", 0), true);
+    assert.equal(isWardrobeOptionUnlocked("argentina", 0), true);
+    assert.equal(isWardrobeOptionUnlocked("spa", 0), true);
+    assert.equal(isWardrobeOptionUnlocked("festive", 0), true);
+    assert.equal(isWardrobeOptionUnlocked("diver", 0), true);
+    assert.equal(isWardrobeOptionUnlocked("chef", 0), true);
 
     assert.equal(
       resolveEffectiveValiOutfit({

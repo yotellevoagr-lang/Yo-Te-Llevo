@@ -317,6 +317,8 @@ export function ValiCompanion() {
   const [pinnedInChat, setPinnedInChat] = useState<Record<string, boolean>>({});
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [ttsEnabled, setTtsEnabled] = useState(false);
+  const lastSpokenIdRef = useRef<string | null>(null);
   const speechRecRef = useRef<any>(null);
   // Stage 3: Pasaporte Vali (stamps, XP levels, custom live wardrobe & shareable travel plans)
   const [drawerTab, setDrawerTab] = useState<"chat" | "passport">("chat");
@@ -332,6 +334,32 @@ export function ValiCompanion() {
   const dataLoadedRef = useRef(false);
   const staffDataLoadedRef = useRef(false);
   const lastPanelRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (!ttsEnabled || !isOpen) {
+      window.speechSynthesis.cancel();
+      return;
+    }
+    const lastMsg = messages[messages.length - 1];
+    if (!lastMsg || lastMsg.role !== "assistant" || lastMsg.id === lastSpokenIdRef.current) return;
+    lastSpokenIdRef.current = lastMsg.id;
+    const cleanText = lastMsg.content
+      .replace(/\*\*|\*/g, "")
+      .replace(/[#_`]/g, "")
+      .replace(/[•→]/g, ", ")
+      .slice(0, 380);
+    if (!cleanText.trim()) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(cleanText);
+      utter.lang = "es-AR";
+      utter.rate = 1.04;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore speech synthesis restrictions
+    }
+  }, [messages, ttsEnabled, isOpen]);
 
   const memoryChips = useMemo(
     () => buildValiMemorySummary(travelerMemory),
@@ -1650,6 +1678,17 @@ export function ValiCompanion() {
               <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   type="button"
+                  onClick={() => setTtsEnabled((v) => !v)}
+                  title={ttsEnabled ? "Desactivar voz de Vali (lectura en voz alta)" : "Activar voz de Vali (leer respuestas)"}
+                  aria-label={ttsEnabled ? "Desactivar voz de Vali" : "Activar voz de Vali"}
+                  className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background/80 transition-colors"
+                >
+                  <MessageCircle
+                    className={cn("w-3.5 h-3.5", ttsEnabled ? "text-primary fill-primary/20" : "")}
+                  />
+                </button>
+                <button
+                  type="button"
                   onClick={toggleSoundMute}
                   title={soundMuted ? "Activar sonidos suaves de Vali" : "Silenciar sonidos de Vali"}
                   aria-label={soundMuted ? "Activar sonidos de Vali" : "Silenciar sonidos de Vali"}
@@ -1709,44 +1748,46 @@ export function ValiCompanion() {
               </div>
             </div>
 
-            {/* Stage 3: Chat / Pasaporte Tab Switcher (client panel) */}
-            {!isStaffPanel && (
-              <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-border/70 bg-card shrink-0">
-                <div className="inline-flex rounded-xl bg-muted/70 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setDrawerTab("chat")}
-                    className={cn(
-                      "px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors",
-                      drawerTab === "chat"
-                        ? "bg-background text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    Chat
-                  </button>
-                  <button
-                    type="button"
-                    data-vali-passport-tab="true"
-                    onClick={() => setDrawerTab("passport")}
-                    className={cn(
-                      "px-3 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors",
-                      drawerTab === "passport"
-                        ? "bg-background text-primary shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    <Shirt className="w-3 h-3" />
-                    <span>
-                      Trajes y Pasaporte ({passportSummary.unlockedCount}/{passportSummary.totalStamps})
-                    </span>
-                  </button>
-                </div>
+            {/* Stage 3: Chat / Trajes & Pasaporte Tab Switcher (available for clients & staff!) */}
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-border/70 bg-card shrink-0">
+              <div className="inline-flex rounded-xl bg-muted/70 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab("chat")}
+                  className={cn(
+                    "px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors",
+                    drawerTab === "chat"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  Chat
+                </button>
+                <button
+                  type="button"
+                  data-vali-passport-tab="true"
+                  onClick={() => setDrawerTab("passport")}
+                  className={cn(
+                    "px-3 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors",
+                    drawerTab === "passport"
+                      ? "bg-background text-primary shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Shirt className="w-3 h-3" />
+                  <span>
+                    {isStaffPanel
+                      ? "Trajes de Vali"
+                      : `Trajes y Pasaporte (${passportSummary.unlockedCount}/${passportSummary.totalStamps})`}
+                  </span>
+                </button>
+              </div>
+              {!isStaffPanel && (
                 <span className="text-[10px] font-semibold text-muted-foreground truncate">
                   Nv. {passportSummary.level} · {passportSummary.xp} XP
                 </span>
-              </div>
-            )}
+              )}
+            </div>
 
             {/* Stage 3: Newly unlocked stamp notification banner */}
             {recentUnlockTitle && (
@@ -1788,8 +1829,8 @@ export function ValiCompanion() {
               </div>
             )}
 
-            {/* Stage 3: Pasaporte Vali & Guardarropa View */}
-            {!isStaffPanel && drawerTab === "passport" ? (
+            {/* Stage 3: Pasaporte Vali & Guardarropa View (Trajes also accessible for staff!) */}
+            {drawerTab === "passport" ? (
               <div
                 data-vali-passport-view="true"
                 className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3.5 bg-background/40"
@@ -2332,7 +2373,7 @@ export function ValiCompanion() {
               }}
               className="p-2.5 border-t border-border/70 bg-card shrink-0 space-y-1.5"
             >
-              {!isStaffPanel && (
+              {isStaffPanel ? (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                   <button
                     type="button"
@@ -2342,6 +2383,115 @@ export function ValiCompanion() {
                   >
                     <Shirt className="w-3 h-3" />
                     <span>Trajes</span>
+                  </button>
+                  {panelContext === "admin" ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isThinking}
+                        onClick={() => handleSendMessage("Dame el resumen operativo de hoy")}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                      >
+                        <Sparkles className="w-3 h-3 text-primary" />
+                        <span>Resumen hoy</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isThinking}
+                        onClick={() => handleSendMessage("Dame un mensaje profesional para recordar un pago por WhatsApp")}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                      >
+                        <MessageCircle className="w-3 h-3 text-primary" />
+                        <span>Cobro WA</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isThinking}
+                        onClick={() => handleSendMessage("Dame un resumen de los viajes próximos")}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                      >
+                        <Calendar className="w-3 h-3 text-primary" />
+                        <span>Salidas</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isThinking}
+                        onClick={() => handleSendMessage("Dame el checklist completo antes de la salida del micro")}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                      >
+                        <ListChecks className="w-3 h-3 text-primary" />
+                        <span>Checklist</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isThinking}
+                        onClick={() => handleSendMessage("Cotizar para 2 personas")}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                      >
+                        <Sparkles className="w-3 h-3 text-primary" />
+                        <span>Cotizar cliente</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isThinking}
+                        onClick={() => handleSendMessage("¿Cuáles son las próximas salidas disponibles?")}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                      >
+                        <Calendar className="w-3 h-3 text-primary" />
+                        <span>Salidas</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isThinking}
+                        onClick={() => handleSendMessage("Respuestas rápidas para objeciones de clientes")}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                      >
+                        <MessageCircle className="w-3 h-3 text-primary" />
+                        <span>Objeciones</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isThinking}
+                        onClick={() => handleSendMessage("¿Qué reservas están pendientes de seña?")}
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                      >
+                        <ListChecks className="w-3 h-3 text-primary" />
+                        <span>Señas</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <button
+                    type="button"
+                    disabled={isThinking}
+                    onClick={() => setDrawerTab("passport")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary hover:text-primary-foreground text-[10px] font-semibold text-primary transition-colors"
+                  >
+                    <Shirt className="w-3 h-3" />
+                    <span>Trajes</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThinking}
+                    onClick={() => handleSendMessage("quiz viajero")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                  >
+                    <Compass className="w-3 h-3 text-primary" />
+                    <span>Quiz</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThinking}
+                    onClick={() => handleSendMessage("somos 2 para nuestro próximo viaje")}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
+                  >
+                    <Calendar className="w-3 h-3 text-primary" />
+                    <span>Cotizar</span>
                   </button>
                   <button
                     type="button"
@@ -2359,16 +2509,7 @@ export function ValiCompanion() {
                     className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
                   >
                     <ListChecks className="w-3 h-3 text-primary" />
-                    <span>Armar valija</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isThinking}
-                    onClick={() => handleSendMessage("¿Cómo funciona el plan de cuotas?")}
-                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
-                  >
-                    <Calendar className="w-3 h-3 text-primary" />
-                    <span>Ver cuotas</span>
+                    <span>Valija</span>
                   </button>
                   <button
                     type="button"
@@ -2385,7 +2526,7 @@ export function ValiCompanion() {
                     onClick={() => handleSendMessage("dame un dato viajero")}
                     className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border/80 bg-background hover:border-primary/50 hover:text-primary text-[10px] font-semibold text-muted-foreground transition-colors"
                   >
-                    <Compass className="w-3 h-3 text-primary" />
+                    <Sparkles className="w-3 h-3 text-primary" />
                     <span>Dato</span>
                   </button>
                 </div>

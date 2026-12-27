@@ -273,6 +273,115 @@ export function resolveValiProgrammedReply(input: {
     ? '*(Modo bot guiado activo)* '
     : '';
 
+  // 0. Interactive 3-step Quiz Viajero
+  if (q.startsWith('quiz_result:')) {
+    const [, styleRaw = 'montana', durationRaw = 'full'] = q.split(':');
+    const style = styleRaw.trim();
+    const wantShort = durationRaw.trim() === 'short';
+    const pool = tours.filter((t) => {
+      const text = normalizeText(`${t.destination} ${(t.tags || []).join(' ')} ${t.category || ''}`);
+      if (style === 'playa') return /brasil|playa|floria|cambori|buzio|rio|caribe|costa|mar del plata|internacional/.test(text);
+      if (style === 'relax') return /terma|relax|federacion|colon|escapada|sierr|merlo|spa|miniturismo/.test(text);
+      return /bariloche|mendoza|salta|jujuy|cataratas|iguazu|patagonia|cordoba|carlos paz|norte|nacional|montana/.test(text);
+    });
+    const byDuration = pool.filter((t) => (wantShort ? (t.days || 3) <= 3 : (t.days || 4) >= 4));
+    const picks = (byDuration.length > 0 ? byDuration : pool.length > 0 ? pool : tours).slice(0, 3);
+    const styleLabel = style === 'playa' ? 'playa y calor' : style === 'relax' ? 'termas y relax' : 'montaña y paisajes';
+    const durLabel = wantShort ? 'escapada corta' : 'viaje completo';
+    return {
+      mode: 'bot',
+      mood: 'dancing',
+      message: `${noticePrefix}¡Resultado del Quiz Viajero! 🎉 Según lo que elegiste (**${styleLabel}** + **${durLabel}**), estos viajes de **YO TE LLEVO** son ideales para vos:`,
+      tours: picks,
+      quickOptions: [
+        { id: 'quiz_restart', label: 'Repetir Quiz', query: 'quiz viajero' },
+        { id: 'quiz_quote', label: 'Cotizar en grupo', query: `somos 2 para ${picks[0]?.destination || 'mi próximo viaje'}` },
+        { id: 'quiz_pack', label: 'Armar valija', query: `Armame la valija para ${picks[0]?.destination || 'mi próximo viaje'}` },
+      ],
+    };
+  }
+
+  if (q.startsWith('quiz_step2:')) {
+    const style = q.split(':')[1] || 'montana';
+    return {
+      mode: 'bot',
+      mood: 'excited',
+      message: `${noticePrefix}¡Buenísima elección! Última pregunta: ¿cuántos días te gustaría escaparte?`,
+      quickOptions: [
+        { id: 'quiz_res_short', label: 'Escapada corta (1 a 3 días)', query: `quiz_result:${style}:short` },
+        { id: 'quiz_res_full', label: 'Viaje completo (4+ días)', query: `quiz_result:${style}:full` },
+      ],
+    };
+  }
+
+  if (/(quiz viajero|que viaje es para mi|test de viaje|ayudame a elegir viaje|descubri tu proximo viaje)/.test(q)) {
+    return {
+      mode: 'bot',
+      mood: 'curious',
+      message: `${noticePrefix}¡Hagamos el **Quiz Viajero de Vali** en 2 toques! ✨ ¿Qué plan te tienta más ahora?`,
+      quickOptions: [
+        { id: 'quiz_s1_playa', label: 'Playa y calor', query: 'quiz_step2:playa' },
+        { id: 'quiz_s1_montana', label: 'Montaña y paisajes', query: 'quiz_step2:montana' },
+        { id: 'quiz_s1_relax', label: 'Termas y relax', query: 'quiz_step2:relax' },
+      ],
+    };
+  }
+
+  // 0b. Group Quote calculator ("somos 4 para bariloche", "presupuesto para 3 personas")
+  const groupQuote = computeGroupTripQuote(query, tours);
+  if (groupQuote) {
+    return {
+      mode: 'bot',
+      mood: 'celebrating',
+      message: `${noticePrefix}${groupQuote.summaryMarkdown}`,
+      tours: [groupQuote.tour],
+      links: [
+        { text: 'Compartir presupuesto por WhatsApp', url: groupQuote.whatsappShareUrl, icon: 'whatsapp' },
+        { text: `Reservar ${groupQuote.tour.destination}`, url: `/booking/${groupQuote.tour.id}`, icon: 'map' },
+      ],
+      quickOptions: [
+        { id: 'grp_plus1', label: `¿Y si somos ${groupQuote.passengers + 1}?`, query: `somos ${groupQuote.passengers + 1} para ${groupQuote.tour.destination}` },
+        { id: 'grp_pack', label: 'Armar valija', query: `Armame la valija para ${groupQuote.tour.destination}` },
+        { id: 'grp_quiz', label: 'Quiz Viajero', query: 'quiz viajero' },
+      ],
+    };
+  }
+
+  // 0c. Budget filter ("tengo hasta 250000", "menos de 300 mil")
+  const budgetMatch = q.match(/(?:hasta|menos de|presupuesto(?: de)?|maximo|bajo)\s*\$?\s*(\d{2,3}(?:[.,]\d{3})+|\d{2,7})\s*(mil|k)?/);
+  if (budgetMatch) {
+    const rawNum = Number(budgetMatch[1].replace(/[.,]/g, ''));
+    const maxBudget = budgetMatch[2] ? rawNum * 1000 : rawNum < 1000 ? rawNum * 1000 : rawNum;
+    if (Number.isFinite(maxBudget) && maxBudget >= 10_000) {
+      const affordable = tours
+        .filter((t) => (t.currency || 'ARS') === 'ARS' && Number(t.price) > 0 && Number(t.price) <= maxBudget)
+        .sort((a, b) => Number(a.price) - Number(b.price))
+        .slice(0, 4);
+      if (affordable.length > 0) {
+        return {
+          mode: 'bot',
+          mood: 'excited',
+          message: `${noticePrefix}¡Encontré **${affordable.length}** opciones en pesos que entran en tu presupuesto de hasta **$${maxBudget.toLocaleString('es-AR')}**!`,
+          tours: affordable,
+          quickOptions: [
+            { id: 'bgt_quote', label: 'Cotizar para 2 personas', query: `somos 2 para ${affordable[0].destination}` },
+            { id: 'bgt_quiz', label: 'Quiz Viajero', query: 'quiz viajero' },
+          ],
+        };
+      }
+      return {
+        mode: 'bot',
+        mood: 'helpful',
+        message: `${noticePrefix}Por ahora no veo salidas en pesos por debajo de **$${maxBudget.toLocaleString('es-AR')}**, pero recordá que podés reservar congelando tu lugar con la seña del **30%** y completar el resto en cuotas. Te muestro las más económicas:`,
+        tours: [...tours]
+          .filter((t) => (t.currency || 'ARS') === 'ARS' && Number(t.price) > 0)
+          .sort((a, b) => Number(a.price) - Number(b.price))
+          .slice(0, 3),
+        quickOptions: menuOptions,
+      };
+    }
+  }
+
   // 1. Check exact/partial match against admin-configured chatbot flow nodes
   if (flows.length > 0 && q.length >= 3) {
     const matchedFlow = flows.find((node) => {
@@ -788,7 +897,12 @@ export type ValiWardrobeId =
   | 'winter'
   | 'party'
   | 'gaucho'
-  | 'pilot';
+  | 'pilot'
+  | 'argentina'
+  | 'spa'
+  | 'festive'
+  | 'diver'
+  | 'chef';
 
 export interface ValiInteractiveCommandResult {
   type: 'outfit' | 'animation' | 'fun';
@@ -796,6 +910,91 @@ export interface ValiInteractiveCommandResult {
   reply: string;
   outfit?: ValiWardrobeId;
   quickOptions?: ValiQuickOption[];
+}
+
+export interface ValiGroupQuoteResult {
+  tour: Tour;
+  passengers: number;
+  unitPrice: number;
+  subtotal: number;
+  depositAmount: number;
+  remainingAmount: number;
+  perPersonDeposit: number;
+  summaryMarkdown: string;
+  whatsappShareUrl: string;
+}
+
+/**
+ * Parses group quote queries like "somos 4 para bariloche" or "presupuesto para 3 personas a mendoza"
+ * and returns a full breakdown + ready-to-share WhatsApp link.
+ */
+export function computeGroupTripQuote(
+  rawQuery: string,
+  tours: Tour[]
+): ValiGroupQuoteResult | null {
+  const q = normalizeText(rawQuery);
+  if (!q || !Array.isArray(tours) || tours.length === 0) return null;
+
+  const paxMatch = q.match(
+    /(?:somos|para|cotiz(?:ar|a|ame)|presupuesto(?:\s+para)?)\s*(\d{1,2})\s*(?:personas?|pasajeros?|lugares?|amigos?|adultos?|viajeros?)?/
+  );
+  const explicitGroupIntent = /(somos|cotiz|presupuesto|cuanto sale para|cuanto pagamos)/.test(q);
+  if (!paxMatch || !explicitGroupIntent) return null;
+
+  const passengers = Math.max(1, Math.min(20, Number(paxMatch[1])));
+  if (!Number.isFinite(passengers)) return null;
+
+  const pricedTours = tours.filter((t) => Number(t.price) > 0);
+  if (pricedTours.length === 0) return null;
+
+  let matchedTour: Tour | undefined;
+  for (const t of pricedTours) {
+    const destNorm = normalizeText(t.destination || '');
+    const tokens = destNorm.split(/\s+/).filter((w) => w.length >= 4);
+    if (destNorm && (q.includes(destNorm) || tokens.some((tok) => q.includes(tok)))) {
+      matchedTour = t;
+      break;
+    }
+  }
+  const tour = matchedTour || pricedTours[0];
+  const unitPrice = Number(tour.price);
+  const isUsd = (tour.currency || 'ARS').toUpperCase() === 'USD';
+  const fmt = (n: number) =>
+    isUsd ? `U$S ${Math.round(n).toLocaleString('es-AR')}` : `$${Math.round(n).toLocaleString('es-AR')}`;
+
+  const subtotal = Math.round(unitPrice * passengers);
+  const depositAmount = Math.round(subtotal * 0.3);
+  const remainingAmount = Math.max(0, subtotal - depositAmount);
+  const perPersonDeposit = Math.round(depositAmount / passengers);
+
+  const summaryMarkdown = [
+    `¡Acá tenés el presupuesto estimado para **${passengers} ${passengers === 1 ? 'persona' : 'personas'}** a **${tour.destination}**! 🧮`,
+    ``,
+    `• Precio por persona: **${fmt(unitPrice)}**`,
+    `• Total del grupo: **${fmt(subtotal)}**`,
+    `• Seña (30%) para congelar lugar: **${fmt(depositAmount)}** (*${fmt(perPersonDeposit)} por persona*)`,
+    `• Saldo restante (cuotas/antes de salir): **${fmt(remainingAmount)}**`,
+  ].join('\n');
+
+  const waText = [
+    `¡Miren este viaje con YO TE LLEVO! 🚌`,
+    `Destino: ${tour.destination} (${passengers} personas)`,
+    `Total: ${fmt(subtotal)} (${fmt(unitPrice)} c/u)`,
+    `Seña 30%: ${fmt(depositAmount)} (${fmt(perPersonDeposit)} c/u)`,
+    `Saldo: ${fmt(remainingAmount)}`,
+  ].join('\n');
+
+  return {
+    tour,
+    passengers,
+    unitPrice,
+    subtotal,
+    depositAmount,
+    remainingAmount,
+    perPersonDeposit,
+    summaryMarkdown,
+    whatsappShareUrl: `https://wa.me/?text=${encodeURIComponent(waText)}`,
+  };
 }
 
 const VALI_TRAVEL_JOKES = [
@@ -837,6 +1036,11 @@ export function detectValiInteractiveCommand(
     { outfit: 'beach', pattern: /\b(playa|playera|playero|verano|sol|lentes|brasil|caribe)\b/, label: 'Playera' },
     { outfit: 'gaucho', pattern: /\b(gaucho|gaucha|boina|mate|criollo|argentino|argentina|folklore)\b/, label: 'Gaucho' },
     { outfit: 'pilot', pattern: /\b(piloto|capitan|capitana|aviador|comodoro|comandante)\b/, label: 'Capitán' },
+    { outfit: 'argentina', pattern: /\b(argentina|seleccion|albiceleste|camiseta|futbol|mundial|messi)\b/, label: 'Selección' },
+    { outfit: 'spa', pattern: /\b(spa|termas|relax|toalla|pepino|descanso)\b/, label: 'Termas' },
+    { outfit: 'festive', pattern: /\b(navidad|navideno|fiestas|papa noel|ano nuevo)\b/, label: 'Fiestas' },
+    { outfit: 'diver', pattern: /\b(buzo|buceo|snorkel|antiparras|mar|submarino)\b/, label: 'Buzo' },
+    { outfit: 'chef', pattern: /\b(chef|cocinero|cocinera|chocolatero|chocolate|gourmet)\b/, label: 'Chef' },
     { outfit: 'party', pattern: /\b(fiesta|vip|cumple|festejo|gorrito|cotillon)\b/, label: 'Fiesta VIP' },
     { outfit: 'explorer', pattern: /\b(explorador|exploradora|safari|aventura|brujula)\b/, label: 'Exploradora' },
     { outfit: 'classic', pattern: /\b(clasico|clasica|moño|mono|elegante|gala)\b/, label: 'Clásica' },

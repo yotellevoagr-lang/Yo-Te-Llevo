@@ -2014,7 +2014,7 @@ function AuthPageContent() {
                       <Button
                         type="button"
                         variant="outline"
-                        className="w-full h-12 rounded-xl gap-2.5 font-medium bg-card hover:bg-muted/60 border-border/80"
+                        className="w-full h-12 rounded-xl gap-2.5 font-medium bg-card hover:bg-muted/60 border-border/80 text-foreground hover:text-foreground"
                         onClick={handleGoogleSignIn}
                         disabled={googleLoading}
                       >

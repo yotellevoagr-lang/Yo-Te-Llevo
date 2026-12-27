@@ -509,4 +509,54 @@ export function calculateQuickInstallmentQuote(input: {
   };
 }
 
+export interface SeasonalValiContext {
+  holidayLabel: string | null;
+  autoOutfitHint: 'festive' | 'argentina' | null;
+  greetingHint: string | null;
+}
 
+/**
+ * Returns subtle Argentine seasonal / holiday & time-of-day hints for Vali greetings.
+ */
+export function resolveSeasonalValiContext(now: Date = new Date()): SeasonalValiContext {
+  const month = now.getMonth() + 1; // 1..12
+  const day = now.getDate();
+  const hour = now.getHours();
+
+  if ((month === 12 && day >= 20) || (month === 1 && day <= 2)) {
+    return {
+      holidayLabel: 'Fiestas',
+      autoOutfitHint: 'festive',
+      greetingHint: '¡Felices Fiestas! Ojalá el próximo año venga cargado de viajes inolvidables.',
+    };
+  }
+  if (month === 5 && day === 25) {
+    return {
+      holidayLabel: '25 de Mayo',
+      autoOutfitHint: 'argentina',
+      greetingHint: '¡Feliz 25 de Mayo! Nada más lindo que celebrar recorriendo nuestra Argentina.',
+    };
+  }
+  if (month === 7 && day === 9) {
+    return {
+      holidayLabel: '9 de Julio',
+      autoOutfitHint: 'argentina',
+      greetingHint: '¡Feliz Día de la Independencia! Hoy Vali festeja con la celeste y blanca.',
+    };
+  }
+  if (month === 7 && day === 20) {
+    return {
+      holidayLabel: 'Día del Amigo',
+      autoOutfitHint: null,
+      greetingHint: '¡Feliz Día del Amigo! ¿Armamos una escapada en grupo?',
+    };
+  }
+  if (hour >= 0 && hour < 5) {
+    return {
+      holidayLabel: null,
+      autoOutfitHint: null,
+      greetingHint: '¿Planeando escapadas de madrugada? ¡El mejor insomnio del mundo!',
+    };
+  }
+  return { holidayLabel: null, autoOutfitHint: null, greetingHint: null };
+}

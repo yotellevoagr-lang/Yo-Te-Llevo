@@ -98,6 +98,11 @@ export const VALI_WARDROBE_OPTIONS: readonly ValiWardrobeOption[] = [
   { id: "party", label: "Fiesta VIP", minXp: 0 },
   { id: "gaucho", label: "Gaucho", minXp: 0 },
   { id: "pilot", label: "Capitán", minXp: 0 },
+  { id: "argentina", label: "Selección", minXp: 0 },
+  { id: "spa", label: "Termas", minXp: 0 },
+  { id: "festive", label: "Fiestas", minXp: 0 },
+  { id: "diver", label: "Buzo", minXp: 0 },
+  { id: "chef", label: "Chef", minXp: 0 },
 ] as const;
 
 const VALID_STAMP_IDS = new Set<ValiStampId>(VALI_STAMPS_CATALOG.map((s) => s.id));

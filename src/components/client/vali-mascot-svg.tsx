@@ -151,6 +151,15 @@ export function ValiMascotSvg({
       data-vali-mood={isPrivacy ? (peekOneEye ? "privacy-peek" : "privacy") : mood}
       data-vali-outfit={outfit}
       className={cn("select-none overflow-visible", className)}
+      style={
+        !isSpinning && !isSleeping && !isRolling
+          ? {
+              transform: `perspective(260px) rotateY(${clampVal(nx * 12, -14, 14)}deg) rotateX(${clampVal(-ny * 8, -10, 10)}deg)`,
+              transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+              transformStyle: "preserve-3d",
+            }
+          : undefined
+      }
     >
       <defs>
         <linearGradient id={bodyGradId} x1="26" y1="34" x2="114" y2="122" gradientUnits="userSpaceOnUse">
@@ -303,6 +312,17 @@ export function ValiMascotSvg({
             </g>
           </g>
 
+          {/* 3D EXTRUDED SIDE BEVEL (shows real suitcase thickness as Vali turns!) */}
+          <rect
+            x={clampVal(25 - nx * 4.5, 19, 31)}
+            y={clampVal(35 - ny * 2.5, 32, 39)}
+            width="90"
+            height="84"
+            rx="22"
+            fill="color-mix(in srgb, hsl(var(--primary)) 52%, #0f172a)"
+            opacity="0.92"
+          />
+
           {/* MAIN VOLUMETRIC HARDSHELL SUITCASE BODY */}
           <rect
             x="25"
@@ -323,6 +343,16 @@ export function ValiMascotSvg({
           <path
             d="M46 37H94C104.5 37 113 45.5 113 56V62C88 70 52 67 27 55V56C27 45.5 35.5 37 46 37Z"
             fill={`url(#${glossId})`}
+          />
+
+          {/* Dynamic sliding specular light streak tracking cursor/pose */}
+          <ellipse
+            cx={clampVal(52 + nx * 16, 36, 78)}
+            cy={clampVal(49 + ny * 6, 42, 58)}
+            rx="16"
+            ry="6.5"
+            fill="rgba(255,255,255,0.22)"
+            transform={`rotate(-14 ${clampVal(52 + nx * 16, 36, 78)} ${clampVal(49 + ny * 6, 42, 58)})`}
           />
 
           {/* Bottom ambient grounding shadow inside shell */}
@@ -669,9 +699,10 @@ export function ValiMascotSvg({
               <path d="M46 102C58 106 82 106 94 102" stroke={outfit === "winter" ? "#e0f2fe" : "#fef08a"} strokeWidth="2" strokeDasharray="4 4" strokeLinecap="round" />
               <rect x="82" y="101" width="9" height="16" rx="3.5" fill={outfit === "winter" ? "#1d4ed8" : "#0f766e"} stroke={outfit === "winter" ? "#1e3a8a" : "#134e4a"} strokeWidth="1.3" />
               {outfit === "winter" && (
-                <g fill="#bae6fd" opacity="0.95">
+                <g fill="#bae6fd" opacity="0.95" className="ytl-vali-snow">
                   <text x="14" y="54" fontSize="12">❄</text>
                   <text x="118" y="38" fontSize="11">❄</text>
+                  <text x="20" y="32" fontSize="9">✦</text>
                 </g>
               )}
             </g>
@@ -685,11 +716,13 @@ export function ValiMascotSvg({
                 <path d="M10 16L24 21M7 24L27 27" stroke="#ec4899" strokeWidth="2.8" strokeLinecap="round" />
                 <circle cx="16" cy="2.5" r="4" fill="#ec4899" />
               </g>
-              {/* Mini confetti accents */}
-              <circle cx="122" cy="28" r="2.6" fill="#38bdf8" />
-              <rect x="115" y="17" width="5" height="3" rx="1" fill="#fbbf24" transform="rotate(24 115 17)" />
-              <circle cx="18" cy="48" r="2.4" fill="#a855f7" />
-              <rect x="108" y="52" width="5" height="3" rx="1" fill="#22c55e" transform="rotate(-18 108 52)" />
+              {/* Twinkling animated confetti accents */}
+              <g className="ytl-vali-confetti">
+                <circle cx="122" cy="28" r="2.6" fill="#38bdf8" />
+                <rect x="115" y="17" width="5" height="3" rx="1" fill="#fbbf24" transform="rotate(24 115 17)" />
+                <circle cx="18" cy="48" r="2.4" fill="#a855f7" />
+                <rect x="108" y="52" width="5" height="3" rx="1" fill="#22c55e" transform="rotate(-18 108 52)" />
+              </g>
             </g>
           )}
 
@@ -704,8 +737,12 @@ export function ValiMascotSvg({
               {/* Celeste y blanco neckerchief */}
               <path d="M40 99C54 107 86 107 100 99L88 112C76 116 64 116 52 112Z" fill="#38bdf8" stroke="#0284c7" strokeWidth="1.4" />
               <path d="M46 103C58 109 82 109 94 103" stroke="#ffffff" strokeWidth="2.8" fill="none" />
-              {/* Tiny mate & bombilla held on the side */}
+              {/* Tiny mate & bombilla with rising animated steam */}
               <g transform="translate(106 86) rotate(8)">
+                <g className="ytl-vali-steam" stroke="rgba(255,255,255,0.85)" strokeWidth="1.6" strokeLinecap="round" fill="none">
+                  <path d="M5 -2C3 -6 7 -8 5 -12" />
+                  <path d="M10 -1C8 -5 12 -7 10 -11" />
+                </g>
                 <ellipse cx="9" cy="11" rx="7.5" ry="8" fill="#78350f" stroke="#451a03" strokeWidth="1.5" />
                 <rect x="3" y="2.5" width="12" height="3.2" rx="1.5" fill="#d4d4d8" />
                 <line x1="11" y1="3" x2="16" y2="-6" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" />
@@ -726,6 +763,119 @@ export function ValiMascotSvg({
               </g>
               {/* Navy captain tie */}
               <polygon points="70,99 65,105 68,118 72,118 75,105" fill="#0f172a" stroke="#fbbf24" strokeWidth="1" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "argentina" && (
+            <g>
+              {/* Celeste y blanco headband */}
+              <rect x="29" y="34" width="82" height="9.5" rx="4.5" fill="#38bdf8" stroke="#0284c7" strokeWidth="1.3" />
+              <rect x="29" y="37" width="82" height="3.5" fill="#ffffff" />
+              {/* Albiceleste jersey stripes across lower shell */}
+              <g opacity="0.95">
+                <rect x="33" y="96" width="74" height="19" rx="7" fill="#ffffff" stroke="#0284c7" strokeWidth="1.3" />
+                <rect x="44" y="96" width="10" height="19" fill="#38bdf8" />
+                <rect x="65" y="96" width="10" height="19" fill="#38bdf8" />
+                <rect x="86" y="96" width="10" height="19" fill="#38bdf8" />
+              </g>
+              {/* Golden Sun of May badge */}
+              <circle cx="70" cy="105.5" r="4.5" fill="#fbbf24" stroke="#b45309" strokeWidth="1.1" />
+              {/* 3 champion stars on top */}
+              <g fill="#fbbf24" fontSize="9.5" fontWeight="900">
+                <text x="58" y="29">★</text>
+                <text x="66.5" y="26">★</text>
+                <text x="75" y="29">★</text>
+              </g>
+              {/* Mini soccer ball side accent */}
+              <g transform="translate(106 88)">
+                <circle cx="8" cy="8" r="7.5" fill="#ffffff" stroke="#0f172a" strokeWidth="1.4" />
+                <polygon points="8,4 11,6.5 9.8,10.5 6.2,10.5 5,6.5" fill="#0f172a" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "spa" && (
+            <g>
+              {/* Fluffy white wrapped spa towel turban */}
+              <g transform="translate(30 13)">
+                <ellipse cx="40" cy="18" rx="34" ry="12" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.6" />
+                <path d="M12 20C22 10 58 10 68 20" stroke="#e2e8f0" strokeWidth="2.5" fill="none" />
+                <ellipse cx="40" cy="9" rx="14" ry="7.5" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.4" />
+              </g>
+              {/* Thermal steam wisps */}
+              <g className="ytl-vali-steam" stroke="#67e8f9" strokeWidth="2" strokeLinecap="round" fill="none">
+                <path d="M18 68C14 60 22 54 18 46" />
+                <path d="M120 64C116 56 124 50 120 42" />
+              </g>
+              {/* Mint green spa cucumber slices badge */}
+              <g transform="translate(101 82)">
+                <circle cx="8" cy="8" r="7" fill="#86efac" stroke="#16a34a" strokeWidth="1.5" />
+                <circle cx="8" cy="8" r="3" fill="#dcfce7" />
+              </g>
+              {/* Cozy teal neck towel */}
+              <path d="M40 100C54 106 86 106 100 100" stroke="#5eead4" strokeWidth="7" strokeLinecap="round" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "festive" && (
+            <g>
+              {/* Red Santa hat with white fur trim & bouncing pom-pom */}
+              <g transform="translate(27 8) rotate(-10)">
+                <path d="M10 27C18 8 44 2 62 12C54 18 48 24 44 27Z" fill="#dc2626" stroke="#991b1b" strokeWidth="1.6" />
+                <rect x="6" y="24" width="54" height="8" rx="4" fill="#ffffff" stroke="#e2e8f0" strokeWidth="1.4" />
+                <circle cx="64" cy="14" r="5.5" fill="#ffffff" stroke="#e2e8f0" strokeWidth="1.3" />
+              </g>
+              {/* Colorful twinkling string lights */}
+              <g className="ytl-vali-confetti">
+                <path d="M28 43Q50 49 70 43Q90 49 112 43" stroke="#15803d" strokeWidth="1.6" fill="none" />
+                <circle cx="38" cy="46" r="2.8" fill="#facc15" />
+                <circle cx="56" cy="47" r="2.8" fill="#38bdf8" />
+                <circle cx="84" cy="47" r="2.8" fill="#f43f5e" />
+                <circle cx="102" cy="46" r="2.8" fill="#a855f7" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "diver" && (
+            <g>
+              {/* Cyan scuba mask over eyes (when not privacy/sleeping) */}
+              {!isSleeping && !isDizzy && (
+                <g>
+                  <rect x="42" y="64" width="56" height="19" rx="9.5" fill="#38bdf8" fillOpacity="0.28" stroke="#0284c7" strokeWidth="2.8" />
+                  <path d="M49 69L58 76" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" opacity="0.7" />
+                </g>
+              )}
+              {/* Yellow snorkel tube */}
+              <path d="M100 76H114V38C114 34 117 32 120 32" stroke="#facc15" strokeWidth="5.2" strokeLinecap="round" fill="none" />
+              <rect x="115" y="27" width="8" height="7" rx="2" fill="#f97316" />
+              {/* Rising underwater bubbles */}
+              <g className="ytl-vali-bubble" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="1.2">
+                <circle cx="121" cy="20" r="3.2" />
+                <circle cx="115" cy="12" r="2.2" />
+                <circle cx="126" cy="10" r="1.8" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "chef" && (
+            <g>
+              {/* Tall pleated white Bariloche chocolatier toque hat */}
+              <g transform="translate(32 4)">
+                <circle cx="22" cy="16" r="12" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+                <circle cx="38" cy="11" r="13" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+                <circle cx="54" cy="16" r="12" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+                <rect x="15" y="22" width="46" height="13" rx="3" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
+                <line x1="25" y1="24" x2="25" y2="33" stroke="#e2e8f0" strokeWidth="1.4" />
+                <line x1="38" y1="24" x2="38" y2="33" stroke="#e2e8f0" strokeWidth="1.4" />
+                <line x1="51" y1="24" x2="51" y2="33" stroke="#e2e8f0" strokeWidth="1.4" />
+              </g>
+              {/* Mini Bariloche chocolate bar accessory */}
+              <g transform="translate(103 82) rotate(12)">
+                <rect x="0" y="0" width="16" height="20" rx="2.5" fill="#78350f" stroke="#451a03" strokeWidth="1.4" />
+                <rect x="2" y="2" width="5" height="5" rx="0.8" fill="#92400e" />
+                <rect x="9" y="2" width="5" height="5" rx="0.8" fill="#92400e" />
+                <rect x="0" y="10" width="16" height="10" rx="1.5" fill="#ec4899" />
+              </g>
             </g>
           )}
 

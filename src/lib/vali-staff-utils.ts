@@ -991,6 +991,56 @@ export function resolveValiStaffProgrammedReply(input: {
     };
   }
 
+  // 7b. Instant Employee client quote & objection-handling (public tours only, zero /admin leaks)
+  if (/(cotiz|presupuesto|cuanto sale para|somos \d)/.test(q) && snapshot?.nextDepartures?.length) {
+    const publicDeps = snapshot.nextDepartures.filter((d) => d.isPublic);
+    const target =
+      publicDeps.find((d) => q.includes(normalizeText(d.destination.split(/\s+/)[0] || ""))) ||
+      publicDeps[0];
+    const paxMatch = q.match(/\b(\d{1,2})\b/);
+    const pax = Math.max(1, Math.min(20, paxMatch ? Number(paxMatch[1]) : 2));
+    if (target) {
+      const subtotal = Math.round(target.price * pax);
+      const deposit = Math.round(subtotal * 0.3);
+      const balance = Math.max(0, subtotal - deposit);
+      const msgClient = [
+        `¡Hola! Te paso el presupuesto de *YO TE LLEVO* para *${target.destination}* (${target.dateLabel}):`,
+        `👥 ${pax} ${pax === 1 ? "pasajero" : "pasajeros"}`,
+        `💵 Total: ${formatMoney(subtotal, target.currency)}`,
+        `✅ Seña 30% para congelar lugar: ${formatMoney(deposit, target.currency)}`,
+        `📅 Saldo restante: ${formatMoney(balance, target.currency)}`,
+        `¿Te gustaría que te reserve las butacas?`,
+      ].join("\n");
+      return {
+        mode: "bot",
+        mood: "celebrating",
+        message: `${prefix}**Presupuesto listo para copiar y enviar al cliente:**\n\n${msgClient}`,
+        links: [
+          {
+            text: "Enviar por WhatsApp",
+            url: `https://wa.me/?text=${encodeURIComponent(msgClient)}`,
+            icon: "whatsapp",
+          },
+          { text: "Ir a Reservas", url: "/employee/dashboard/reservations", icon: "map" },
+        ],
+        quickOptions: ctx.quickOptions,
+      };
+    }
+  }
+
+  if (/(objecion|caro|viajar solo|sola|cancelacion|cancelar|duda|no se anima)/.test(q)) {
+    return {
+      mode: "bot",
+      mood: "helpful",
+      message: `${prefix}**Respuestas rápidas listas para copiar y responder dudas:**\n\n• **\"Me parece caro\":** *\"Podés congelar tu lugar hoy con el 30% de seña e ir abonando el resto en cuotas antes de viajar.\"*\n• **\"Voy solo/a, me da cosa\":** *\"¡Casi la mitad de nuestros pasajeros viajan solos! Te sumás a un grupo acompañado con coordinador desde que salimos.\"*\n• **\"¿Qué llevo?\":** *\"DNI físico vigente. Si viajás con menores o al exterior te confirmo la documentación en el momento.\"*`,
+      links: [
+        { text: "Ver Viajes", url: "/employee/dashboard/trips", icon: "map" },
+        { text: "Ver Reservas", url: "/employee/dashboard/reservations", icon: "map" },
+      ],
+      quickOptions: ctx.quickOptions,
+    };
+  }
+
   // 8. Greeting or catch-all for Employee
   if (/^(hola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey)\b/.test(q)) {
     return {
