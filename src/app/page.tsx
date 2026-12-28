@@ -5,6 +5,7 @@ import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
+import { ValiHeroTitle } from "@/components/client/vali-hero-title"
 import { Button } from "@/components/ui/button"
 import { TourCard } from "@/components/tour-card"
 import {
@@ -407,9 +408,10 @@ export default function Home() {
             <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.2em] text-white/90 mb-3 animate-fade-in-down">
               Salidas grupales acompañadas · Turismo nacional, internacional y escapadas
             </p>
-            <h1 className="text-4xl font-headline sm:text-5xl md:text-6xl lg:text-7xl drop-shadow-lg animate-fade-in-down leading-[1.06]">
-              {t("hero.title")}
-            </h1>
+            <ValiHeroTitle
+              text={t("hero.title")}
+              className="text-4xl font-headline sm:text-5xl md:text-6xl lg:text-7xl drop-shadow-lg animate-fade-in-down leading-[1.06]"
+            />
             <p
               className="max-w-2xl mx-auto mt-4 text-base sm:text-lg md:text-xl text-white/90 drop-shadow-md animate-fade-in-down leading-relaxed"
               style={{ animationDelay: "0.14s" }}

@@ -624,12 +624,15 @@ export function resolveValiProgrammedReply(input: {
   }
 
   // 9b. Mega Brain: 45+ account, bus, hotel, docs, safety, payment, ecosystem & humor intents
+  const nextRes = userContext?.upcomingReservations?.[0];
   const brainMatch = resolveValiMegaBrainReply({
     query,
     normalizedQuery: q,
     settings,
     userName: userContext?.name,
     seed: surpriseSeed,
+    upcomingTripDate: nextRes?.date,
+    upcomingTripDestination: nextRes?.destination,
   });
   if (brainMatch) {
     return {
@@ -935,10 +938,26 @@ export type ValiWardrobeId =
   | 'spa'
   | 'festive'
   | 'diver'
-  | 'chef';
+  | 'chef'
+  | 'tango'
+  | 'astronaut'
+  | 'pirate'
+  | 'superhero'
+  | 'rockstar'
+  | 'detective'
+  | 'ninja'
+  | 'royalty'
+  | 'camping'
+  | 'viking'
+  | 'wizard'
+  | 'gamer'
+  | 'soccer'
+  | 'artist'
+  | 'cowboy'
+  | 'mashup';
 
 export interface ValiInteractiveCommandResult {
-  type: 'outfit' | 'animation' | 'fun';
+  type: 'outfit' | 'animation' | 'fun' | 'hide' | 'heist' | 'tornado';
   mood: ValiMood;
   reply: string;
   outfit?: ValiWardrobeId;
@@ -1030,14 +1049,6 @@ export function computeGroupTripQuote(
   };
 }
 
-const VALI_TRAVEL_JOKES = [
-  '¿Por qué las valijas nunca guardan secretos? ¡Porque siempre se les escapa todo por el cierre! 🧳😄',
-  '¿Qué le dijo el micro a la valija antes de salir a Bariloche? "¡Subí rápido que no te dejo en la terminal!" 🚌',
-  '¿Cuál es el colmo de una agencia de viajes? Que su mascota se pierda… ¡pero tranquila, yo tengo GPS en las rueditas! 🧭',
-  'Un amigo me preguntó si me mareo en la ruta. Le dije: "¡No, a mí me encantan las curvas de las sierras!" 🏔️',
-  '¿Cómo saluda una valija argentina? "¡Che, qué hacés! ¿Llevás el mate en el bolso de mano?" 🧉',
-];
-
 const VALI_TRAVEL_FACTS = [
   'Dato viajero: La Ruta Nacional 40 atraviesa Argentina de punta a punta con más de 5.000 km de paisajes increíbles — ¡una de las más largas del mundo!',
   'Dato viajero: Las Cataratas del Iguazú tienen 275 saltos de agua y la Garganta del Diablo alcanza unos 80 metros de altura.',
@@ -1058,6 +1069,38 @@ export function detectValiInteractiveCommand(
   const norm = normalizeText(rawMessage);
   if (!norm) return null;
 
+  // Hide / Peek game
+  if (/\b(escondete|esconderte|juga a las escondidas|escondidas)\b/.test(norm)) {
+    return {
+      type: 'hide',
+      mood: 'hiding',
+      reply: '¡Listo, me escondo atrás del borde! Tocá el botón **"Llamar a Vali"** cuando me necesites. 😉',
+    };
+  }
+
+  // Hero stealth letter heist easter egg
+  if (/(roba.*letras|guarda.*letras|sacale.*letras)/.test(norm)) {
+    return {
+      type: 'heist',
+      mood: 'sneaking',
+      reply: '🤫 ¡Shhh! Si estás en el inicio, mirá cómo me guardo las letras del título… ¡tocá el título para atraparme!',
+    };
+  }
+
+  // Tornado clothes mashup
+  if (/\b(tornado|revoltijo|mezcla.*ropa|ropa volando)\b/.test(norm)) {
+    return {
+      type: 'tornado',
+      mood: 'tornado',
+      outfit: 'mashup',
+      reply: '🌪️ ¡WHOOOSH! ¡Tornado de ropa activado! Quedé hecha un revoltijo de trajes 😂 ¿Te gusta?',
+      quickOptions: [
+        { id: 'cmd_auto_fix', label: 'Volvé a Automático', query: 'ponete el traje automatico' },
+        { id: 'cmd_dance_m', label: '¡Bailá así!', query: 'bailá' },
+      ],
+    };
+  }
+
   // Outfit / Traje commands
   const mentionsOutfitVerb =
     /(ponete|cambiate|usa|usar|vesti|vestite|cambia|mostrar|probate|pon|quiero.*traje|traje|look|ropa|disfraz|outfit)/.test(
@@ -1067,13 +1110,28 @@ export function detectValiInteractiveCommand(
   const outfitMap: Array<{ outfit: ValiWardrobeId; pattern: RegExp; label: string }> = [
     { outfit: 'winter', pattern: /\b(invierno|frio|nieve|gorro|bufanda|montana|bariloche)\b/, label: 'Invierno' },
     { outfit: 'beach', pattern: /\b(playa|playera|playero|verano|sol|lentes|brasil|caribe)\b/, label: 'Playera' },
-    { outfit: 'gaucho', pattern: /\b(gaucho|gaucha|boina|mate|criollo|argentino|argentina|folklore)\b/, label: 'Gaucho' },
+    { outfit: 'gaucho', pattern: /\b(gaucho|gaucha|boina|mate|criollo|folklore)\b/, label: 'Gaucho' },
     { outfit: 'pilot', pattern: /\b(piloto|capitan|capitana|aviador|comodoro|comandante)\b/, label: 'Capitán' },
-    { outfit: 'argentina', pattern: /\b(argentina|seleccion|albiceleste|camiseta|futbol|mundial|messi)\b/, label: 'Selección' },
+    { outfit: 'argentina', pattern: /\b(argentina|seleccion|albiceleste|camiseta|mundial|messi)\b/, label: 'Selección' },
     { outfit: 'spa', pattern: /\b(spa|termas|relax|toalla|pepino|descanso)\b/, label: 'Termas' },
     { outfit: 'festive', pattern: /\b(navidad|navideno|fiestas|papa noel|ano nuevo)\b/, label: 'Fiestas' },
     { outfit: 'diver', pattern: /\b(buzo|buceo|snorkel|antiparras|mar|submarino)\b/, label: 'Buzo' },
     { outfit: 'chef', pattern: /\b(chef|cocinero|cocinera|chocolatero|chocolate|gourmet)\b/, label: 'Chef' },
+    { outfit: 'tango', pattern: /\b(tango|tanguero|tanguera|arrabal|porteno|bandoneon)\b/, label: 'Tango' },
+    { outfit: 'astronaut', pattern: /\b(astronauta|espacial|espacio|nasa|casco)\b/, label: 'Astronauta' },
+    { outfit: 'pirate', pattern: /\b(pirata|corsario|parche|tesoro|barco)\b/, label: 'Pirata' },
+    { outfit: 'superhero', pattern: /\b(superhero|superheroina|superheroe|capa|heroe)\b/, label: 'Superheroína' },
+    { outfit: 'rockstar', pattern: /\b(rockstar|rock|guitarra|estrella|punk)\b/, label: 'Rockstar' },
+    { outfit: 'detective', pattern: /\b(detective|sherlock|lupa|misterio|investigador)\b/, label: 'Detective' },
+    { outfit: 'ninja', pattern: /\b(ninja|shinobi|sigilo|karate)\b/, label: 'Ninja' },
+    { outfit: 'royalty', pattern: /\b(realeza|reina|rey|princesa|corona)\b/, label: 'Realeza' },
+    { outfit: 'camping', pattern: /\b(camping|campamento|carpa|scout|fogata)\b/, label: 'Campamento' },
+    { outfit: 'viking', pattern: /\b(vikingo|vikinga|cuernos|nordico)\b/, label: 'Vikingo' },
+    { outfit: 'wizard', pattern: /\b(maga|mago|bruja|varita|magia|hechizo)\b/, label: 'Maga' },
+    { outfit: 'gamer', pattern: /\b(gamer|auriculares|stream|videojuego|esports)\b/, label: 'Gamer' },
+    { outfit: 'soccer', pattern: /\b(futbol|futbolera|futbolero|pelota|cancha)\b/, label: 'Futbolera' },
+    { outfit: 'artist', pattern: /\b(artista|pintor|pintora|boina roja|cuadro)\b/, label: 'Artista' },
+    { outfit: 'cowboy', pattern: /\b(vaquero|vaquera|cowboy|sheriff|oeste)\b/, label: 'Vaquero' },
     { outfit: 'party', pattern: /\b(fiesta|vip|cumple|festejo|gorrito|cotillon)\b/, label: 'Fiesta VIP' },
     { outfit: 'explorer', pattern: /\b(explorador|exploradora|safari|aventura|brujula)\b/, label: 'Exploradora' },
     { outfit: 'classic', pattern: /\b(clasico|clasica|moño|mono|elegante|gala)\b/, label: 'Clásica' },

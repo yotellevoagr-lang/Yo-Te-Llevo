@@ -95,7 +95,26 @@ export function ValiMascotSvg({
   const isThinking = !isPrivacy && !isSleeping && mood === "thinking";
   const isLove = !isPrivacy && !isSleeping && mood === "love";
   const isSpinning = !isPrivacy && !isSleeping && mood === "spin";
-  const isCelebrating = !isPrivacy && !isDizzy && !isSleeping && (mood === "celebrating" || mood === "excited" || isGiggle || isDancing || isLove || isSpinning);
+  const isTornado = !isPrivacy && !isSleeping && mood === "tornado";
+  const isHiding = !isPrivacy && !isSleeping && mood === "hiding";
+  const isSneaking = !isPrivacy && !isSleeping && mood === "sneaking";
+  const isSurprised = !isPrivacy && !isSleeping && mood === "surprised";
+  const isLaughing = !isPrivacy && !isSleeping && mood === "laughing";
+  const isProud = !isPrivacy && !isSleeping && mood === "proud";
+  const isShy = !isPrivacy && !isSleeping && mood === "shy";
+  const isShivering = !isPrivacy && !isSleeping && mood === "shivering";
+  const isCelebrating =
+    !isPrivacy &&
+    !isDizzy &&
+    !isSleeping &&
+    (mood === "celebrating" ||
+      mood === "excited" ||
+      isGiggle ||
+      isDancing ||
+      isLove ||
+      isSpinning ||
+      isLaughing ||
+      isProud);
   const isWaving = !isPrivacy && !isDizzy && !isSleeping && mood === "waving";
   const isRolling = !isPrivacy && !isSleeping && (mood === "rolling" || speedRatio > 0.22);
 
@@ -103,37 +122,41 @@ export function ValiMascotSvg({
   const backShiftX = isSleeping ? 0 : -nx * 2.8;
   const backShiftY = isSleeping ? 1.5 : -ny * 1.4;
   const bodyShiftX = isSleeping ? 0 : nx * 1.8;
-  const bodyTilt = isSleeping ? -3 : isThinking ? -6 : clampVal(nx * 4.5 + leanDeg, -18, 18);
-  const faceShiftX = isSleeping ? 0 : (isPrivacy ? (peekOneEye ? 1.5 : -2.8) : isThinking ? -2.2 : nx * 6.8);
-  const faceShiftY = isSleeping ? 2.6 : (isPrivacy ? -1.2 : isThinking ? -2.4 : ny * 4.4);
-  const pupilX = clampVal(isPrivacy && peekOneEye ? 1.4 : isThinking ? -2.2 : nx * 3.8, -4.0, 4.0);
-  const pupilY = clampVal(isPrivacy && peekOneEye ? 0.8 : isThinking ? -2.4 : ny * 2.9, -3.1, 3.1);
+  const bodyTilt = isSleeping ? -3 : isThinking ? -6 : isShy ? 4 : isHiding ? -5 : clampVal(nx * 4.5 + leanDeg, -18, 18);
+  const faceShiftX = isSleeping ? 0 : (isPrivacy ? (peekOneEye ? 1.5 : -2.8) : isThinking ? -2.2 : isSneaking ? 4.2 : isHiding ? 3.5 : nx * 6.8);
+  const faceShiftY = isSleeping ? 2.6 : (isPrivacy ? -1.2 : isThinking ? -2.4 : isSurprised ? -2.2 : ny * 4.4);
+  const pupilX = clampVal(isPrivacy && peekOneEye ? 1.4 : isThinking ? -2.2 : isSneaking ? 3.2 : isHiding ? 2.8 : nx * 3.8, -4.0, 4.0);
+  const pupilY = clampVal(isPrivacy && peekOneEye ? 0.8 : isThinking ? -2.4 : isShy ? 1.6 : ny * 2.9, -3.1, 3.1);
 
   const leftArmPose = isPrivacy
     ? peekOneEye
       ? "translate(15px, -8px) rotate(-14deg)"
       : "translate(26px, -23px) rotate(-20deg)"
-    : isDancing
-      ? "translate(-5px, -25px) rotate(48deg)"
-      : isCelebrating
-        ? "translate(-3px, -22px) rotate(36deg)"
-        : isThinking
-          ? "translate(12px, -12px) rotate(-18deg)"
-          : isPeeking
-            ? "translate(11px, -6px) rotate(-14deg)"
-            : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
+    : isSurprised
+      ? "translate(-6px, -28px) rotate(52deg)"
+      : isDancing || isTornado
+        ? "translate(-5px, -25px) rotate(48deg)"
+        : isCelebrating
+          ? "translate(-3px, -22px) rotate(36deg)"
+          : isThinking || isShy
+            ? "translate(12px, -12px) rotate(-18deg)"
+            : isPeeking || isHiding
+              ? "translate(11px, -6px) rotate(-14deg)"
+              : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
 
   const rightArmPose = isPrivacy
     ? "translate(-26px, -23px) rotate(20deg)"
-    : isDancing
-      ? "translate(5px, -25px) rotate(-48deg)"
-      : isCelebrating
-        ? "translate(3px, -22px) rotate(-36deg)"
-        : isWaving
-          ? "translate(4px, -20px) rotate(-42deg)"
-          : isPeeking
-            ? "translate(-11px, -6px) rotate(14deg)"
-            : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
+    : isSurprised
+      ? "translate(6px, -28px) rotate(-52deg)"
+      : isDancing || isTornado
+        ? "translate(5px, -25px) rotate(-48deg)"
+        : isCelebrating
+          ? "translate(3px, -22px) rotate(-36deg)"
+          : isWaving
+            ? "translate(4px, -20px) rotate(-42deg)"
+            : isPeeking || isHiding
+              ? "translate(-11px, -6px) rotate(14deg)"
+              : `translate(${nx * 1.2}px, ${isRolling ? -2 : 0}px) rotate(${clampVal(-leanDeg * 0.8, -14, 14)}deg)`;
 
   return (
     <svg
@@ -150,15 +173,20 @@ export function ValiMascotSvg({
       }
       data-vali-mood={isPrivacy ? (peekOneEye ? "privacy-peek" : "privacy") : mood}
       data-vali-outfit={outfit}
-      className={cn("select-none overflow-visible", className)}
+      className={cn(
+        "select-none overflow-visible",
+        isSpinning && "ytl-vali-spin",
+        isTornado && "ytl-vali-tornado",
+        className
+      )}
       style={
-        !isSpinning && !isSleeping && !isRolling
+        !isSpinning && !isTornado && !isSleeping && !isRolling
           ? {
               transform: `perspective(260px) rotateY(${clampVal(nx * 12, -14, 14)}deg) rotateX(${clampVal(-ny * 8, -10, 10)}deg)`,
               transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
               transformStyle: "preserve-3d",
             }
-          : undefined
+          : { transformStyle: "preserve-3d" }
       }
     >
       <defs>
@@ -237,13 +265,33 @@ export function ValiMascotSvg({
       {/* Main Articulated Rig Group (float + sleep + dizzy + dance + think + love + spin + shake + hop + physics lean + squash/stretch) */}
       <g
         className={cn(
-          animateFloat && !isRolling && !isSleeping && !isDizzy && !isDancing && !isThinking && !isLove && !isSpinning && "ytl-vali-float",
+          animateFloat &&
+            !isRolling &&
+            !isSleeping &&
+            !isDizzy &&
+            !isDancing &&
+            !isThinking &&
+            !isLove &&
+            !isSpinning &&
+            !isTornado &&
+            !isHiding &&
+            !isSneaking &&
+            !isSurprised &&
+            !isLaughing &&
+            !isProud &&
+            !isShivering &&
+            "ytl-vali-float",
           isSleeping && "ytl-vali-sleep",
           isDizzy && "ytl-vali-dizzy",
           isDancing && "ytl-vali-dance",
           isThinking && "ytl-vali-think",
           isLove && "ytl-vali-love",
-          isSpinning && "ytl-vali-spin",
+          isHiding && "ytl-vali-hiding",
+          isSneaking && "ytl-vali-sneak",
+          isSurprised && "ytl-vali-surprised",
+          isLaughing && "ytl-vali-laugh",
+          isProud && "ytl-vali-proud",
+          isShivering && "ytl-vali-shiver",
           shake && "ytl-vali-shake",
           hop && "ytl-vali-hop"
         )}
@@ -918,6 +966,249 @@ export function ValiMascotSvg({
               <path d="M3 10L16 4V18L3 12V10Z" fill="#fbbf24" stroke="#b45309" strokeWidth="1.6" strokeLinejoin="round" />
               <rect x="1" y="9" width="4" height="4" rx="1" fill="#0f172a" />
               <path d="M19 8L23 6M19 11H24M19 14L23 16" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" />
+            </g>
+          )}
+
+          {/* 15 NEW UNLOCKABLE OUTFITS + MASHUP REVOLTIJO */}
+          {!isPrivacy && outfit === "tango" && (
+            <g>
+              {/* Classic Buenos Aires black fedora with crimson band & rose */}
+              <ellipse cx="70" cy="36" rx="34" ry="7" fill="#0f172a" stroke="#1e293b" strokeWidth="1.4" />
+              <path d="M48 35Q50 18 70 18Q90 18 92 35Z" fill="#1e293b" stroke="#0f172a" strokeWidth="1.4" />
+              <rect x="49" y="29" width="42" height="5" rx="1" fill="#dc2626" />
+              <circle cx="96" cy="40" r="5" fill="#e11d48" />
+              <path d="M96 45L101 50" stroke="#15803d" strokeWidth="2.2" strokeLinecap="round" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "astronaut" && (
+            <g>
+              {/* Glossy transparent space helmet dome + antenna */}
+              <circle cx="70" cy="70" r="46" fill="#e0f2fe" fillOpacity="0.16" stroke="#cbd5e1" strokeWidth="3.5" />
+              <path d="M36 52A38 38 0 0 1 56 34" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" opacity="0.65" />
+              <line x1="104" y1="34" x2="112" y2="18" stroke="#94a3b8" strokeWidth="2.2" strokeLinecap="round" />
+              <circle cx="113" cy="16" r="3.4" fill="#ef4444" />
+              <rect x="52" y="106" width="36" height="8" rx="4" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.4" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "pirate" && (
+            <g>
+              {/* Tricorne pirate hat with skull emblem + eye patch */}
+              <path d="M30 40Q70 4 110 40Q92 33 70 36Q48 33 30 40Z" fill="#0f172a" stroke="#f59e0b" strokeWidth="1.5" />
+              <circle cx="70" cy="24" r="5" fill="#f8fafc" />
+              <circle cx="68.3" cy="23.5" r="1" fill="#0f172a" />
+              <circle cx="71.7" cy="23.5" r="1" fill="#0f172a" />
+              <line x1="40" y1="62" x2="96" y2="78" stroke="#0f172a" strokeWidth="2" />
+              <circle cx="56" cy="69" r="7.2" fill="#0f172a" stroke="#334155" strokeWidth="1.2" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "superhero" && (
+            <g>
+              {/* Hero mask + flowing crimson cape + star crest */}
+              <path d="M26 52L10 108L34 102Z" fill="#dc2626" stroke="#991b1b" strokeWidth="1.4" />
+              <path d="M114 52L130 108L106 102Z" fill="#dc2626" stroke="#991b1b" strokeWidth="1.4" />
+              <path d="M40 62Q70 56 100 62Q98 76 84 76Q75 76 70 69Q65 76 56 76Q42 76 40 62Z" fill="#dc2626" fillOpacity="0.88" stroke="#7f1d1d" strokeWidth="1.4" />
+              <circle cx="70" cy="108" r="7" fill="#fbbf24" stroke="#b45309" strokeWidth="1.5" />
+              <path d="M70 103.5L71.4 107L75 107L72 109.2L73 112.5L70 110.5L67 112.5L68 109.2L65 107L68.6 107Z" fill="#dc2626" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "rockstar" && (
+            <g>
+              {/* Spiky magenta mohawk/visor + electric star sunglasses + mini guitar */}
+              <path d="M48 36L56 14L66 30L74 12L84 30L92 18L94 36Z" fill="#ec4899" stroke="#9d174d" strokeWidth="1.4" strokeLinejoin="round" />
+              <polygon points="54,60 64,66 56,76 46,72" fill="#0f172a" stroke="#facc15" strokeWidth="1.8" />
+              <polygon points="86,60 94,72 84,76 76,66" fill="#0f172a" stroke="#facc15" strokeWidth="1.8" />
+              <g transform="translate(106 72) rotate(24)">
+                <rect x="4" y="-12" width="3" height="22" fill="#475569" />
+                <ellipse cx="5.5" cy="16" rx="7" ry="10" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1.4" />
+                <circle cx="5.5" cy="16" r="2.2" fill="#fef08a" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "detective" && (
+            <g>
+              {/* Classic plaid deerstalker cap + golden magnifying glass */}
+              <ellipse cx="70" cy="36" rx="34" ry="7" fill="#78350f" stroke="#451a03" strokeWidth="1.4" />
+              <path d="M44 35Q70 10 96 35Z" fill="#b45309" stroke="#451a03" strokeWidth="1.4" />
+              <path d="M56 18V35M70 12V35M84 18V35" stroke="#451a03" strokeWidth="1.2" opacity="0.45" />
+              <g transform="translate(102 68) rotate(14)">
+                <circle cx="9" cy="9" r="8" fill="#bae6fd" fillOpacity="0.82" stroke="#d97706" strokeWidth="2.6" />
+                <line x1="15" y1="15" x2="22" y2="23" stroke="#78350f" strokeWidth="3.5" strokeLinecap="round" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "ninja" && (
+            <g>
+              {/* Sleek indigo headband with flying tails & silver crest plate */}
+              <rect x="26" y="42" width="88" height="11" rx="5.5" fill="#1e293b" stroke="#0f172a" strokeWidth="1.4" />
+              <rect x="54" y="43.5" width="32" height="8" rx="2" fill="#cbd5e1" stroke="#475569" strokeWidth="1.2" />
+              <path d="M27 46Q12 40 6 50Q14 54 27 50Z" fill="#dc2626" />
+              <path d="M27 50Q10 58 8 68Q18 66 28 53Z" fill="#b91c1c" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "royalty" && (
+            <g>
+              {/* Golden jewel crown + royal velvet trim */}
+              <path d="M42 36L46 14L60 27L70 8L80 27L94 14L98 36Z" fill="#fbbf24" stroke="#b45309" strokeWidth="1.8" strokeLinejoin="round" />
+              <circle cx="70" cy="24" r="3.4" fill="#e11d48" />
+              <circle cx="53" cy="28" r="2.4" fill="#38bdf8" />
+              <circle cx="87" cy="28" r="2.4" fill="#38bdf8" />
+              <rect x="42" y="33" width="56" height="6" rx="2" fill="#f59e0b" stroke="#b45309" strokeWidth="1.2" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "camping" && (
+            <g>
+              {/* Forest scout hat + warm cozy bandana + marshmallow stick */}
+              <ellipse cx="70" cy="36" rx="34" ry="7" fill="#166534" stroke="#14532d" strokeWidth="1.4" />
+              <path d="M46 35Q70 12 94 35Z" fill="#22c55e" stroke="#14532d" strokeWidth="1.4" />
+              <rect x="48" y="30" width="44" height="4.5" rx="2" fill="#facc15" />
+              <path d="M44 102Q70 116 96 102L70 120Z" fill="#ea580c" stroke="#9a3412" strokeWidth="1.4" />
+              <line x1="108" y1="88" x2="124" y2="54" stroke="#78350f" strokeWidth="2.4" strokeLinecap="round" />
+              <rect x="119" y="47" width="9" height="9" rx="3" fill="#fef3c7" stroke="#d97706" strokeWidth="1.2" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "viking" && (
+            <g>
+              {/* Steel Viking helmet with proud curved ivory horns */}
+              <path d="M36 40Q70 12 104 40Z" fill="#64748b" stroke="#334155" strokeWidth="1.8" />
+              <rect x="34" y="36" width="72" height="7" rx="3.5" fill="#94a3b8" stroke="#334155" strokeWidth="1.4" />
+              <path d="M40 32Q22 24 22 8Q34 14 44 26Z" fill="#fef3c7" stroke="#b45309" strokeWidth="1.5" />
+              <path d="M100 32Q118 24 118 8Q106 14 96 26Z" fill="#fef3c7" stroke="#b45309" strokeWidth="1.5" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "wizard" && (
+            <g>
+              {/* Starry violet wizard hat + glowing magic wand */}
+              <ellipse cx="70" cy="36" rx="38" ry="8" fill="#5b21b6" stroke="#3b0764" strokeWidth="1.5" />
+              <path d="M44 35L74 2L96 35Z" fill="#7c3aed" stroke="#3b0764" strokeWidth="1.5" strokeLinejoin="round" />
+              <circle cx="64" cy="24" r="2.8" fill="#fde047" />
+              <circle cx="80" cy="29" r="2" fill="#fde047" />
+              <line x1="108" y1="88" x2="124" y2="56" stroke="#4c1d95" strokeWidth="2.8" strokeLinecap="round" />
+              <path d="M124 47L126 52L131 53L127 56L128 61L124 58L120 61L121 56L117 53L122 52Z" fill="#fde047" stroke="#d97706" strokeWidth="0.9" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "gamer" && (
+            <g>
+              {/* Neon cyan/pink gaming headset with glowing mic */}
+              <path d="M26 70A44 42 0 0 1 114 70" stroke="#0f172a" strokeWidth="6" fill="none" strokeLinecap="round" />
+              <path d="M30 66A40 38 0 0 1 110 66" stroke="#22d3ee" strokeWidth="2" fill="none" strokeLinecap="round" />
+              <rect x="19" y="60" width="12" height="24" rx="6" fill="#0f172a" stroke="#ec4899" strokeWidth="2" />
+              <rect x="109" y="60" width="12" height="24" rx="6" fill="#0f172a" stroke="#22d3ee" strokeWidth="2" />
+              <path d="M114 82Q106 94 94 90" stroke="#334155" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+              <circle cx="93" cy="90" r="2.6" fill="#22d3ee" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "soccer" && (
+            <g>
+              {/* Classic soccer captain headband + black/white mini football */}
+              <rect x="28" y="42" width="84" height="8" rx="4" fill="#16a34a" stroke="#14532d" strokeWidth="1.4" />
+              <g transform="translate(106 92)">
+                <circle cx="10" cy="10" r="9.5" fill="#ffffff" stroke="#0f172a" strokeWidth="1.6" />
+                <polygon points="10,4.5 14,7.5 12.5,12 7.5,12 6,7.5" fill="#0f172a" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "artist" && (
+            <g>
+              {/* Parisian red beret + colorful painter palette */}
+              <ellipse cx="70" cy="30" rx="30" ry="12" fill="#e11d48" stroke="#9f1239" strokeWidth="1.6" transform="rotate(-6 70 30)" />
+              <rect x="66" y="15" width="6" height="6" rx="2" fill="#9f1239" />
+              <g transform="translate(100 80) rotate(10)">
+                <ellipse cx="12" cy="12" rx="12" ry="9" fill="#fde68a" stroke="#b45309" strokeWidth="1.4" />
+                <circle cx="7" cy="9" r="2.2" fill="#ef4444" />
+                <circle cx="12" cy="7" r="2.2" fill="#3b82f6" />
+                <circle cx="17" cy="10" r="2.2" fill="#22c55e" />
+                <circle cx="9" cy="15" r="2" fill="#a855f7" />
+              </g>
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "cowboy" && (
+            <g>
+              {/* Classic western leather cowboy hat + golden sheriff star */}
+              <path d="M22 36Q46 44 70 38Q94 44 118 36Q108 26 92 31Q88 12 70 16Q52 12 48 31Q32 26 22 36Z" fill="#92400e" stroke="#451a03" strokeWidth="1.6" strokeLinejoin="round" />
+              <path d="M48 31Q70 35 92 31" stroke="#fbbf24" strokeWidth="2.8" fill="none" />
+              <path d="M70 100L72 104.5L77 105L73.2 108L74.5 113L70 110.2L65.5 113L66.8 108L63 105L68 104.5Z" fill="#fbbf24" stroke="#b45309" strokeWidth="1.1" />
+            </g>
+          )}
+
+          {!isPrivacy && outfit === "mashup" && (
+            <g>
+              {/* Hilarious Tornado Clothes Mashup! Crown + Pirate patch + Beach shades + Winter scarf + Party confetti */}
+              <path d="M46 34L49 16L62 27L70 10L78 27L91 16L94 34Z" fill="#fbbf24" stroke="#b45309" strokeWidth="1.6" transform="rotate(-12 70 28)" />
+              <rect x="44" y="64" width="22" height="12" rx="4" fill="#0f172a" stroke="#ec4899" strokeWidth="1.6" />
+              <circle cx="84" cy="70" r="8" fill="#38bdf8" fillOpacity="0.65" stroke="#0284c7" strokeWidth="2" />
+              <line x1="66" y1="69" x2="76" y2="69" stroke="#0f172a" strokeWidth="2" />
+              <path d="M36 98Q70 110 104 98V106Q70 118 36 106Z" fill="#dc2626" stroke="#991b1b" strokeWidth="1.2" />
+              <path d="M52 102L58 109M70 104L76 111M88 101L94 108" stroke="#fef08a" strokeWidth="2.4" />
+              <circle cx="96" cy="40" r="4.5" fill="#ec4899" />
+            </g>
+          )}
+
+          {/* TORNADO FLYING CLOTHES SWIRL */}
+          {isTornado && (
+            <g className="ytl-vali-tornado-item" pointerEvents="none">
+              <ellipse cx="70" cy="68" rx="52" ry="12" stroke="#e2e8f0" strokeWidth="3" strokeDasharray="16 8" opacity="0.85" />
+              <ellipse cx="70" cy="42" rx="40" ry="9" stroke="hsl(var(--primary))" strokeWidth="2.5" strokeDasharray="12 6" opacity="0.75" />
+              <text x="16" y="48" fontSize="16">👒</text>
+              <text x="110" y="54" fontSize="15">🕶️</text>
+              <text x="22" y="96" fontSize="14">🧣</text>
+              <text x="108" y="92" fontSize="15">👑</text>
+            </g>
+          )}
+
+          {/* NEW EMOTION OVERLAYS */}
+          {isSurprised && (
+            <g className="ytl-pop-in" fill="#f59e0b" fontWeight="900">
+              <text x="108" y="28" fontSize="24" stroke="#78350f" strokeWidth="0.6">!</text>
+              <text x="16" y="34" fontSize="16" fill="#ef4444">!</text>
+            </g>
+          )}
+
+          {isLaughing && (
+            <g fill="#38bdf8" className="ytl-vali-note">
+              <path d="M36 74Q30 78 32 84Q38 82 36 74Z" />
+              <path d="M104 74Q110 78 108 84Q102 82 104 74Z" />
+              <text x="104" y="28" fontSize="13" fill="#ec4899" fontWeight="800">JA</text>
+            </g>
+          )}
+
+          {isShy && (
+            <g fill="#fb7185" opacity="0.58">
+              <ellipse cx="47" cy="83" rx="7" ry="4" />
+              <ellipse cx="93" cy="83" rx="7" ry="4" />
+            </g>
+          )}
+
+          {isProud && (
+            <g className="ytl-vali-spark" fill="#fbbf24">
+              <path d="M22 22L24 27L29 29L24 31L22 36L20 31L15 29L20 27Z" />
+              <path d="M118 22L120 27L125 29L120 31L118 36L116 31L111 29L116 27Z" />
+            </g>
+          )}
+
+          {isShivering && (
+            <g stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" opacity="0.75">
+              <path d="M14 58L18 66L14 74" fill="none" />
+              <path d="M126 58L122 66L126 74" fill="none" />
+            </g>
+          )}
+
+          {isSneaking && (
+            <g className="ytl-vali-spark" fill="#f59e0b" fontSize="14" fontWeight="800">
+              <text x="106" y="32">🤫</text>
             </g>
           )}
 

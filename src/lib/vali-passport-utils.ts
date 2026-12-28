@@ -7,7 +7,11 @@ export type ValiStampId =
   | "widget-collector"
   | "destination-scout"
   | "vali-bestie"
-  | "smart-planner";
+  | "smart-planner"
+  | "joke-lover"
+  | "quiz-master"
+  | "hide-seeker"
+  | "letter-catcher";
 
 export type ValiWardrobeChoice = "auto" | ValiOutfit;
 
@@ -87,34 +91,80 @@ export const VALI_STAMPS_CATALOG: readonly ValiStampDefinition[] = [
     xp: 30,
     icon: "share",
   },
+  {
+    id: "joke-lover",
+    title: "Buen Humor",
+    description: "Te reíste con un chiste de Vali",
+    xp: 25,
+    icon: "sparkles",
+  },
+  {
+    id: "quiz-master",
+    title: "Maestro del Quiz",
+    description: "Completaste el Quiz Viajero de Vali",
+    xp: 25,
+    icon: "compass",
+  },
+  {
+    id: "hide-seeker",
+    title: "¡Te Encontré!",
+    description: "Encontraste y llamaste a Vali escondida",
+    xp: 25,
+    icon: "heart",
+  },
+  {
+    id: "letter-catcher",
+    title: "Guardia de Letras",
+    description: "Atrapaste a Vali guardando el título del inicio",
+    xp: 25,
+    icon: "sparkles",
+  },
 ] as const;
 
+// 5 trajes gratis para cualquiera (incluidos visitantes sin cuenta) + 22 desbloqueables por XP (Admin: todos abiertos)
 export const VALI_WARDROBE_OPTIONS: readonly ValiWardrobeOption[] = [
   { id: "auto", label: "Automático", minXp: 0 },
   { id: "classic", label: "Clásica", minXp: 0 },
-  { id: "explorer", label: "Exploradora", minXp: 0 },
   { id: "beach", label: "Playera", minXp: 0 },
   { id: "winter", label: "Invierno", minXp: 0 },
-  { id: "party", label: "Fiesta VIP", minXp: 0 },
-  { id: "gaucho", label: "Gaucho", minXp: 0 },
-  { id: "pilot", label: "Capitán", minXp: 0 },
   { id: "argentina", label: "Selección", minXp: 0 },
-  { id: "spa", label: "Termas", minXp: 0 },
-  { id: "festive", label: "Fiestas", minXp: 0 },
-  { id: "diver", label: "Buzo", minXp: 0 },
-  { id: "chef", label: "Chef", minXp: 0 },
+  { id: "explorer", label: "Exploradora", minXp: 0 },
+  { id: "party", label: "Fiesta VIP", minXp: 20 },
+  { id: "gaucho", label: "Gaucho", minXp: 25 },
+  { id: "pilot", label: "Capitán", minXp: 35 },
+  { id: "spa", label: "Termas", minXp: 45 },
+  { id: "festive", label: "Fiestas", minXp: 55 },
+  { id: "diver", label: "Buzo", minXp: 65 },
+  { id: "chef", label: "Chef", minXp: 75 },
+  { id: "tango", label: "Tango", minXp: 85 },
+  { id: "camping", label: "Campamento", minXp: 95 },
+  { id: "cowboy", label: "Vaquero", minXp: 105 },
+  { id: "soccer", label: "Futbolera", minXp: 115 },
+  { id: "artist", label: "Artista", minXp: 125 },
+  { id: "detective", label: "Detective", minXp: 135 },
+  { id: "rockstar", label: "Rockstar", minXp: 145 },
+  { id: "gamer", label: "Gamer", minXp: 155 },
+  { id: "pirate", label: "Pirata", minXp: 165 },
+  { id: "ninja", label: "Ninja", minXp: 175 },
+  { id: "viking", label: "Vikingo", minXp: 185 },
+  { id: "wizard", label: "Maga", minXp: 195 },
+  { id: "superhero", label: "Superheroína", minXp: 205 },
+  { id: "astronaut", label: "Astronauta", minXp: 215 },
+  { id: "royalty", label: "Realeza", minXp: 230 },
 ] as const;
 
 const VALID_STAMP_IDS = new Set<ValiStampId>(VALI_STAMPS_CATALOG.map((s) => s.id));
-const VALID_WARDROBE_CHOICES = new Set<ValiWardrobeChoice>(
-  VALI_WARDROBE_OPTIONS.map((o) => o.id)
-);
+const VALID_WARDROBE_CHOICES = new Set<ValiWardrobeChoice>([
+  ...VALI_WARDROBE_OPTIONS.map((o) => o.id),
+  "mashup",
+]);
 
 const LEVEL_TIERS = [
   { level: 1, title: "Viajero Curioso", minXp: 0 },
   { level: 2, title: "Explorador", minXp: 45 },
-  { level: 3, title: "Aventurero Pro", minXp: 90 },
-  { level: 4, title: "Embajador Yo Te Llevo", minXp: 135 },
+  { level: 3, title: "Aventurero Pro", minXp: 95 },
+  { level: 4, title: "Coleccionista de Looks", minXp: 150 },
+  { level: 5, title: "Embajador Yo Te Llevo", minXp: 210 },
 ] as const;
 
 export function normalizeValiPassport(raw: unknown): ValiPassportState {
@@ -202,12 +252,24 @@ export function unlockStampInState(
   };
 }
 
+export interface ValiUnlockOptions {
+  /** Signed-in status. Guests (false) can only use the 5 starter free outfits (minXp === 0). */
+  isAuthenticated?: boolean;
+  /** Admins (true) unlock every single outfit automatically with zero XP requirement. */
+  isAdmin?: boolean;
+}
+
 export function isWardrobeOptionUnlocked(
   choice: ValiWardrobeChoice,
-  xp: number
+  xp: number,
+  options?: ValiUnlockOptions
 ): boolean {
+  if (choice === "mashup") return true;
+  if (options?.isAdmin === true) return true;
   const opt = VALI_WARDROBE_OPTIONS.find((o) => o.id === choice);
   if (!opt) return false;
+  if (opt.minXp === 0) return true;
+  if (options?.isAuthenticated === false) return false;
   return xp >= opt.minXp;
 }
 
@@ -216,11 +278,21 @@ export function resolveEffectiveValiOutfit(params: {
   wardrobeChoice: ValiWardrobeChoice;
   xp: number;
   isStaffPanel: boolean;
+  isAuthenticated?: boolean;
+  isAdmin?: boolean;
 }): ValiOutfit {
+  if (params.wardrobeChoice === "mashup") {
+    return "mashup";
+  }
   if (params.wardrobeChoice === "auto") {
     return params.autoOutfit;
   }
-  if (!isWardrobeOptionUnlocked(params.wardrobeChoice, params.xp)) {
+  if (
+    !isWardrobeOptionUnlocked(params.wardrobeChoice, params.xp, {
+      isAuthenticated: params.isAuthenticated,
+      isAdmin: params.isAdmin,
+    })
+  ) {
     return params.autoOutfit;
   }
   return params.wardrobeChoice;
@@ -283,11 +355,12 @@ export function unlockValiPassportStamp(
 }
 
 export function setValiWardrobePreference(
-  choice: ValiWardrobeChoice
+  choice: ValiWardrobeChoice,
+  options?: ValiUnlockOptions
 ): ValiPassportState {
   const current = loadValiPassport();
   const summary = computeValiLevelSummary(current);
-  if (!isWardrobeOptionUnlocked(choice, summary.xp)) {
+  if (!isWardrobeOptionUnlocked(choice, summary.xp, options)) {
     return current;
   }
   return saveValiPassport({

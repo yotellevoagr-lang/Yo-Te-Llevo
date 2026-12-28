@@ -51,6 +51,11 @@ import { Button } from "@/components/ui/button";
 import { ValiMascotSvg } from "./vali-mascot-svg";
 import { ValiCompactContactCard } from "./vali-compact-contact-card";
 import {
+  VALI_LETTER_CAUGHT_EVENT,
+  VALI_LETTER_HEIST_EVENT,
+  type ValiLetterHeistDetail,
+} from "./vali-hero-title";
+import {
   buildAdvisorWhatsappUrl,
   detectHumanAdvisorIntent,
   isWithinBusinessHoursArgentina,
@@ -63,6 +68,7 @@ import {
   getValiRoamingStateForSection,
   resolveValiProgrammedReply,
   type ValiBotUserContext,
+  type ValiInteractiveCommandResult,
   type ValiLinkItem,
   type ValiQuickOption,
 } from "@/lib/vali-bot-utils";
@@ -152,6 +158,10 @@ const VALI_STAFF_MODE_KEY = "ytl_vali_motion_mode_staff_v1";
 const VALI_SILENT_BUBBLES_KEY = "ytl_vali_silent_bubbles_v1";
 const VALI_LIVE_CHAT_STORAGE_KEY = "ytl_vali_live_chat_session_v1";
 const IDLE_NAP_MS = 45_000;
+const IDLE_HIDE_MS = 32_000;
+const HERO_HEIST_DELAY_MS = 15_000;
+const RAPID_OUTFIT_WINDOW_MS = 6_000;
+const RAPID_OUTFIT_THRESHOLD = 3;
 
 type ValiMotionMode = "follow" | "sections" | "parked";
 
@@ -257,6 +267,16 @@ function LinkBadgeIcon({ icon }: { icon?: string }) {
 export function ValiCompanion() {
   const pathname = usePathname();
   const { user, firebaseUser, userRole, logoUrl } = useAuth();
+  const isAuthenticated = Boolean(user || firebaseUser);
+  const isAdminUser = userRole === "admin";
+  const unlockOptions = useMemo(
+    () => ({ isAuthenticated, isAdmin: isAdminUser }),
+    [isAuthenticated, isAdminUser]
+  );
+  const authStateRef = useRef({ isAuthenticated, isAdminUser });
+  useEffect(() => {
+    authStateRef.current = { isAuthenticated, isAdminUser };
+  }, [isAuthenticated, isAdminUser]);
 
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
@@ -271,6 +291,10 @@ export function ValiCompanion() {
   const [isDizzy, setIsDizzy] = useState(false);
   const [isSleeping, setIsSleeping] = useState(false);
   const [isCtaExcited, setIsCtaExcited] = useState(false);
+  const [isHiding, setIsHiding] = useState(false);
+  const [heistActive, setHeistActive] = useState(false);
+  const [isTornado, setIsTornado] = useState(false);
+  const [isSurprised, setIsSurprised] = useState(false);
   const [isMobileDocked, setIsMobileDocked] = useState(false);
   const [soundMuted, setSoundMuted] = useState(false);
   const [silentBubbles, setSilentBubbles] = useState(false);
@@ -282,7 +306,11 @@ export function ValiCompanion() {
   const lastActivityRef = useRef<number>(Date.now());
   const isSleepingRef = useRef<boolean>(false);
   const isDizzyRef = useRef<boolean>(false);
+  const isHidingRef = useRef<boolean>(false);
+  const heistActiveRef = useRef<boolean>(false);
+  const heistSessionDoneRef = useRef<boolean>(false);
   const isInputFocusedRef = useRef<boolean>(false);
+  const outfitChangeTimesRef = useRef<number[]>([]);
   const bubbleTimerRef = useRef<number | null>(null);
   const hopTimerRef = useRef<number | null>(null);
   const giggleTimerRef = useRef<number | null>(null);
@@ -290,6 +318,13 @@ export function ValiCompanion() {
   const ctaTimerRef = useRef<number | null>(null);
   const mobileDockTimerRef = useRef<number | null>(null);
   const clickTimerRef = useRef<number | null>(null);
+  const tornadoTimerRef = useRef<number | null>(null);
+  const spinTimerRef = useRef<number | null>(null);
+  const surprisedTimerRef = useRef<number | null>(null);
+  const idleHideTimerRef = useRef<number | null>(null);
+  const heistStartTimerRef = useRef<number | null>(null);
+  const heistIntervalRef = useRef<number | null>(null);
+  const heistReturnTimerRef = useRef<number | null>(null);
 
   // Physics refs + throttled rig visual state
   const actorRef = useRef<HTMLDivElement | null>(null);
@@ -549,8 +584,10 @@ export function ValiCompanion() {
         wardrobeChoice: passportState.wardrobeChoice,
         xp: passportSummary.xp,
         isStaffPanel,
+        isAuthenticated,
+        isAdmin: isAdminUser,
       }),
-    [autoOutfit, passportState.wardrobeChoice, passportSummary.xp, isStaffPanel]
+    [autoOutfit, passportState.wardrobeChoice, passportSummary.xp, isStaffPanel, isAuthenticated, isAdminUser]
   );
 
   const showBubble = useCallback(
@@ -569,6 +606,258 @@ export function ValiCompanion() {
     if (hopTimerRef.current) window.clearTimeout(hopTimerRef.current);
     hopTimerRef.current = window.setTimeout(() => setIsHopping(false), 620);
   }, []);
+
+  const grantPassportStamp = useCallback(
+    (stampId: ValiStampId) => {
+      if (isStaffPanel || (!isAuthenticated && !isAdminUser)) return;
+      const { state, newlyUnlocked } = unlockValiPassportStamp(stampId);
+      setPassportState(state);
+      if (newlyUnlocked) {
+        setRecentUnlockTitle(`Sello desbloqueado: ${newlyUnlocked.title} (+${newlyUnlocked.xp} XP)`);
+        playValiSound("giggle");
+        if (unlockToastTimerRef.current) window.clearTimeout(unlockToastTimerRef.current);
+        unlockToastTimerRef.current = window.setTimeout(() => setRecentUnlockTitle(null), 4200);
+      }
+    },
+    [isStaffPanel, isAuthenticated, isAdminUser]
+  );
+
+  const triggerSurprised = useCallback((durationMs = 1050, afterMood: ValiMood = "celebrating") => {
+    setIsSurprised(true);
+    setActiveMood("surprised");
+    if (surprisedTimerRef.current) window.clearTimeout(surprisedTimerRef.current);
+    surprisedTimerRef.current = window.setTimeout(() => {
+      setIsSurprised(false);
+      setActiveMood((prev) => (prev === "surprised" ? afterMood : prev));
+    }, durationMs);
+  }, []);
+
+  const triggerTornadoMashup = useCallback(() => {
+    outfitChangeTimesRef.current = [];
+    setIsTornado(true);
+    setActiveMood("tornado");
+    triggerHop(false);
+    playValiSound("dizzy");
+    showBubble("🌪️ ¡Tornado de ropa! ¡Me cambié demasiado rápido!", 2600, { force: true });
+    if (spinTimerRef.current) window.clearTimeout(spinTimerRef.current);
+    if (tornadoTimerRef.current) window.clearTimeout(tornadoTimerRef.current);
+    tornadoTimerRef.current = window.setTimeout(() => {
+      const next = setValiWardrobePreference("mashup", unlockOptions);
+      setPassportState(next);
+      setIsTornado(false);
+      setActiveMood("laughing");
+      playValiSound("giggle");
+      showBubble("¡Uy! Quedé hecha un revoltijo 😂", 3600, { force: true });
+      spinTimerRef.current = window.setTimeout(() => {
+        setActiveMood((prev) => (prev === "laughing" ? "celebrating" : prev));
+      }, 2200);
+    }, 1450);
+  }, [unlockOptions, triggerHop, showBubble]);
+
+  const applyOutfitWithTornadoCheck = useCallback(
+    (choice: ValiWardrobeChoice, opts?: { silentBubble?: boolean }): boolean => {
+      if (!isWardrobeOptionUnlocked(choice, passportSummary.xp, unlockOptions)) {
+        return false;
+      }
+      const now = Date.now();
+      const recent = outfitChangeTimesRef.current.filter(
+        (ts) => now - ts <= RAPID_OUTFIT_WINDOW_MS
+      );
+      recent.push(now);
+      outfitChangeTimesRef.current = recent;
+
+      if (recent.length >= RAPID_OUTFIT_THRESHOLD && choice !== "mashup") {
+        triggerTornadoMashup();
+        return true;
+      }
+
+      const next = setValiWardrobePreference(choice, unlockOptions);
+      setPassportState(next);
+      setActiveMood("spin");
+      triggerHop(false);
+      playValiSound("snap");
+      if (!opts?.silentBubble) {
+        const label = VALI_WARDROBE_OPTIONS.find((o) => o.id === choice)?.label || choice;
+        showBubble(`¡Look ${label} activado!`, 3200, { force: true });
+      }
+      if (spinTimerRef.current) window.clearTimeout(spinTimerRef.current);
+      spinTimerRef.current = window.setTimeout(() => {
+        setActiveMood((prev) => (prev === "spin" ? "celebrating" : prev));
+      }, 750);
+      return true;
+    },
+    [passportSummary.xp, unlockOptions, triggerTornadoMashup, triggerHop, showBubble]
+  );
+
+  const startHiding = useCallback(() => {
+    setIsOpen(false);
+    setIsHiding(true);
+    isHidingRef.current = true;
+    setActiveMood("hiding");
+    showBubble("🤫 Me escondí por acá…", 2800);
+  }, [showBubble]);
+
+  const recallFromHiding = useCallback(
+    (openChat = false) => {
+      if (idleHideTimerRef.current) window.clearTimeout(idleHideTimerRef.current);
+      setIsHiding(false);
+      isHidingRef.current = false;
+      lastActivityRef.current = Date.now();
+      triggerSurprised(1200, "celebrating");
+      triggerHop(false);
+      playValiSound("wake");
+      showBubble("¡Me encontraste! 😄 ¿En qué te ayudo?", 3400, { force: true });
+      grantPassportStamp("hide-seeker");
+      if (openChat) {
+        setIsOpen(true);
+      }
+    },
+    [triggerSurprised, triggerHop, showBubble, grantPassportStamp]
+  );
+
+  const dispatchHeist = useCallback((detail: ValiLetterHeistDetail) => {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(new CustomEvent(VALI_LETTER_HEIST_EVENT, { detail }));
+  }, []);
+
+  const catchLetterHeist = useCallback(
+    (caughtByUser = true) => {
+      if (heistIntervalRef.current) {
+        window.clearInterval(heistIntervalRef.current);
+        heistIntervalRef.current = null;
+      }
+      setHeistActive(false);
+      heistActiveRef.current = false;
+      dispatchHeist({ active: false, stolenCount: 0, returning: true });
+      triggerSurprised(1200, "celebrating");
+      triggerHop(false);
+      playValiSound("giggle");
+      showBubble(
+        caughtByUser
+          ? "¡Uy, me descubriste! 😳 ¡Ahí te las devuelvo!"
+          : "¡Jaja, era broma! Ahí te devuelvo todas tus letras 😄",
+        3800,
+        { force: true }
+      );
+      if (caughtByUser) {
+        grantPassportStamp("letter-catcher");
+      }
+      if (heistReturnTimerRef.current) window.clearTimeout(heistReturnTimerRef.current);
+      heistReturnTimerRef.current = window.setTimeout(() => {
+        dispatchHeist({ active: false, stolenCount: 0, returning: false });
+      }, 900);
+    },
+    [dispatchHeist, triggerSurprised, triggerHop, showBubble, grantPassportStamp]
+  );
+
+  const startLetterHeist = useCallback(() => {
+    if (pathname !== "/" || isStaffPanel || heistActiveRef.current) return;
+    if (heistIntervalRef.current) window.clearInterval(heistIntervalRef.current);
+    setIsOpen(false);
+    setIsHiding(false);
+    isHidingRef.current = false;
+    setHeistActive(true);
+    heistActiveRef.current = true;
+    heistSessionDoneRef.current = true;
+    setActiveMood("sneaking");
+    let stolen = 1;
+    const quips = [
+      "🤫 Nadie me ve…",
+      "Me guardo una letrita…",
+      "Shhh… ni un ruido…",
+      "Otra más para mi valija…",
+    ];
+    dispatchHeist({ active: true, stolenCount: stolen, returning: false });
+    showBubble(quips[0], 2600, { force: true });
+    heistIntervalRef.current = window.setInterval(() => {
+      stolen += 1;
+      if (stolen > 7) {
+        catchLetterHeist(false);
+        return;
+      }
+      dispatchHeist({ active: true, stolenCount: stolen, returning: false });
+      if (stolen % 2 === 0) {
+        showBubble(quips[Math.floor(stolen / 2) % quips.length], 2200, { force: true });
+      }
+    }, 850);
+  }, [pathname, isStaffPanel, dispatchHeist, showBubble, catchLetterHeist]);
+
+  // Listen for Hero Title clicks when the user catches Vali stealing letters
+  useEffect(() => {
+    const onCaught = () => catchLetterHeist(true);
+    window.addEventListener(VALI_LETTER_CAUGHT_EVENT, onCaught);
+    return () => window.removeEventListener(VALI_LETTER_CAUGHT_EVENT, onCaught);
+  }, [catchLetterHeist]);
+
+  // Reset letter heist if navigating away from `/`
+  useEffect(() => {
+    if (pathname !== "/" && heistActiveRef.current) {
+      if (heistIntervalRef.current) {
+        window.clearInterval(heistIntervalRef.current);
+        heistIntervalRef.current = null;
+      }
+      setHeistActive(false);
+      heistActiveRef.current = false;
+      dispatchHeist({ active: false, stolenCount: 0, returning: false });
+    }
+  }, [pathname, dispatchHeist]);
+
+  // Auto-trigger Home Hero stealth letter heist once per session after lingering on `/`
+  useEffect(() => {
+    if (
+      !mounted ||
+      !shouldRender ||
+      isStaffPanel ||
+      pathname !== "/" ||
+      activeSection !== "hero" ||
+      isOpen ||
+      isHiding ||
+      isSleeping ||
+      isMinimized ||
+      heistSessionDoneRef.current
+    ) {
+      return;
+    }
+    if (heistStartTimerRef.current) window.clearTimeout(heistStartTimerRef.current);
+    heistStartTimerRef.current = window.setTimeout(() => {
+      startLetterHeist();
+    }, HERO_HEIST_DELAY_MS);
+    return () => {
+      if (heistStartTimerRef.current) {
+        window.clearTimeout(heistStartTimerRef.current);
+        heistStartTimerRef.current = null;
+      }
+    };
+  }, [mounted, shouldRender, isStaffPanel, pathname, activeSection, isOpen, isHiding, isSleeping, isMinimized, startLetterHeist]);
+
+  // Gentle auto-hide on client pages after ~32s idle
+  useEffect(() => {
+    if (
+      !mounted ||
+      !shouldRender ||
+      isStaffPanel ||
+      isOpen ||
+      isSleeping ||
+      heistActive ||
+      isMinimized ||
+      isHiding ||
+      isTornado
+    ) {
+      return;
+    }
+    if (idleHideTimerRef.current) window.clearTimeout(idleHideTimerRef.current);
+    idleHideTimerRef.current = window.setTimeout(() => {
+      if (!heistActiveRef.current && !isHidingRef.current && !isSleepingRef.current) {
+        startHiding();
+      }
+    }, IDLE_HIDE_MS);
+    return () => {
+      if (idleHideTimerRef.current) {
+        window.clearTimeout(idleHideTimerRef.current);
+        idleHideTimerRef.current = null;
+      }
+    };
+  }, [mounted, shouldRender, isStaffPanel, isOpen, isSleeping, heistActive, isMinimized, isHiding, isTornado, activeSection, startHiding]);
 
   // Sync URL query params for contextual outfit switching (e.g. ?category=internacional -> beach)
   useEffect(() => {
@@ -605,7 +894,11 @@ export function ValiCompanion() {
 
     const syncPassport = () => setPassportState(loadValiPassport());
     const syncWidgetsUnlock = () => {
-      if (!isStaffPanel && loadPinnedHomeWidgets().length > 0) {
+      if (
+        !isStaffPanel &&
+        (authStateRef.current.isAuthenticated || authStateRef.current.isAdminUser) &&
+        loadPinnedHomeWidgets().length > 0
+      ) {
         const res = unlockValiPassportStamp("widget-collector");
         setPassportState(res.state);
       }
@@ -1012,6 +1305,13 @@ export function ValiCompanion() {
       if (ctaTimerRef.current) window.clearTimeout(ctaTimerRef.current);
       if (mobileDockTimerRef.current) window.clearTimeout(mobileDockTimerRef.current);
       if (clickTimerRef.current) window.clearTimeout(clickTimerRef.current);
+      if (tornadoTimerRef.current) window.clearTimeout(tornadoTimerRef.current);
+      if (spinTimerRef.current) window.clearTimeout(spinTimerRef.current);
+      if (surprisedTimerRef.current) window.clearTimeout(surprisedTimerRef.current);
+      if (idleHideTimerRef.current) window.clearTimeout(idleHideTimerRef.current);
+      if (heistStartTimerRef.current) window.clearTimeout(heistStartTimerRef.current);
+      if (heistIntervalRef.current) window.clearInterval(heistIntervalRef.current);
+      if (heistReturnTimerRef.current) window.clearTimeout(heistReturnTimerRef.current);
     };
   }, []);
 
@@ -1220,6 +1520,158 @@ export function ValiCompanion() {
     }
   }, [messages, isThinking, isOpen]);
 
+  const handleInteractiveCommand = useCallback(
+    (
+      cmd: ValiInteractiveCommandResult,
+      originalQuery: string,
+      opts?: { echoUser?: boolean }
+    ) => {
+      setSurpriseSeed((s) => s + 1);
+      setLastMode("bot");
+
+      const baseMessages: ValiChatMessage[] = opts?.echoUser
+        ? [{ id: `user-${Date.now()}`, role: "user", content: originalQuery }]
+        : [];
+
+      if (cmd.type === "outfit" && cmd.outfit) {
+        const allowed = isWardrobeOptionUnlocked(cmd.outfit, passportSummary.xp, unlockOptions);
+        if (!allowed) {
+          setActiveMood("shy");
+          playValiSound("snap");
+          const lockedReply = !isAuthenticated
+            ? "Ese traje es exclusivo para usuarios con cuenta 🔒. Tenés **5 trajes gratis** para usar ahora; iniciá sesión para desbloquear **+20 trajes y sellos exclusivos**."
+            : "Todavía te faltan XP para desbloquear ese traje ✨. ¡Chateá, hacé el **Quiz Viajero**, armá tu valija o encontrame escondida para sumar XP!";
+          setMessages((prev) => [
+            ...prev,
+            ...baseMessages,
+            {
+              id: `vali-cmd-lock-${Date.now() + 1}`,
+              role: "assistant",
+              content: lockedReply,
+              mode: "bot",
+              links: !isAuthenticated
+                ? [{ text: "Iniciar sesión", url: "/login", icon: "map" }]
+                : undefined,
+              quickOptions: [
+                { id: "cmd_free_beach", label: "Playera (gratis)", query: "ponete el traje playero" },
+                { id: "cmd_free_winter", label: "Invierno (gratis)", query: "ponete el traje de invierno" },
+                { id: "cmd_free_arg", label: "Selección (gratis)", query: "ponete el traje de argentina" },
+              ],
+            },
+          ]);
+          return;
+        }
+        applyOutfitWithTornadoCheck(cmd.outfit);
+        setMessages((prev) => [
+          ...prev,
+          ...baseMessages,
+          {
+            id: `vali-cmd-${Date.now() + 1}`,
+            role: "assistant",
+            content: cmd.reply,
+            mode: "bot",
+            quickOptions: cmd.quickOptions,
+          },
+        ]);
+        return;
+      }
+
+      if (cmd.type === "tornado") {
+        triggerTornadoMashup();
+        setMessages((prev) => [
+          ...prev,
+          ...baseMessages,
+          {
+            id: `vali-cmd-${Date.now() + 1}`,
+            role: "assistant",
+            content: cmd.reply,
+            mode: "bot",
+            quickOptions: cmd.quickOptions,
+          },
+        ]);
+        return;
+      }
+
+      if (cmd.type === "hide") {
+        setMessages((prev) => [
+          ...prev,
+          ...baseMessages,
+          {
+            id: `vali-cmd-${Date.now() + 1}`,
+            role: "assistant",
+            content: cmd.reply,
+            mode: "bot",
+            quickOptions: cmd.quickOptions,
+          },
+        ]);
+        startHiding();
+        return;
+      }
+
+      if (cmd.type === "heist") {
+        if (pathname === "/" && !isStaffPanel) {
+          setMessages((prev) => [
+            ...prev,
+            ...baseMessages,
+            {
+              id: `vali-cmd-${Date.now() + 1}`,
+              role: "assistant",
+              content: cmd.reply,
+              mode: "bot",
+            },
+          ]);
+          startLetterHeist();
+        } else {
+          setActiveMood("sneaking");
+          setMessages((prev) => [
+            ...prev,
+            ...baseMessages,
+            {
+              id: `vali-cmd-${Date.now() + 1}`,
+              role: "assistant",
+              content: "🤫 Ese truco lo hago en el **Inicio** con el título gigante. ¡Volvé a la página principal y mirame en acción!",
+              mode: "bot",
+              links: [{ text: "Ir al Inicio", url: "/", icon: "map" }],
+            },
+          ]);
+        }
+        return;
+      }
+
+      if (/(chiste|broma|humor|reir)/i.test(originalQuery)) {
+        grantPassportStamp("joke-lover");
+      }
+
+      setActiveMood(cmd.mood);
+      triggerHop(false);
+      playValiSound("giggle");
+      setMessages((prev) => [
+        ...prev,
+        ...baseMessages,
+        {
+          id: `vali-cmd-${Date.now() + 1}`,
+          role: "assistant",
+          content: cmd.reply,
+          mode: "bot",
+          quickOptions: cmd.quickOptions,
+        },
+      ]);
+    },
+    [
+      passportSummary.xp,
+      unlockOptions,
+      isAuthenticated,
+      applyOutfitWithTornadoCheck,
+      triggerTornadoMashup,
+      startHiding,
+      pathname,
+      isStaffPanel,
+      startLetterHeist,
+      grantPassportStamp,
+      triggerHop,
+    ]
+  );
+
   const appendProgrammedReply = useCallback(
     (
       query: string,
@@ -1251,27 +1703,13 @@ export function ValiCompanion() {
         return;
       }
 
+      if (query.trim().toLowerCase().startsWith("quiz_result:")) {
+        grantPassportStamp("quiz-master");
+      }
+
       const interactiveCmd = detectValiInteractiveCommand(query, surpriseSeed + 1);
       if (interactiveCmd) {
-        if (interactiveCmd.type === "outfit" && interactiveCmd.outfit) {
-          const nextPassport = setValiWardrobePreference(interactiveCmd.outfit);
-          setPassportState(nextPassport);
-        }
-        setSurpriseSeed((s) => s + 1);
-        setActiveMood(interactiveCmd.mood);
-        setLastMode("bot");
-        triggerHop(false);
-        playValiSound(interactiveCmd.type === "outfit" ? "snap" : "giggle");
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `vali-cmd-${Date.now()}`,
-            role: "assistant",
-            content: interactiveCmd.reply,
-            mode: "bot",
-            quickOptions: interactiveCmd.quickOptions,
-          },
-        ]);
+        handleInteractiveCommand(interactiveCmd, query);
         return;
       }
 
@@ -1358,7 +1796,7 @@ export function ValiCompanion() {
         },
       ]);
     },
-    [flows, panelContext, pathname, settings, staffSnapshot, surpriseSeed, tours, triggerHop, user, userContext]
+    [flows, grantPassportStamp, handleInteractiveCommand, panelContext, pathname, settings, staffSnapshot, surpriseSeed, tours, user, userContext]
   );
 
   const handleCloseLiveChat = async () => {
@@ -1569,26 +2007,7 @@ export function ValiCompanion() {
     const directCommand = detectValiInteractiveCommand(text, surpriseSeed + 1);
     if (directCommand) {
       setInputValue("");
-      if (directCommand.type === "outfit" && directCommand.outfit) {
-        const nextPassport = setValiWardrobePreference(directCommand.outfit);
-        setPassportState(nextPassport);
-      }
-      setSurpriseSeed((s) => s + 1);
-      setActiveMood(directCommand.mood);
-      setLastMode("bot");
-      triggerHop(false);
-      playValiSound(directCommand.type === "outfit" ? "snap" : "giggle");
-      setMessages((prev) => [
-        ...prev,
-        { id: `user-${Date.now()}`, role: "user", content: text },
-        {
-          id: `vali-cmd-${Date.now() + 1}`,
-          role: "assistant",
-          content: directCommand.reply,
-          mode: "bot",
-          quickOptions: directCommand.quickOptions,
-        },
-      ]);
+      handleInteractiveCommand(directCommand, text, { echoUser: true });
       return;
     }
 
@@ -1743,32 +2162,8 @@ export function ValiCompanion() {
     playValiSound("snap");
   };
 
-  const grantPassportStamp = useCallback(
-    (stampId: ValiStampId) => {
-      if (isStaffPanel) return;
-      const { state, newlyUnlocked } = unlockValiPassportStamp(stampId);
-      setPassportState(state);
-      if (newlyUnlocked) {
-        setRecentUnlockTitle(`Sello desbloqueado: ${newlyUnlocked.title} (+${newlyUnlocked.xp} XP)`);
-        playValiSound("giggle");
-        if (unlockToastTimerRef.current) window.clearTimeout(unlockToastTimerRef.current);
-        unlockToastTimerRef.current = window.setTimeout(() => setRecentUnlockTitle(null), 4200);
-      }
-    },
-    [isStaffPanel]
-  );
-
   const handleSelectWardrobe = (choice: ValiWardrobeChoice) => {
-    const next = setValiWardrobePreference(choice);
-    setPassportState(next);
-    setActiveMood("spin");
-    triggerHop(false);
-    playValiSound("snap");
-    const label = VALI_WARDROBE_OPTIONS.find((o) => o.id === choice)?.label || choice;
-    showBubble(`¡Look ${label} activado!`, 3200, { force: true });
-    window.setTimeout(() => {
-      setActiveMood((prev) => (prev === "spin" ? "celebrating" : prev));
-    }, 900);
+    applyOutfitWithTornadoCheck(choice);
   };
 
   const handleSharePlan = async (noticeId: string, shareText: string, title: string) => {
@@ -1890,6 +2285,14 @@ export function ValiCompanion() {
   };
 
   const handleActorClick = () => {
+    if (heistActiveRef.current) {
+      catchLetterHeist(true);
+      return;
+    }
+    if (isHidingRef.current) {
+      recallFromHiding(true);
+      return;
+    }
     if (isMobileDocked) {
       setIsMobileDocked(false);
       playValiSound("snap");
@@ -1937,21 +2340,37 @@ export function ValiCompanion() {
     );
   }
 
-  const currentMood = isDizzy
-    ? "dizzy"
-    : isGiggling
-      ? "giggle"
-      : isSleeping && !isOpen
-        ? "sleeping"
-        : isCtaExcited && !isOpen
-          ? "excited"
-          : isOpen
-            ? isThinking
-              ? "curious"
-              : activeMood
-            : rigVisual.isMoving
-              ? "rolling"
-              : roamingState.mood;
+  const isTransientActorMood =
+    activeMood === "tornado" ||
+    activeMood === "surprised" ||
+    activeMood === "laughing" ||
+    activeMood === "spin";
+
+  const currentMood = isTornado
+    ? "tornado"
+    : isHiding && !isOpen
+      ? "hiding"
+      : heistActive && !isOpen
+        ? "sneaking"
+        : isSurprised
+          ? "surprised"
+          : isDizzy
+            ? "dizzy"
+            : isGiggling
+              ? "giggle"
+              : isTransientActorMood
+                ? activeMood
+                : isSleeping && !isOpen
+                  ? "sleeping"
+                  : isCtaExcited && !isOpen
+                    ? "excited"
+                    : isOpen
+                      ? isThinking
+                        ? "curious"
+                        : activeMood
+                      : rigVisual.isMoving
+                        ? "rolling"
+                        : roamingState.mood;
 
   const motionModeLabel =
     motionMode === "follow"
@@ -2172,6 +2591,26 @@ export function ValiCompanion() {
                 data-vali-passport-view="true"
                 className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3.5 space-y-3.5 bg-background/40"
               >
+                {/* Guest limitation banner */}
+                {!isAuthenticated && !isAdminUser && !isStaffPanel && (
+                  <div
+                    data-vali-guest-banner="true"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] text-foreground"
+                  >
+                    <div className="min-w-0 leading-snug">
+                      <span className="font-bold">Tenés 5 trajes gratis.</span>{" "}
+                      Iniciá sesión para desbloquear +20 trajes y sellos exclusivos.
+                    </div>
+                    <Link
+                      href="/login"
+                      onClick={() => setIsOpen(false)}
+                      className="shrink-0 rounded-lg bg-primary px-2.5 py-1.5 text-[10px] font-bold text-primary-foreground hover:brightness-110 transition-all"
+                    >
+                      Iniciar sesión
+                    </Link>
+                  </div>
+                )}
+
                 {/* Level & XP Progress */}
                 <div className="rounded-xl border border-primary/25 bg-card p-3 space-y-2 shadow-sm">
                   <div className="flex items-center justify-between gap-2">
@@ -2266,21 +2705,33 @@ export function ValiCompanion() {
                     <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                       Trajes y Guardarropa de Vali
                     </p>
-                    <span className="text-[10px] font-semibold text-primary">
-                      Todos desbloqueados ✨
+                    <span className="text-[10px] font-semibold text-primary text-right">
+                      {isAdminUser
+                        ? "Admin · Todos desbloqueados 👑"
+                        : !isAuthenticated
+                          ? "5 trajes gratis · Iniciá sesión para +20"
+                          : `Desbloqueados: ${
+                              VALI_WARDROBE_OPTIONS.filter((o) =>
+                                isWardrobeOptionUnlocked(o.id, passportSummary.xp, unlockOptions)
+                              ).length
+                            }/${VALI_WARDROBE_OPTIONS.length}`}
                     </span>
                   </div>
                   <div className="flex items-center justify-center rounded-2xl border border-primary/25 bg-gradient-to-b from-primary/5 to-primary/10 py-3">
                     <ValiMascotSvg
                       size={104}
-                      mood={activeMood}
+                      mood={isTornado ? "tornado" : activeMood}
                       outfit={currentOutfit}
                       hop={isHopping}
                     />
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {VALI_WARDROBE_OPTIONS.map((opt) => {
-                      const canUse = isWardrobeOptionUnlocked(opt.id, passportSummary.xp);
+                      const canUse = isWardrobeOptionUnlocked(
+                        opt.id,
+                        passportSummary.xp,
+                        unlockOptions
+                      );
                       const selected = passportState.wardrobeChoice === opt.id;
                       return (
                         <button
@@ -2301,7 +2752,8 @@ export function ValiCompanion() {
                           <span className="truncate max-w-full">{opt.label}</span>
                           {!canUse && (
                             <span className="inline-flex items-center gap-0.5 text-[9px] opacity-85">
-                              <Lock className="w-2.5 h-2.5" /> {opt.minXp} XP
+                              <Lock className="w-2.5 h-2.5" />{" "}
+                              {!isAuthenticated ? "Con cuenta" : `${opt.minXp} XP`}
                             </span>
                           )}
                         </button>
@@ -3056,6 +3508,23 @@ export function ValiCompanion() {
         </div>
       )}
 
+      {/* Super-easy 1-tap recall button when Vali hides (PC & mobile) */}
+      {isHiding && !isOpen && (
+        <button
+          type="button"
+          data-vali-recall="true"
+          onClick={() => recallFromHiding(true)}
+          aria-label="Llamar a Vali"
+          className={cn(
+            "fixed left-3 z-[60] no-print inline-flex items-center gap-2 rounded-full bg-primary text-primary-foreground px-4 py-2.5 text-xs font-bold shadow-xl border border-primary-foreground/20 hover:brightness-110 active:scale-95 transition-all min-h-[44px] ytl-pop-in",
+            isStaffPanel ? "bottom-5" : "bottom-[76px] md:bottom-5"
+          )}
+        >
+          <Sparkles className="w-4 h-4 shrink-0" />
+          <span>Llamar a Vali</span>
+        </button>
+      )}
+
       {/* FREE-STANDING LIVING VALI CHARACTER STAGE (60fps Rolling + Cursor-Following + 2.5D Yeti Rig + Mobile Smart Pocket Dock) */}
       <div className="pointer-events-none fixed inset-0 z-[45] overflow-hidden no-print">
         <div
@@ -3064,6 +3533,7 @@ export function ValiCompanion() {
           data-vali-motion={motionMode}
           data-vali-outfit={currentOutfit}
           data-vali-docked={isMobileDocked ? "true" : "false"}
+          data-vali-hiding={isHiding ? "true" : "false"}
           style={{
             transform: `translate3d(${Math.round(kinematicRef.current.x - 44)}px, ${Math.round(kinematicRef.current.y - 46)}px, 0)`,
             willChange: "transform",
@@ -3071,7 +3541,7 @@ export function ValiCompanion() {
           className="pointer-events-none absolute top-0 left-0 flex flex-col items-center"
         >
           {/* Floating Speech Bubble directly over Vali's head (hidden when docked on mobile) */}
-          {!isOpen && !isMobileDocked && speechText && (
+          {!isOpen && !isMobileDocked && !isHiding && speechText && (
             <div
               role="status"
               className="pointer-events-auto relative mb-1.5 max-w-[220px] rounded-2xl rounded-bl-sm border border-border/80 bg-card/95 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-foreground shadow-xl ytl-pop-in"
@@ -3095,7 +3565,8 @@ export function ValiCompanion() {
           <div
             className={cn(
               "pointer-events-auto group relative flex flex-col items-center transition-all duration-300 ease-out",
-              isMobileDocked && "-translate-x-9 scale-75 opacity-80"
+              isMobileDocked && "-translate-x-9 scale-75 opacity-80",
+              isHiding && !isOpen && "-translate-x-8 opacity-90"
             )}
           >
             <button
@@ -3103,7 +3574,13 @@ export function ValiCompanion() {
               onClick={handleActorClick}
               aria-expanded={isOpen}
               aria-label={panelIdentity.ariaLabel}
-              title="Clic para chatear · Doble clic para hacerle cosquillas a Vali"
+              title={
+                isHiding
+                  ? "Tocá para llamar a Vali"
+                  : heistActive
+                    ? "¡Atrapaste a Vali! Tocá para recuperar las letras"
+                    : "Clic para chatear · Doble clic para hacerle cosquillas a Vali"
+              }
               className="relative flex items-center justify-center rounded-full p-1 transition-transform duration-200 hover:scale-110 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary min-w-[44px] min-h-[44px]"
             >
               <ValiMascotSvg
@@ -3123,8 +3600,8 @@ export function ValiCompanion() {
               />
             </button>
 
-            {/* Sleek tiny floating tag beneath Vali's wheels (hidden when chat drawer is open or mobile-docked) */}
-            {!isOpen && !isMobileDocked && (
+            {/* Sleek tiny floating tag beneath Vali's wheels (hidden when chat drawer is open, hiding, or mobile-docked) */}
+            {!isOpen && !isMobileDocked && !isHiding && (
               <div className="mt-0.5 flex items-center gap-1 rounded-full border border-border/80 bg-card/95 backdrop-blur-md px-2 py-0.5 text-[10px] font-bold text-foreground shadow-md transition-all duration-200 opacity-85 group-hover:opacity-100 group-hover:border-primary/50">
                 <Sparkles className="w-2.5 h-2.5 text-primary shrink-0" />
                 <span>{panelIdentity.tagLabel}</span>

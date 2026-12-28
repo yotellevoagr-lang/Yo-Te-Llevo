@@ -1,6 +1,11 @@
 import type { GeneralSettings } from './types';
 import type { ValiMood } from './client-experience-utils';
 import type { ValiLinkItem, ValiQuickOption } from './vali-bot-utils';
+import {
+  VALI_EXTRA_BAD_JOKES,
+  VALI_EXTRA_GOOD_JOKES,
+  resolveValiExpandedBrainReply,
+} from './vali-brain-expanded';
 
 export interface ValiBrainMatch {
   message: string;
@@ -116,10 +121,11 @@ export const VALI_GOOD_JOKES: string[] = [
   'Mi valija cuando salgo de casa: cierra sobrada. Mi valija cuando vuelvo: hace falta un exorcista y tres personas sentadas arriba. 🧳',
   'Nada genera tanta adrenalina como escuchar "se liberaron los últimos dos lugares" justo cuando juraste que este año ahorrabas. 😂',
   '—¿Sacaste foto de las cataratas? —Sí, saqué 80… pero en 79 tengo el dedo adelante y en la otra cerré los ojos. 📷',
+  ...VALI_EXTRA_GOOD_JOKES,
 ];
 
 /**
- * 26 classic delightfully terrible dad jokes ("chistes malos").
+ * 50 classic delightfully terrible dad jokes ("chistes malos").
  */
 export const VALI_BAD_JOKES: string[] = [
   '¿Qué hace una valija en el gimnasio? ¡Saca músculo… de tanto que la cargaron! 💪',
@@ -148,6 +154,7 @@ export const VALI_BAD_JOKES: string[] = [
   '¿Por qué los esqueletos no se animan a hacer tirolesa? Porque no tienen agallas. 💀',
   '¿Qué le dice una pared a otra pared? ¡Nos encontramos en la esquina! 🧱',
   '¿Cuál es el último animal que subió al arca de Noé? El del-fín. 🐬',
+  ...VALI_EXTRA_BAD_JOKES,
 ];
 
 export function pickValiJoke(
@@ -227,10 +234,33 @@ export function resolveValiMegaBrainReply(input: {
   settings?: GeneralSettings | null;
   userName?: string;
   seed?: number;
+  upcomingTripDate?: string;
+  upcomingTripDestination?: string;
 }): ValiBrainMatch | null {
-  const { query, normalizedQuery: q, settings, userName, seed = 1 } = input;
+  const {
+    query,
+    normalizedQuery: q,
+    settings,
+    userName,
+    seed = 1,
+    upcomingTripDate,
+    upcomingTripDestination,
+  } = input;
   const firstName = userName ? userName.split(' ')[0] : '';
   const hey = firstName ? `, **${firstName}**` : '';
+
+  // 0. Check expanded 82+ category brain (mini-guides, seasons, logistics, zodiac, riddles, trivia, objections)
+  const expanded = resolveValiExpandedBrainReply({
+    query,
+    normalizedQuery: q,
+    seed,
+    userName,
+    upcomingTripDate,
+    upcomingTripDestination,
+  });
+  if (expanded) {
+    return expanded;
+  }
 
   // 1. Account registration & signup
   if (/(registr|hacerme una cuenta|crear cuenta|nueva cuenta|me pide dni|entro con google|entrar con gmail|mail ya existe|usuario ocupado|nombre de usuario|sin mail|gratis registr|para que sirve.*cuenta)/.test(q)) {

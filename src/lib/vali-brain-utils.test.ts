@@ -19,9 +19,9 @@ describe('vali-brain-utils', () => {
     assert.equal(normalizeArgentineTravelQuery('catarata iguasu en vrasil'), 'cataratas iguazu cataratas iguazu en brasil');
   });
 
-  it('has 50 jokes (24 good + 26 bad) and rotates without immediate repetition', () => {
-    assert.ok(VALI_GOOD_JOKES.length >= 24);
-    assert.ok(VALI_BAD_JOKES.length >= 26);
+  it('has 100 jokes (50 good + 50 bad) and rotates without immediate repetition', () => {
+    assert.ok(VALI_GOOD_JOKES.length >= 50, `Expected >=50 good jokes, got ${VALI_GOOD_JOKES.length}`);
+    assert.ok(VALI_BAD_JOKES.length >= 50, `Expected >=50 bad jokes, got ${VALI_BAD_JOKES.length}`);
 
     const g1 = pickValiJoke(1, 'good');
     const g2 = pickValiJoke(2, 'good');
@@ -38,7 +38,7 @@ describe('vali-brain-utils', () => {
     assert.ok(cmdBad.reply.includes(pickValiJoke(3, 'bad').joke));
   });
 
-  it('answers all major account, travel, safety, docs, payment, and fun intents', () => {
+  it('answers all major account, travel, safety, docs, payment, expanded guide, and fun intents', () => {
     const cases: Array<[string, RegExp]> = [
       ['como me registro en la pagina?', /100% gratis|google/i],
       ['no me llego el correo de verificacion', /spam|verify-email/i],
@@ -54,6 +54,14 @@ describe('vali-brain-utils', () => {
       ['boca o river?', /selección|viaje/i],
       ['mate dulce o amargo?', /mate/i],
       ['asdfghjkl', /gato|teclado/i],
+      ['que hacer en bariloche', /circuito chico|chocolate/i],
+      ['soy leo que destino me recomendas', /leo|florianópolis/i],
+      ['300 mil en 6 cuotas', /seña \(30%\)|90\.000/i],
+      ['contame una adivinanza', /adivinanza/i],
+      ['tirame una trivia de argentina', /trivia|argentina/i],
+      ['esta muy caro el viaje', /seña|cuotas/i],
+      ['como funciona la aduana y franquicia', /migraciones|dni físico/i],
+      ['dame una excusa para no ir a trabajar', /excusa/i],
     ];
 
     for (const [query, expected] of cases) {
@@ -66,6 +74,28 @@ describe('vali-brain-utils', () => {
       assert.ok(match, `Expected brain reply for "${query}"`);
       assert.match(match.message, expected, `Unexpected reply for "${query}": ${match.message}`);
     }
+  });
+
+  it('detects hide, hero letter heist, tornado, and new outfit interactive commands', () => {
+    const hideCmd = detectValiInteractiveCommand('escondete vali', 1);
+    assert.ok(hideCmd);
+    assert.equal(hideCmd.type, 'hide');
+    assert.equal(hideCmd.mood, 'hiding');
+
+    const heistCmd = detectValiInteractiveCommand('roba las letras del titulo', 1);
+    assert.ok(heistCmd);
+    assert.equal(heistCmd.type, 'heist');
+    assert.equal(heistCmd.mood, 'sneaking');
+
+    const tornadoCmd = detectValiInteractiveCommand('haceme un tornado de ropa', 1);
+    assert.ok(tornadoCmd);
+    assert.equal(tornadoCmd.type, 'tornado');
+    assert.equal(tornadoCmd.outfit, 'mashup');
+
+    const astronautCmd = detectValiInteractiveCommand('ponete el traje de astronauta', 1);
+    assert.ok(astronautCmd);
+    assert.equal(astronautCmd.type, 'outfit');
+    assert.equal(astronautCmd.outfit, 'astronaut');
   });
 
   it('integrates typo-tolerant matching and budget slang into resolveValiProgrammedReply', () => {
