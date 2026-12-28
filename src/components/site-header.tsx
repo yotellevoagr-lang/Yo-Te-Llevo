@@ -25,10 +25,12 @@ import { auth } from "@/lib/firebase"
 import { cn } from "@/lib/utils"
 import { ClientNotificationBell } from "@/components/notifications/client-notification-bell"
 import { useFeatureVisibility } from "@/hooks/use-feature-visibility"
+import { usePWAInstall } from "@/hooks/use-pwa-install"
 
 export function SiteHeader() {
   const { user, userRole, availableRoles } = useAuth();
   const { visibility, ready: visReady } = useFeatureVisibility();
+  const { mounted: pwaMounted, showDownloadSection } = usePWAInstall();
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useTranslation();
@@ -89,7 +91,7 @@ export function SiteHeader() {
     { href: "/flyers", label: t('nav.flyers') },
     ...(visReady && visibility.communityClients ? [{ href: "/community", label: "Comunidad" }] : []),
     ...(visReady && visibility.rafflesClients ? [{ href: "/raffles", label: "Sorteos" }] : []),
-    { href: "/download", label: t('nav.download', { defaultValue: 'Descargar App' }) },
+    ...(!pwaMounted || showDownloadSection ? [{ href: "/download", label: t('nav.download', { defaultValue: 'Descargar App' }) }] : []),
     { href: "/contact", label: t('nav.contact') },
   ]
 

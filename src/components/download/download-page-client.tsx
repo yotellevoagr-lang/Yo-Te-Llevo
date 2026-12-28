@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Download,
   Smartphone,
@@ -130,6 +131,7 @@ const WIDGET_PREVIEWS = [
 ];
 
 export function DownloadPageClient() {
+  const router = useRouter();
   const {
     mounted,
     isInstallable,
@@ -139,6 +141,11 @@ export function DownloadPageClient() {
     isWindows,
     isDesktop,
     deviceInfo,
+    pwaInstalled,
+    twaInstalled,
+    showDownloadSection,
+    showPwaCard,
+    showTwaCard,
     promptInstall,
   } = usePWAInstall();
 
@@ -146,6 +153,12 @@ export function DownloadPageClient() {
   const [showPwaGuide, setShowPwaGuide] = useState(false);
   const [installFeedback, setInstallFeedback] = useState<string | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+
+  useEffect(() => {
+    if (mounted && !showDownloadSection) {
+      router.replace("/");
+    }
+  }, [mounted, showDownloadSection, router]);
 
   useEffect(() => {
     try {
@@ -180,6 +193,10 @@ export function DownloadPageClient() {
     };
     fetchSettings();
   }, []);
+
+  if (mounted && !showDownloadSection) {
+    return null;
+  }
 
   const androidTwaUrl =
     settings?.androidTwaDownloadUrl?.trim() || DEFAULT_ANDROID_APK_URL;
@@ -242,13 +259,21 @@ export function DownloadPageClient() {
             <strong className="text-foreground">TWA / App Nativa</strong>.
           </p>
 
-          {mounted && isStandalone && (
+          {mounted && pwaInstalled && showTwaCard && (
             <div className="max-w-xl mx-auto mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3.5 flex items-center justify-center gap-3 text-emerald-800 dark:text-emerald-200">
               <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <p className="text-sm font-medium text-left">
-                ¡Ya estás usando la App de YO TE LLEVO! Si querés, igual podés
-                revisar acá abajo las diferencias o instalar la versión nativa
-                de tu dispositivo.
+                Ya tenés la PWA instalada — también podés sumar la versión
+                nativa {isAndroid ? "(TWA .apk con widgets)" : "de Windows (.exe)"}.
+              </p>
+            </div>
+          )}
+
+          {mounted && twaInstalled && showPwaCard && (
+            <div className="max-w-xl mx-auto mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3.5 flex items-center justify-center gap-3 text-emerald-800 dark:text-emerald-200">
+              <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <p className="text-sm font-medium text-left">
+                Ya tenés la App {isAndroid ? "Android (TWA)" : "de escritorio"} instalada — también podés sumar la PWA rápida.
               </p>
             </div>
           )}
@@ -269,9 +294,17 @@ export function DownloadPageClient() {
         ) : (
           <>
             {/* ANDROID: PWA + TWA (.apk) */}
-            {isAndroid && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+            {isAndroid && (showPwaCard || showTwaCard) && (
+              <div
+                className={cn(
+                  "grid gap-6 items-stretch",
+                  showPwaCard && showTwaCard
+                    ? "grid-cols-1 md:grid-cols-2"
+                    : "grid-cols-1 max-w-xl mx-auto"
+                )}
+              >
                 {/* PWA Card */}
+                {showPwaCard && (
                 <div className="flex flex-col rounded-3xl border border-border bg-card p-6 sm:p-7 shadow-sm hover:border-primary/40 transition-colors">
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400">
@@ -370,8 +403,10 @@ export function DownloadPageClient() {
                     )}
                   </div>
                 </div>
+                )}
 
                 {/* Android TWA APK Card */}
+                {showTwaCard && (
                 <div className="flex flex-col rounded-3xl border-2 border-primary bg-card p-6 sm:p-7 shadow-md relative overflow-hidden">
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
@@ -449,11 +484,12 @@ export function DownloadPageClient() {
                     </div>
                   </div>
                 </div>
+                )}
               </div>
             )}
 
             {/* iOS: PWA ONLY */}
-            {isIOS && (
+            {isIOS && showPwaCard && (
               <div className="max-w-xl mx-auto">
                 <div className="flex flex-col rounded-3xl border-2 border-primary bg-card p-6 sm:p-8 shadow-md">
                   <div className="flex items-start justify-between gap-3 mb-4">
@@ -523,9 +559,17 @@ export function DownloadPageClient() {
             )}
 
             {/* WINDOWS PC: PWA + Desktop (.exe) */}
-            {isWindows && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+            {isWindows && (showPwaCard || showTwaCard) && (
+              <div
+                className={cn(
+                  "grid gap-6 items-stretch",
+                  showPwaCard && showTwaCard
+                    ? "grid-cols-1 md:grid-cols-2"
+                    : "grid-cols-1 max-w-xl mx-auto"
+                )}
+              >
                 {/* PC PWA Card */}
+                {showPwaCard && (
                 <div className="flex flex-col rounded-3xl border border-border bg-card p-6 sm:p-7 shadow-sm hover:border-primary/40 transition-colors">
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400">
@@ -614,8 +658,10 @@ export function DownloadPageClient() {
                     )}
                   </div>
                 </div>
+                )}
 
                 {/* Windows Desktop App Card */}
+                {showTwaCard && (
                 <div className="flex flex-col rounded-3xl border-2 border-primary bg-card p-6 sm:p-7 shadow-md">
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
@@ -691,11 +737,12 @@ export function DownloadPageClient() {
                     </div>
                   </div>
                 </div>
+                )}
               </div>
             )}
 
             {/* OTHER DESKTOP (macOS / Linux / Other) */}
-            {isDesktop && !isWindows && (
+            {isDesktop && !isWindows && showPwaCard && (
               <div className="max-w-xl mx-auto">
                 <div className="flex flex-col rounded-3xl border-2 border-primary bg-card p-6 sm:p-8 shadow-md">
                   <div className="flex items-start justify-between gap-3 mb-4">

@@ -27,6 +27,16 @@ export async function GET() {
     dir: "ltr",
     categories: ["travel", "tourism", "lifestyle"],
     prefer_related_applications: false,
+    related_applications: [
+      {
+        platform: "webapp",
+        url: "https://yotellevo.cc/api/pwa/manifest",
+      },
+      {
+        platform: "play",
+        id: "cc.yotellevo.app",
+      },
+    ],
     launch_handler: {
       client_mode: "navigate-existing",
     },

@@ -1,6 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { detectDevicePlatformFromUA } from "./download-platform";
+import {
+  computeDownloadAvailability,
+  detectDevicePlatformFromUA,
+} from "./download-platform";
 
 describe("detectDevicePlatformFromUA", () => {
   it("detects Android Chrome as android mobile", () => {
@@ -84,5 +87,121 @@ describe("detectDevicePlatformFromUA", () => {
     assert.equal(info.isDesktop, true);
     assert.equal(info.isMobile, false);
     assert.equal(info.label, "PC Linux");
+  });
+});
+
+describe("computeDownloadAvailability", () => {
+  const android = detectDevicePlatformFromUA("Mozilla/5.0 (Linux; Android 14)");
+  const windows = detectDevicePlatformFromUA("Mozilla/5.0 (Windows NT 10.0)", "Win32");
+  const ios = detectDevicePlatformFromUA("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5)");
+  const macos = detectDevicePlatformFromUA("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6)", "MacIntel", 0);
+
+  it("hides entire section and both cards when running inside an installed app", () => {
+    for (const platformInfo of [android, windows, ios, macos]) {
+      assert.deepEqual(
+        computeDownloadAvailability({
+          platformInfo,
+          isRunningInsideApp: true,
+          pwaInstalled: false,
+          twaInstalled: false,
+        }),
+        { showDownloadSection: false, showPwaCard: false, showTwaCard: false }
+      );
+    }
+  });
+
+  it("shows both cards on Android when neither app is installed", () => {
+    assert.deepEqual(
+      computeDownloadAvailability({
+        platformInfo: android,
+        isRunningInsideApp: false,
+        pwaInstalled: false,
+        twaInstalled: false,
+      }),
+      { showDownloadSection: true, showPwaCard: true, showTwaCard: true }
+    );
+  });
+
+  it("shows only TWA card on Android when only PWA is installed", () => {
+    assert.deepEqual(
+      computeDownloadAvailability({
+        platformInfo: android,
+        isRunningInsideApp: false,
+        pwaInstalled: true,
+        twaInstalled: false,
+      }),
+      { showDownloadSection: true, showPwaCard: false, showTwaCard: true }
+    );
+  });
+
+  it("shows only PWA card on Android when only TWA is installed", () => {
+    assert.deepEqual(
+      computeDownloadAvailability({
+        platformInfo: android,
+        isRunningInsideApp: false,
+        pwaInstalled: false,
+        twaInstalled: true,
+      }),
+      { showDownloadSection: true, showPwaCard: true, showTwaCard: false }
+    );
+  });
+
+  it("hides entire section on Android when both PWA and TWA are installed", () => {
+    assert.deepEqual(
+      computeDownloadAvailability({
+        platformInfo: android,
+        isRunningInsideApp: false,
+        pwaInstalled: true,
+        twaInstalled: true,
+      }),
+      { showDownloadSection: false, showPwaCard: false, showTwaCard: false }
+    );
+  });
+
+  it("shows only Windows .exe card when only PWA is installed on Windows PC", () => {
+    assert.deepEqual(
+      computeDownloadAvailability({
+        platformInfo: windows,
+        isRunningInsideApp: false,
+        pwaInstalled: true,
+        twaInstalled: false,
+      }),
+      { showDownloadSection: true, showPwaCard: false, showTwaCard: true }
+    );
+  });
+
+  it("hides entire section on Windows PC when both PWA and desktop app are installed", () => {
+    assert.deepEqual(
+      computeDownloadAvailability({
+        platformInfo: windows,
+        isRunningInsideApp: false,
+        pwaInstalled: true,
+        twaInstalled: true,
+      }),
+      { showDownloadSection: false, showPwaCard: false, showTwaCard: false }
+    );
+  });
+
+  it("shows only PWA card on iOS/macOS when uninstalled and hides section once installed", () => {
+    for (const platformInfo of [ios, macos]) {
+      assert.deepEqual(
+        computeDownloadAvailability({
+          platformInfo,
+          isRunningInsideApp: false,
+          pwaInstalled: false,
+          twaInstalled: false,
+        }),
+        { showDownloadSection: true, showPwaCard: true, showTwaCard: false }
+      );
+      assert.deepEqual(
+        computeDownloadAvailability({
+          platformInfo,
+          isRunningInsideApp: false,
+          pwaInstalled: true,
+          twaInstalled: false,
+        }),
+        { showDownloadSection: false, showPwaCard: false, showTwaCard: false }
+      );
+    }
   });
 });

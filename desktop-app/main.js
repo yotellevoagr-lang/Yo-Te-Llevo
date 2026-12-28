@@ -140,7 +140,24 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadURL(START_URL).catch(() => {
+  let launchUrl = START_URL;
+  try {
+    const userDataDir = app.getPath("userData");
+    const firstLaunchFlagPath = path.join(userDataDir, "intro-video-seen.flag");
+    if (!fs.existsSync(firstLaunchFlagPath)) {
+      fs.mkdirSync(userDataDir, { recursive: true });
+      fs.writeFileSync(firstLaunchFlagPath, String(Date.now()), "utf8");
+      const parsed = new URL(START_URL);
+      if (!parsed.searchParams.has("first_launch")) {
+        parsed.searchParams.set("first_launch", "1");
+      }
+      launchUrl = parsed.toString();
+    }
+  } catch {
+    // Keep default launchUrl if userData is unavailable
+  }
+
+  mainWindow.loadURL(launchUrl).catch(() => {
     mainWindow.loadURL(buildOfflineHtml()).catch(() => {});
   });
 

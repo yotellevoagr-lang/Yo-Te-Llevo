@@ -111,3 +111,47 @@ export function detectDevicePlatform(): DevicePlatformInfo {
     nav.maxTouchPoints || 0
   );
 }
+
+export interface DownloadAvailabilityInput {
+  platformInfo: DevicePlatformInfo;
+  isRunningInsideApp: boolean;
+  pwaInstalled: boolean;
+  twaInstalled: boolean;
+}
+
+export interface DownloadAvailability {
+  showDownloadSection: boolean;
+  showPwaCard: boolean;
+  showTwaCard: boolean;
+}
+
+export function computeDownloadAvailability(
+  input: DownloadAvailabilityInput
+): DownloadAvailability {
+  const { platformInfo, isRunningInsideApp, pwaInstalled, twaInstalled } = input;
+
+  if (isRunningInsideApp) {
+    return {
+      showDownloadSection: false,
+      showPwaCard: false,
+      showTwaCard: false,
+    };
+  }
+
+  if (platformInfo.isAndroid || platformInfo.isWindows) {
+    const showPwaCard = !pwaInstalled;
+    const showTwaCard = !twaInstalled;
+    return {
+      showDownloadSection: showPwaCard || showTwaCard,
+      showPwaCard,
+      showTwaCard,
+    };
+  }
+
+  const showPwaCard = !pwaInstalled;
+  return {
+    showDownloadSection: showPwaCard,
+    showPwaCard,
+    showTwaCard: false,
+  };
+}

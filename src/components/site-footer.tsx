@@ -6,6 +6,7 @@ import { Instagram, Facebook, Phone, Mail, MapPin, Compass, Globe, ShieldCheck, 
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { GeneralSettings } from "@/lib/types"
+import { usePWAInstall } from "@/hooks/use-pwa-install"
 
 const WhatsAppIcon = () => (
   <svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="currentColor">
@@ -16,6 +17,7 @@ const WhatsAppIcon = () => (
 
 export function SiteFooter() {
   const { t } = useTranslation()
+  const { mounted: pwaMounted, showDownloadSection } = usePWAInstall()
   const [settings, setSettings] = useState<GeneralSettings | null>(null)
 
   useEffect(() => {
@@ -138,7 +140,7 @@ export function SiteFooter() {
                 { href: '/', label: t('footer.nav_home') },
                 { href: '/tours', label: t('footer.nav_catalog') },
                 { href: '/flyers', label: t('footer.nav_flyers') },
-                { href: '/download', label: t('footer.nav_download', { defaultValue: 'Descargar App' }) },
+                ...(!pwaMounted || showDownloadSection ? [{ href: '/download', label: t('footer.nav_download', { defaultValue: 'Descargar App' }) }] : []),
                 { href: '/contact', label: t('footer.nav_contact') },
                 { href: '/login', label: t('footer.nav_login') },
               ].map(({ href, label }) => (
