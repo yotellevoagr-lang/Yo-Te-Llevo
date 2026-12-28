@@ -51,53 +51,57 @@ export function ValiHeroTitle({ text, className }: ValiHeroTitleProps) {
     return list;
   }, [text]);
 
+  const charToOrder = useMemo(() => {
+    const map = new Map<number, number>();
+    nonSpaceIndices.forEach((charIdx, order) => map.set(charIdx, order));
+    return map;
+  }, [nonSpaceIndices]);
+
   const stolenSet = useMemo(() => {
     if (!heist.active || heist.stolenCount <= 0) return new Set<number>();
     const slice = nonSpaceIndices.slice(-Math.min(heist.stolenCount, nonSpaceIndices.length));
     return new Set(slice);
   }, [heist.active, heist.stolenCount, nonSpaceIndices]);
 
-  const handleCatchClick = () => {
-    if (!heist.active && !heist.returning) return;
-    window.dispatchEvent(new CustomEvent(VALI_LETTER_CAUGHT_EVENT));
-  };
-
-  if (!heist.active && !heist.returning) {
-    return <h1 className={className}>{text}</h1>;
-  }
-
   return (
     <h1
+      data-vali-hero-title="true"
+      data-vali-hero-total={nonSpaceIndices.length}
       aria-label={text}
-      onClick={handleCatchClick}
-      className={cn(className, "cursor-pointer select-none")}
-      title="¡Tocá para recuperar las letras de Vali!"
+      className={cn(className, heist.active && "select-none")}
+      title={heist.active ? "¡Tocá a Vali para recuperar las letras!" : undefined}
     >
-      <span aria-hidden="true">
-        {Array.from(text).map((ch, idx) => {
-          if (ch === " ") {
-            return <React.Fragment key={idx}> </React.Fragment>;
-          }
-          const isStolen = stolenSet.has(idx);
-          const isReturning = heist.returning && idx >= (nonSpaceIndices[nonSpaceIndices.length - 8] ?? 0);
-          return (
-            <span
-              key={idx}
-              className={cn(
-                isStolen && !heist.returning && "ytl-vali-letter-stolen",
-                isReturning && "ytl-vali-letter-return"
-              )}
-              style={
-                isReturning
-                  ? { animationDelay: `${(idx % 7) * 45}ms` }
-                  : undefined
-              }
-            >
-              {ch}
-            </span>
-          );
-        })}
-      </span>
+      {heist.active || heist.returning ? (
+        <span aria-hidden="true">
+          {Array.from(text).map((ch, idx) => {
+            if (ch === " ") {
+              return <React.Fragment key={idx}> </React.Fragment>;
+            }
+            const order = charToOrder.get(idx) ?? 0;
+            const isStolen = stolenSet.has(idx);
+            const isReturning = heist.returning;
+            return (
+              <span
+                key={idx}
+                data-vali-hero-letter-idx={order}
+                className={cn(
+                  isStolen && !heist.returning && "ytl-vali-letter-stolen",
+                  isReturning && "ytl-vali-letter-return"
+                )}
+                style={
+                  isReturning
+                    ? { animationDelay: `${(order % 12) * 35}ms` }
+                    : undefined
+                }
+              >
+                {ch}
+              </span>
+            );
+          })}
+        </span>
+      ) : (
+        text
+      )}
     </h1>
   );
 }

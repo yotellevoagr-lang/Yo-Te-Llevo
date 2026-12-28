@@ -103,6 +103,20 @@ export function ValiMascotSvg({
   const isProud = !isPrivacy && !isSleeping && mood === "proud";
   const isShy = !isPrivacy && !isSleeping && mood === "shy";
   const isShivering = !isPrivacy && !isSleeping && mood === "shivering";
+  const isGrabbing = !isPrivacy && !isSleeping && mood === "grabbing";
+  const isBackflip = !isPrivacy && !isSleeping && mood === "backflip";
+  const isMoonwalk = !isPrivacy && !isSleeping && mood === "moonwalk";
+  const isConfetti = !isPrivacy && !isSleeping && mood === "confetti";
+  const isFlying = !isPrivacy && !isSleeping && mood === "superhero_fly";
+  const isJuggling = !isPrivacy && !isSleeping && mood === "juggling";
+  const isKarate = !isPrivacy && !isSleeping && mood === "karate";
+  const isGuitar = !isPrivacy && !isSleeping && mood === "guitar_solo";
+  const isMate = !isPrivacy && !isSleeping && mood === "mate_sip";
+  const isSelfie = !isPrivacy && !isSleeping && mood === "selfie";
+  const isParachute = !isPrivacy && !isSleeping && mood === "parachute";
+  const isRocket = !isPrivacy && !isSleeping && mood === "rocket_boost";
+  const isMeditate = !isPrivacy && !isSleeping && mood === "meditate";
+  const isSneeze = !isPrivacy && !isSleeping && mood === "sneeze";
   const isCelebrating =
     !isPrivacy &&
     !isDizzy &&
@@ -114,7 +128,10 @@ export function ValiMascotSvg({
       isLove ||
       isSpinning ||
       isLaughing ||
-      isProud);
+      isProud ||
+      isConfetti ||
+      isGuitar ||
+      isSelfie);
   const isWaving = !isPrivacy && !isDizzy && !isSleeping && mood === "waving";
   const isRolling = !isPrivacy && !isSleeping && (mood === "rolling" || speedRatio > 0.22);
 
@@ -177,10 +194,11 @@ export function ValiMascotSvg({
         "select-none overflow-visible",
         isSpinning && "ytl-vali-spin",
         isTornado && "ytl-vali-tornado",
+        isBackflip && "ytl-vali-backflip",
         className
       )}
       style={
-        !isSpinning && !isTornado && !isSleeping && !isRolling
+        !isSpinning && !isTornado && !isBackflip && !isSleeping && !isRolling
           ? {
               transform: `perspective(260px) rotateY(${clampVal(nx * 12, -14, 14)}deg) rotateX(${clampVal(-ny * 8, -10, 10)}deg)`,
               transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
@@ -280,6 +298,20 @@ export function ValiMascotSvg({
             !isLaughing &&
             !isProud &&
             !isShivering &&
+            !isGrabbing &&
+            !isBackflip &&
+            !isMoonwalk &&
+            !isConfetti &&
+            !isFlying &&
+            !isJuggling &&
+            !isKarate &&
+            !isGuitar &&
+            !isMate &&
+            !isSelfie &&
+            !isParachute &&
+            !isRocket &&
+            !isMeditate &&
+            !isSneeze &&
             "ytl-vali-float",
           isSleeping && "ytl-vali-sleep",
           isDizzy && "ytl-vali-dizzy",
@@ -292,6 +324,19 @@ export function ValiMascotSvg({
           isLaughing && "ytl-vali-laugh",
           isProud && "ytl-vali-proud",
           isShivering && "ytl-vali-shiver",
+          isGrabbing && "ytl-vali-grab",
+          isMoonwalk && "ytl-vali-moonwalk",
+          isConfetti && "ytl-vali-dance",
+          isFlying && "ytl-vali-fly",
+          isJuggling && "ytl-vali-juggle",
+          isKarate && "ytl-vali-karate",
+          isGuitar && "ytl-vali-guitar",
+          isMate && "ytl-vali-mate",
+          isSelfie && "ytl-vali-selfie",
+          isParachute && "ytl-vali-parachute",
+          isRocket && "ytl-vali-rocket",
+          isMeditate && "ytl-vali-meditate",
+          isSneeze && "ytl-vali-sneeze",
           shake && "ytl-vali-shake",
           hop && "ytl-vali-hop"
         )}
@@ -1209,6 +1254,136 @@ export function ValiMascotSvg({
           {isSneaking && (
             <g className="ytl-vali-spark" fill="#f59e0b" fontSize="14" fontWeight="800">
               <text x="106" y="32">🤫</text>
+            </g>
+          )}
+
+          {/* 14 NEW STUDIO ANIMATION PROPS & OVERLAYS */}
+          {isGrabbing && (
+            <g className="ytl-vali-spark" pointerEvents="none">
+              <circle cx="98" cy="18" r="10" fill="#fef08a" opacity="0.7" />
+              <path d="M90 22 Q98 6 106 16" stroke="#1e293b" strokeWidth="3.5" strokeLinecap="round" fill="none" />
+              <circle cx="106" cy="16" r="5" fill="#fff7ed" stroke="#1e293b" strokeWidth="1.6" />
+              <text x="112" y="16" fontSize="12">✨</text>
+            </g>
+          )}
+
+          {isConfetti && (
+            <g pointerEvents="none">
+              <rect className="ytl-vali-confetti" x="14" y="14" width="6" height="10" rx="1.5" fill="#ec4899" transform="rotate(-18 17 19)" />
+              <rect className="ytl-vali-confetti" x="118" y="18" width="6" height="9" rx="1.5" fill="#38bdf8" style={{ animationDelay: "0.2s" }} transform="rotate(22 121 22)" />
+              <circle className="ytl-vali-confetti" cx="36" cy="8" r="4" fill="#fbbf24" style={{ animationDelay: "0.35s" }} />
+              <circle className="ytl-vali-confetti" cx="104" cy="10" r="3.5" fill="#4ade80" style={{ animationDelay: "0.5s" }} />
+              <rect className="ytl-vali-confetti" x="8" y="54" width="7" height="5" rx="1" fill="#a855f7" style={{ animationDelay: "0.15s" }} />
+              <rect className="ytl-vali-confetti" x="122" y="52" width="7" height="5" rx="1" fill="#fb7185" style={{ animationDelay: "0.4s" }} />
+            </g>
+          )}
+
+          {isFlying && (
+            <g pointerEvents="none" opacity="0.85">
+              <path d="M10 112 L34 102" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" />
+              <path d="M18 126 L54 112" stroke="#bae6fd" strokeWidth="2.5" strokeLinecap="round" />
+              <path d="M98 118 L128 106" stroke="#fbbf24" strokeWidth="2.5" strokeLinecap="round" />
+              <text x="12" y="28" fontSize="14">⭐</text>
+              <text x="116" y="34" fontSize="12">💨</text>
+            </g>
+          )}
+
+          {isJuggling && (
+            <g pointerEvents="none">
+              <circle className="ytl-vali-juggle-ball" cx="70" cy="24" r="6" fill="#ec4899" stroke="#ffffff" strokeWidth="1.2" />
+              <circle className="ytl-vali-juggle-ball" cx="70" cy="24" r="6" fill="#38bdf8" stroke="#ffffff" strokeWidth="1.2" style={{ animationDelay: "-0.36s" }} />
+              <circle className="ytl-vali-juggle-ball" cx="70" cy="24" r="6" fill="#fbbf24" stroke="#ffffff" strokeWidth="1.2" style={{ animationDelay: "-0.72s" }} />
+            </g>
+          )}
+
+          {isKarate && (
+            <g pointerEvents="none">
+              <path d="M31 53 Q70 46 109 53 L108 60 Q70 54 32 60 Z" fill="#ef4444" stroke="#991b1b" strokeWidth="1.2" />
+              <path d="M107 55 L124 47 L119 56 L126 62 Z" fill="#ef4444" />
+              <path d="M116 74 Q130 82 118 96" stroke="#f97316" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+              <text x="8" y="34" fontSize="12" fontWeight="900" fill="#ef4444">HI-YA!</text>
+            </g>
+          )}
+
+          {isGuitar && (
+            <g pointerEvents="none">
+              <g transform="translate(26 78) rotate(-28)">
+                <rect x="0" y="6" width="24" height="16" rx="7" fill="#ef4444" stroke="#1e293b" strokeWidth="1.5" />
+                <circle cx="11" cy="14" r="3" fill="#fef08a" />
+                <rect x="22" y="11" width="38" height="5" rx="2" fill="#f59e0b" stroke="#1e293b" strokeWidth="1.2" />
+                <rect x="57" y="9" width="10" height="9" rx="2" fill="#1e293b" />
+              </g>
+              <text className="ytl-vali-note" x="108" y="28" fontSize="16" fill="#ef4444">🎸</text>
+              <text className="ytl-vali-note" x="12" y="32" fontSize="16" fill="#a855f7" style={{ animationDelay: "0.3s" }}>⚡</text>
+            </g>
+          )}
+
+          {isMate && (
+            <g pointerEvents="none">
+              <g transform="translate(96 72)">
+                <path d="M4 10 C2 20 6 29 14 29 C22 29 26 20 24 10 Z" fill="#78350f" stroke="#451a03" strokeWidth="1.5" />
+                <ellipse cx="14" cy="10" rx="10" ry="3.5" fill="#d97706" stroke="#451a03" strokeWidth="1.2" />
+                <ellipse cx="14" cy="10" rx="7" ry="2" fill="#65a30d" />
+                <line x1="16" y1="9" x2="25" y2="-6" stroke="#cbd5e1" strokeWidth="2.8" strokeLinecap="round" />
+                <circle cx="25" cy="-6" r="1.8" fill="#94a3b8" />
+                <path className="ytl-vali-steam" d="M10 3 Q8 -2 11 -7" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+                <path className="ytl-vali-steam" d="M16 2 Q19 -3 16 -8" stroke="#e2e8f0" strokeWidth="1.5" strokeLinecap="round" fill="none" style={{ animationDelay: "0.6s" }} />
+              </g>
+            </g>
+          )}
+
+          {isSelfie && (
+            <g pointerEvents="none">
+              <g transform="translate(98 58) rotate(-12)">
+                <rect x="0" y="5" width="24" height="17" rx="4" fill="#1e293b" stroke="#f8fafc" strokeWidth="1.4" />
+                <circle cx="12" cy="13.5" r="5" fill="#38bdf8" stroke="#f8fafc" strokeWidth="1.4" />
+                <rect x="6" y="2" width="7" height="4" rx="1" fill="#475569" />
+              </g>
+              <g className="ytl-vali-flash">
+                <path d="M110 30 L114 42 L126 46 L114 50 L110 62 L106 50 L94 46 L106 42 Z" fill="#fef08a" stroke="#f59e0b" strokeWidth="1.2" />
+              </g>
+            </g>
+          )}
+
+          {isParachute && (
+            <g pointerEvents="none">
+              <path d="M16 26 Q70 -20 124 26 Z" fill="#ec4899" stroke="#ffffff" strokeWidth="1.8" />
+              <path d="M36 24 Q70 -14 104 24" fill="#38bdf8" />
+              <path d="M54 24 Q70 -10 86 24" fill="#fbbf24" />
+              <line x1="20" y1="26" x2="46" y2="54" stroke="#475569" strokeWidth="1.3" />
+              <line x1="48" y1="25" x2="58" y2="52" stroke="#475569" strokeWidth="1.3" />
+              <line x1="92" y1="25" x2="82" y2="52" stroke="#475569" strokeWidth="1.3" />
+              <line x1="120" y1="26" x2="94" y2="54" stroke="#475569" strokeWidth="1.3" />
+            </g>
+          )}
+
+          {isRocket && (
+            <g pointerEvents="none">
+              <path d="M40 124 L46 144 L52 124 Z" fill="#f97316" />
+              <path d="M43 124 L46 136 L49 124 Z" fill="#fef08a" />
+              <path d="M88 124 L94 144 L100 124 Z" fill="#f97316" />
+              <path d="M91 124 L94 136 L97 124 Z" fill="#fef08a" />
+              <circle className="ytl-vali-bubble" cx="38" cy="138" r="5" fill="#e2e8f0" opacity="0.8" />
+              <circle className="ytl-vali-bubble" cx="102" cy="138" r="5" fill="#e2e8f0" opacity="0.8" style={{ animationDelay: "0.3s" }} />
+            </g>
+          )}
+
+          {isMeditate && (
+            <g pointerEvents="none" opacity="0.72">
+              <ellipse cx="70" cy="76" rx="54" ry="50" stroke="#a855f7" strokeWidth="1.8" strokeDasharray="6 6" fill="none" />
+              <ellipse cx="70" cy="76" rx="62" ry="57" stroke="#38bdf8" strokeWidth="1.2" strokeDasharray="4 8" fill="none" />
+              <text x="14" y="26" fontSize="14">✨</text>
+              <text x="114" y="26" fontSize="14">🧘</text>
+            </g>
+          )}
+
+          {isSneeze && (
+            <g pointerEvents="none">
+              <path d="M96 86 Q116 78 124 88 Q112 96 98 92 Z" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.4" />
+              <path d="M104 78 L120 70" stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" />
+              <path d="M108 86 L128 84" stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" />
+              <path d="M106 94 L124 100" stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" />
+              <text x="8" y="34" fontSize="11" fontWeight="900" fill="#0284c7">ACHÍS!</text>
             </g>
           )}
 

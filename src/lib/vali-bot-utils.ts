@@ -1074,7 +1074,7 @@ export function detectValiInteractiveCommand(
     return {
       type: 'hide',
       mood: 'hiding',
-      reply: '¡Listo, me escondo atrás del borde! Tocá el botón **"Llamar a Vali"** cuando me necesites. 😉',
+      reply: '¡Listo, me escondo atrás de algo en la página! Si me encontrás tocame encima… o apretá **"Llamar a Vali"**. 😉',
     };
   }
 
@@ -1083,7 +1083,7 @@ export function detectValiInteractiveCommand(
     return {
       type: 'heist',
       mood: 'sneaking',
-      reply: '🤫 ¡Shhh! Si estás en el inicio, mirá cómo me guardo las letras del título… ¡tocá el título para atraparme!',
+      reply: '🤫 ¡Shhh! En el inicio me voy acercando y me robo **todas las letras** del título… ¡no las devuelvo hasta que me toques!',
     };
   }
 
@@ -1199,8 +1199,153 @@ export function detectValiInteractiveCommand(
       reply: '¡Wiiiii! Giro de 360° con rueditas turbo ✨ ¿A qué destino te llevo hoy?',
       quickOptions: [
         { id: 'cmd_dance', label: '¡Bailá!', query: 'bailá' },
-        { id: 'cmd_fact', label: 'Dato viajero', query: 'dame un dato viajero' },
+        { id: 'cmd_backflip', label: '¡Mortal!', query: 'hacé un mortal' },
         { id: 'cmd_tours', label: 'Próximas salidas', query: '¿Cuáles son las próximas salidas?' },
+      ],
+    };
+  }
+
+  // 13 Extra Studio Animations
+  if (/\b(backflip|mortal|acrobacia|salto mortal|voltereta)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'backflip',
+      reply: '🤸 ¡MORTAL PARA ATRÁS! ¡Diez de diez en los Juegos Olímpicos de la Valija!',
+      quickOptions: [
+        { id: 'cmd_moonwalk', label: 'Moonwalk', query: 'hacé moonwalk' },
+        { id: 'cmd_rocket', label: 'Cohete', query: 'activá el cohete' },
+      ],
+    };
+  }
+  if (/\b(moonwalk|deslizate|michael|paso lunar)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'moonwalk',
+      reply: '🕺 ¡Hee-hee! ¡Deslizándome con rueditas de terciopelo!',
+      quickOptions: [
+        { id: 'cmd_guitar', label: 'Solo guitarra', query: 'tocá la guitarra' },
+        { id: 'cmd_confetti', label: '¡Confeti!', query: 'tirá confeti' },
+      ],
+    };
+  }
+  if (/\b(confeti|papel picado|fieston|tira confeti|tirar confeti)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'confetti',
+      reply: '🎉 ¡Lluvia de confeti viajero! ¡Porque cada escapada se festeja!',
+      quickOptions: [
+        { id: 'cmd_selfie', label: '¡Selfie!', query: 'sacate una selfie' },
+        { id: 'cmd_dance_c', label: '¡Bailá!', query: 'bailá' },
+      ],
+    };
+  }
+  if (/\b(vola|volar|superman|despega|planea)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'superhero_fly',
+      reply: '🦸‍♀️ ¡Arriba, arriba y a volar rumbo a tus próximas vacaciones!',
+      quickOptions: [
+        { id: 'cmd_para', label: 'Paracaídas', query: 'abrí el paracaídas' },
+        { id: 'cmd_rocket_f', label: 'Modo cohete', query: 'activá el cohete' },
+      ],
+    };
+  }
+  if (/\b(malabares|malabar|circo|pelotitas)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'juggling',
+      reply: '🤹 ¡Mirame haciendo malabares con tus ganas de viajar sin que se caiga ninguna!',
+      quickOptions: [
+        { id: 'cmd_karate_j', label: 'Karate', query: 'hacé karate' },
+        { id: 'cmd_joke_j', label: 'Un chiste', query: 'contame un chiste' },
+      ],
+    };
+  }
+  if (/\b(karate|patada|golpe|kung fu|ninja fight)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'karate',
+      reply: '🥋 ¡HI-YA! ¡Patada voladora contra el estrés de la semana!',
+      quickOptions: [
+        { id: 'cmd_med_k', label: 'Meditar', query: 'meditá' },
+        { id: 'cmd_backflip_k', label: '¡Mortal!', query: 'hacé un mortal' },
+      ],
+    };
+  }
+  if (/\b(guitarra|solo de guitarra|rockea|rockear|punteo)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'guitar_solo',
+      reply: '🎸 ¡TAAAAN-NAN-NAN! ¡Rock en vivo arriba del micro!',
+      quickOptions: [
+        { id: 'cmd_dance_g', label: '¡Bailá!', query: 'bailá' },
+        { id: 'cmd_confetti_g', label: 'Confeti', query: 'tirá confeti' },
+      ],
+    };
+  }
+  if (/\b(mate|matecito|ceba|cebame|unos mates|tomar mate)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'mate_sip',
+      reply: '🧉 ¡Shh! Unos buenos mates amargos con ruta de fondo… ¡infaltable en Argentina!',
+      quickOptions: [
+        { id: 'cmd_selfie_m', label: '¡Selfie!', query: 'sacate una selfie' },
+        { id: 'cmd_tours_m', label: 'Ver salidas', query: '¿Cuáles son las próximas salidas?' },
+      ],
+    };
+  }
+  if (/\b(selfie|sacate una foto|pose|sonrei|flash|foto)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'selfie',
+      reply: '📸 ¡Decí “Bariloche”! *¡Click!* Salimos espectaculares para el álbum del viaje.',
+      quickOptions: [
+        { id: 'cmd_mate_s', label: 'Un mate', query: 'cebame un mate' },
+        { id: 'cmd_confetti_s', label: 'Confeti', query: 'tirá confeti' },
+      ],
+    };
+  }
+  if (/\b(paracaidas|aterriza|caida libre|suave)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'parachute',
+      reply: '🪂 ¡Aterrizaje suave directo en modo vacaciones!',
+      quickOptions: [
+        { id: 'cmd_fly_p', label: '¡Volá!', query: 'volá' },
+        { id: 'cmd_rocket_p', label: '¡Cohete!', query: 'activá el cohete' },
+      ],
+    };
+  }
+  if (/\b(cohete|turbo|despegue|propulsor|modo cohete)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'rocket_boost',
+      reply: '🚀 ¡3… 2… 1… DESPEGUE! ¡Rueditas en modo propulsor turbo!',
+      quickOptions: [
+        { id: 'cmd_para_r', label: 'Paracaídas', query: 'abrí el paracaídas' },
+        { id: 'cmd_backflip_r', label: '¡Mortal!', query: 'hacé un mortal' },
+      ],
+    };
+  }
+  if (/\b(medita|meditar|zen|respira|relax total|om)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'meditate',
+      reply: '🧘 *Ommm…* inhalás aire de montaña, exhalás problemas de lunes.',
+      quickOptions: [
+        { id: 'cmd_mate_z', label: 'Matecito', query: 'tomar mate' },
+        { id: 'cmd_tours_z', label: 'Escapadas relax', query: 'termas y relax' },
+      ],
+    };
+  }
+  if (/\b(achis|estornuda|estornudo|salud)\b/.test(norm)) {
+    return {
+      type: 'animation',
+      mood: 'sneeze',
+      reply: '🤧 ¡A… A… ACHÍS! ¡Perdón, se me metió un poquito de polvo de la Ruta 40 en las rueditas!',
+      quickOptions: [
+        { id: 'cmd_winter_a', label: 'Traje Invierno', query: 'ponete el traje de invierno' },
+        { id: 'cmd_joke_a', label: 'Chiste malo', query: 'contame un chiste malo' },
       ],
     };
   }

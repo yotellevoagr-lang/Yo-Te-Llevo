@@ -1286,6 +1286,171 @@ html[data-theme-variant="dark-plum"] {
   animation: ytlValiLetterReturn 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* Vali Studio Pack: 14 Extra Playful Animations */
+@keyframes ytlValiGrab {
+  0% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+  35% { transform: translate(0px, -14px) rotate(-10deg) scale(0.92, 1.12); }
+  65% { transform: translate(0px, -22px) rotate(8deg) scale(1.06, 0.94); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+
+@keyframes ytlValiBackflip {
+  0% { transform: perspective(420px) translateY(0px) rotateX(0deg) scale(1, 1); }
+  22% { transform: perspective(420px) translateY(4px) rotateX(-18deg) scale(1.1, 0.88); }
+  52% { transform: perspective(420px) translateY(-34px) rotateX(-180deg) scale(0.94, 1.1); }
+  82% { transform: perspective(420px) translateY(-8px) rotateX(-340deg) scale(1.06, 0.94); }
+  100% { transform: perspective(420px) translateY(0px) rotateX(-360deg) scale(1, 1); }
+}
+
+@keyframes ytlValiMoonwalk {
+  0%, 100% { transform: translateX(0px) skewX(0deg) translateY(0px); }
+  25% { transform: translateX(-14px) skewX(8deg) translateY(-3px); }
+  50% { transform: translateX(-22px) skewX(-6deg) translateY(0px); }
+  75% { transform: translateX(-10px) skewX(6deg) translateY(-3px); }
+}
+
+@keyframes ytlValiFly {
+  0%, 100% { transform: translateY(-6px) rotate(-14deg) scale(1.02); }
+  50% { transform: translateY(-20px) rotate(-18deg) scale(1.06); }
+}
+
+@keyframes ytlValiJuggle {
+  0%, 100% { transform: rotate(-3deg) translateY(0px); }
+  50% { transform: rotate(3deg) translateY(-4px); }
+}
+
+@keyframes ytlValiJuggleBall {
+  0% { transform: translate(-22px, 14px); }
+  25% { transform: translate(-8px, -22px); }
+  50% { transform: translate(22px, 14px); }
+  75% { transform: translate(8px, -18px); }
+  100% { transform: translate(-22px, 14px); }
+}
+
+@keyframes ytlValiKarate {
+  0%, 100% { transform: translateX(0px) rotate(0deg) scale(1, 1); }
+  20% { transform: translateX(-6px) rotate(-10deg) scale(1.08, 0.92); }
+  45% { transform: translateX(12px) translateY(-10px) rotate(14deg) scale(0.96, 1.08); }
+  70% { transform: translateX(2px) rotate(-6deg) scale(1.04, 0.96); }
+}
+
+@keyframes ytlValiGuitar {
+  0%, 100% { transform: rotate(-5deg) translateY(0px); }
+  25% { transform: rotate(7deg) translateY(-6px); }
+  50% { transform: rotate(-6deg) translateY(-2px); }
+  75% { transform: rotate(6deg) translateY(-7px); }
+}
+
+@keyframes ytlValiMate {
+  0%, 100% { transform: rotate(0deg) translateY(0px); }
+  30% { transform: rotate(-4deg) translateY(-3px); }
+  55% { transform: rotate(3deg) translateY(-2px); }
+  80% { transform: rotate(-2deg) translateY(-1px); }
+}
+
+@keyframes ytlValiSelfie {
+  0%, 100% { transform: rotate(0deg) translateY(0px) scale(1); }
+  35% { transform: rotate(-7deg) translateY(-5px) scale(1.06); }
+  65% { transform: rotate(5deg) translateY(-3px) scale(1.03); }
+}
+
+@keyframes ytlValiFlash {
+  0%, 60%, 100% { opacity: 0; transform: scale(0.4); }
+  70% { opacity: 1; transform: scale(1.4); }
+  82% { opacity: 0.25; transform: scale(0.9); }
+}
+
+@keyframes ytlValiParachute {
+  0%, 100% { transform: translateY(-14px) rotate(-8deg); }
+  50% { transform: translateY(-2px) rotate(8deg); }
+}
+
+@keyframes ytlValiRocket {
+  0% { transform: translateY(0px) scale(1.05, 0.92); }
+  20% { transform: translateY(-4px) scale(0.94, 1.12); }
+  55% { transform: translateY(-26px) scale(0.96, 1.08); }
+  80% { transform: translateY(-18px) translateX(-2px) rotate(-2deg); }
+  90% { transform: translateY(-20px) translateX(2px) rotate(2deg); }
+  100% { transform: translateY(0px) scale(1, 1); }
+}
+
+@keyframes ytlValiMeditate {
+  0%, 100% { transform: translateY(-4px) scale(1, 1); }
+  50% { transform: translateY(-14px) scale(1.02, 1.02); }
+}
+
+@keyframes ytlValiSneeze {
+  0%, 100% { transform: translateX(0px) rotate(0deg) scale(1, 1); }
+  30% { transform: translateX(-6px) rotate(-10deg) translateY(-6px) scale(0.94, 1.1); }
+  48% { transform: translateX(10px) rotate(16deg) translateY(4px) scale(1.16, 0.86); }
+  68% { transform: translateX(-3px) rotate(-4deg) scale(0.98, 1.04); }
+}
+
+.ytl-vali-grab {
+  animation: ytlValiGrab 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ytl-vali-backflip {
+  animation: ytlValiBackflip 920ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center center;
+}
+
+.ytl-vali-moonwalk {
+  animation: ytlValiMoonwalk 1.2s ease-in-out infinite;
+}
+
+.ytl-vali-fly {
+  animation: ytlValiFly 1.3s ease-in-out infinite;
+}
+
+.ytl-vali-juggle {
+  animation: ytlValiJuggle 900ms ease-in-out infinite;
+}
+
+.ytl-vali-juggle-ball {
+  animation: ytlValiJuggleBall 1.1s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ytl-vali-karate {
+  animation: ytlValiKarate 780ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ytl-vali-guitar {
+  animation: ytlValiGuitar 540ms ease-in-out infinite;
+}
+
+.ytl-vali-mate {
+  animation: ytlValiMate 1.6s ease-in-out infinite;
+}
+
+.ytl-vali-selfie {
+  animation: ytlValiSelfie 1.4s ease-in-out infinite;
+}
+
+.ytl-vali-flash {
+  animation: ytlValiFlash 1.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ytl-vali-parachute {
+  animation: ytlValiParachute 2.4s ease-in-out infinite;
+}
+
+.ytl-vali-rocket {
+  animation: ytlValiRocket 1.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ytl-vali-meditate {
+  animation: ytlValiMeditate 2.8s ease-in-out infinite;
+}
+
+.ytl-vali-sneeze {
+  animation: ytlValiSneeze 900ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ytl-page-stage,
   .ytl-pop-in,
@@ -1315,6 +1480,21 @@ html[data-theme-variant="dark-plum"] {
   .ytl-vali-laugh,
   .ytl-vali-shiver,
   .ytl-vali-proud,
+  .ytl-vali-grab,
+  .ytl-vali-backflip,
+  .ytl-vali-moonwalk,
+  .ytl-vali-fly,
+  .ytl-vali-juggle,
+  .ytl-vali-juggle-ball,
+  .ytl-vali-karate,
+  .ytl-vali-guitar,
+  .ytl-vali-mate,
+  .ytl-vali-selfie,
+  .ytl-vali-flash,
+  .ytl-vali-parachute,
+  .ytl-vali-rocket,
+  .ytl-vali-meditate,
+  .ytl-vali-sneeze,
   .ytl-vali-letter-stolen,
   .ytl-vali-letter-return,
   .ytl-vali-heart,

@@ -163,6 +163,34 @@ const HERO_HEIST_DELAY_MS = 15_000;
 const RAPID_OUTFIT_WINDOW_MS = 6_000;
 const RAPID_OUTFIT_THRESHOLD = 3;
 
+const VALI_ANIMATION_ACTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+  emoji: string;
+  mood: ValiMood;
+  bubble: string;
+  durationMs?: number;
+  special?: "hide" | "heist" | "tornado";
+}> = [
+  { id: "dance", label: "Bailar", emoji: "💃", mood: "dancing", bubble: "¡A mover las rueditas! ♪ ♫" },
+  { id: "backflip", label: "Mortal", emoji: "🤸", mood: "backflip", bubble: "¡Mortal para atrás! 10/10", durationMs: 1100 },
+  { id: "moonwalk", label: "Moonwalk", emoji: "🕺", mood: "moonwalk", bubble: "¡Hee-hee! Paso lunar en rueditas" },
+  { id: "confetti", label: "Confeti", emoji: "🎉", mood: "confetti", bubble: "¡Fiesta de confeti viajero!" },
+  { id: "fly", label: "Volar", emoji: "🦸", mood: "superhero_fly", bubble: "¡A volar rumbo a tus vacaciones!" },
+  { id: "juggle", label: "Malabares", emoji: "🤹", mood: "juggling", bubble: "¡Haciendo malabares con tus ganas de viajar!" },
+  { id: "karate", label: "Karate", emoji: "🥋", mood: "karate", bubble: "¡HI-YA! Patada al estrés" },
+  { id: "guitar", label: "Guitarra", emoji: "🎸", mood: "guitar_solo", bubble: "¡Solo de rock arriba del micro!" },
+  { id: "mate", label: "Tomar mate", emoji: "🧉", mood: "mate_sip", bubble: "¡Unos mates con ruta de fondo!" },
+  { id: "selfie", label: "Selfie", emoji: "📸", mood: "selfie", bubble: "¡Decí Bariloche! *¡Click!*" },
+  { id: "parachute", label: "Paracaídas", emoji: "🪂", mood: "parachute", bubble: "¡Aterrizaje suave en vacaciones!" },
+  { id: "rocket", label: "Cohete", emoji: "🚀", mood: "rocket_boost", bubble: "¡3… 2… 1… DESPEGUE!" },
+  { id: "meditate", label: "Meditar", emoji: "🧘", mood: "meditate", bubble: "Ommm… modo relax total" },
+  { id: "sneeze", label: "Estornudar", emoji: "🤧", mood: "sneeze", bubble: "¡ACHÍS! Polvo de la Ruta 40" },
+  { id: "tornado", label: "Tornado", emoji: "🌪️", mood: "tornado", bubble: "¡Tornado de ropa!", special: "tornado" },
+  { id: "hide", label: "Esconderse", emoji: "🫣", mood: "hiding", bubble: "¡Me escondo atrás de algo!", special: "hide" },
+  { id: "heist", label: "Robar letras", emoji: "🤫", mood: "sneaking", bubble: "¡Shhh! Voy por el título…", special: "heist" },
+];
+
 type ValiMotionMode = "follow" | "sections" | "parked";
 
 interface LiveChatSessionState {
@@ -292,6 +320,7 @@ export function ValiCompanion() {
   const [isSleeping, setIsSleeping] = useState(false);
   const [isCtaExcited, setIsCtaExcited] = useState(false);
   const [isHiding, setIsHiding] = useState(false);
+  const [hideSide, setHideSide] = useState<"right" | "left" | "top" | "screen-left">("screen-left");
   const [heistActive, setHeistActive] = useState(false);
   const [isTornado, setIsTornado] = useState(false);
   const [isSurprised, setIsSurprised] = useState(false);
@@ -307,7 +336,15 @@ export function ValiCompanion() {
   const isSleepingRef = useRef<boolean>(false);
   const isDizzyRef = useRef<boolean>(false);
   const isHidingRef = useRef<boolean>(false);
+  const hideSpotRef = useRef<{
+    x: number;
+    y: number;
+    side: "right" | "left" | "top" | "screen-left";
+    el: HTMLElement | null;
+  } | null>(null);
   const heistActiveRef = useRef<boolean>(false);
+  const heistHoldingAllRef = useRef<boolean>(false);
+  const heistTargetPosRef = useRef<Vec2 | null>(null);
   const heistSessionDoneRef = useRef<boolean>(false);
   const isInputFocusedRef = useRef<boolean>(false);
   const outfitChangeTimesRef = useRef<number[]>([]);
@@ -321,6 +358,8 @@ export function ValiCompanion() {
   const tornadoTimerRef = useRef<number | null>(null);
   const spinTimerRef = useRef<number | null>(null);
   const surprisedTimerRef = useRef<number | null>(null);
+  const specialAnimTimerRef = useRef<number | null>(null);
+  const grabResetTimerRef = useRef<number | null>(null);
   const idleHideTimerRef = useRef<number | null>(null);
   const heistStartTimerRef = useRef<number | null>(null);
   const heistIntervalRef = useRef<number | null>(null);
@@ -698,17 +737,159 @@ export function ValiCompanion() {
     [passportSummary.xp, unlockOptions, triggerTornadoMashup, triggerHop, showBubble]
   );
 
+  const triggerSpecialAnimation = useCallback(
+    (mood: ValiMood, bubbleText?: string, durationMs = 2800) => {
+      if (specialAnimTimerRef.current) window.clearTimeout(specialAnimTimerRef.current);
+      setActiveMood(mood);
+      triggerHop(false);
+      playValiSound(mood === "sneeze" || mood === "karate" ? "dizzy" : "giggle");
+      if (bubbleText) {
+        showBubble(bubbleText, durationMs, { force: true });
+      }
+      specialAnimTimerRef.current = window.setTimeout(() => {
+        setActiveMood((prev) => (prev === mood ? "celebrating" : prev));
+      }, durationMs);
+    },
+    [triggerHop, showBubble]
+  );
+
+  const computeHideSpotFromRect = useCallback(
+    (
+      rect: DOMRect,
+      preferredSide?: "right" | "left" | "top"
+    ): { x: number; y: number; side: "right" | "left" | "top" | "screen-left" } => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const clampX = (v: number) => Math.max(36, Math.min(vw - 36, v));
+      const clampY = (v: number) => Math.max(88, Math.min(vh - 88, v));
+      const side =
+        preferredSide ||
+        (rect.right + 42 < vw
+          ? "right"
+          : rect.left - 42 > 0
+            ? "left"
+            : "top");
+      if (side === "right") {
+        return {
+          x: clampX(rect.right + 12),
+          y: clampY(rect.top + Math.min(rect.height * 0.52, 110)),
+          side: "right",
+        };
+      }
+      if (side === "left") {
+        return {
+          x: clampX(rect.left - 12),
+          y: clampY(rect.top + Math.min(rect.height * 0.52, 110)),
+          side: "left",
+        };
+      }
+      return {
+        x: clampX(rect.left + rect.width * 0.72),
+        y: clampY(rect.top - 10),
+        side: "top",
+      };
+    },
+    []
+  );
+
+  const pickHideSpot = useCallback((): {
+    x: number;
+    y: number;
+    side: "right" | "left" | "top" | "screen-left";
+    el: HTMLElement | null;
+  } => {
+    if (typeof document === "undefined" || typeof window === "undefined") {
+      return { x: 46, y: 520, side: "screen-left", el: null };
+    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const candidates: HTMLElement[] = [];
+    const seen = new Set<HTMLElement>();
+    const pushAll = (selector: string) => {
+      document.querySelectorAll<HTMLElement>(selector).forEach((el) => {
+        if (seen.has(el) || el.closest("[data-vali-actor='true']")) return;
+        const r = el.getBoundingClientRect();
+        if (r.width >= 160 && r.height >= 72 && r.top >= 64 && r.bottom <= vh - 64 && r.left >= 0 && r.right <= vw) {
+          seen.add(el);
+          candidates.push(el);
+        }
+      });
+    };
+    pushAll("[data-vali-hide-target='true']");
+    pushAll("form");
+    pushAll("article");
+    pushAll("[data-vali-section] .rounded-2xl");
+
+    if (candidates.length === 0) {
+      return {
+        x: 34,
+        y: Math.max(120, vh - (vw < 768 ? 140 : 110)),
+        side: "screen-left",
+        el: null,
+      };
+    }
+    const el = candidates[Math.floor(Math.random() * Math.min(candidates.length, 4))];
+    const rect = el.getBoundingClientRect();
+    const pos = computeHideSpotFromRect(rect);
+    return { ...pos, el };
+  }, [computeHideSpotFromRect]);
+
   const startHiding = useCallback(() => {
     setIsOpen(false);
+    const spot = pickHideSpot();
+    hideSpotRef.current = spot;
+    setHideSide(spot.side);
     setIsHiding(true);
     isHidingRef.current = true;
     setActiveMood("hiding");
-    showBubble("🤫 Me escondí por acá…", 2800);
-  }, [showBubble]);
+    showBubble("🤫 Me escondí por acá atrás…", 2600);
+  }, [pickHideSpot, showBubble]);
+
+  // Keep hiding position anchored to the element while scrolling or resizing
+  useEffect(() => {
+    if (!isHiding) return;
+    const syncHidePos = () => {
+      const current = hideSpotRef.current;
+      if (!current) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (current.el && document.contains(current.el)) {
+        const r = current.el.getBoundingClientRect();
+        if (r.bottom >= 60 && r.top <= vh - 40 && r.width >= 120) {
+          const updated = computeHideSpotFromRect(
+            r,
+            current.side === "screen-left" ? undefined : current.side
+          );
+          hideSpotRef.current = { ...updated, el: current.el };
+          if (updated.side !== current.side) setHideSide(updated.side);
+          return;
+        }
+      }
+      const nextSpot = pickHideSpot();
+      hideSpotRef.current = nextSpot;
+      setHideSide(nextSpot.side);
+      if (!nextSpot.el && vw > 0) {
+        hideSpotRef.current = {
+          x: 34,
+          y: Math.max(120, vh - (vw < 768 ? 140 : 110)),
+          side: "screen-left",
+          el: null,
+        };
+      }
+    };
+    window.addEventListener("scroll", syncHidePos, { passive: true });
+    window.addEventListener("resize", syncHidePos, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", syncHidePos);
+      window.removeEventListener("resize", syncHidePos);
+    };
+  }, [isHiding, computeHideSpotFromRect, pickHideSpot]);
 
   const recallFromHiding = useCallback(
     (openChat = false) => {
       if (idleHideTimerRef.current) window.clearTimeout(idleHideTimerRef.current);
+      hideSpotRef.current = null;
+      setHideSide("screen-left");
       setIsHiding(false);
       isHidingRef.current = false;
       lastActivityRef.current = Date.now();
@@ -735,6 +916,12 @@ export function ValiCompanion() {
         window.clearInterval(heistIntervalRef.current);
         heistIntervalRef.current = null;
       }
+      if (grabResetTimerRef.current) {
+        window.clearTimeout(grabResetTimerRef.current);
+        grabResetTimerRef.current = null;
+      }
+      heistHoldingAllRef.current = false;
+      heistTargetPosRef.current = null;
       setHeistActive(false);
       heistActiveRef.current = false;
       dispatchHeist({ active: false, stolenCount: 0, returning: true });
@@ -743,8 +930,8 @@ export function ValiCompanion() {
       playValiSound("giggle");
       showBubble(
         caughtByUser
-          ? "¡Uy, me descubriste! 😳 ¡Ahí te las devuelvo!"
-          : "¡Jaja, era broma! Ahí te devuelvo todas tus letras 😄",
+          ? "¡Uy, me descubriste! 😳 ¡Ahí te devuelvo todas tus letras!"
+          : "¡Ahí van todas tus letras de vuelta! 😄",
         3800,
         { force: true }
       );
@@ -754,7 +941,7 @@ export function ValiCompanion() {
       if (heistReturnTimerRef.current) window.clearTimeout(heistReturnTimerRef.current);
       heistReturnTimerRef.current = window.setTimeout(() => {
         dispatchHeist({ active: false, stolenCount: 0, returning: false });
-      }, 900);
+      }, 1100);
     },
     [dispatchHeist, triggerSurprised, triggerHop, showBubble, grantPassportStamp]
   );
@@ -762,34 +949,78 @@ export function ValiCompanion() {
   const startLetterHeist = useCallback(() => {
     if (pathname !== "/" || isStaffPanel || heistActiveRef.current) return;
     if (heistIntervalRef.current) window.clearInterval(heistIntervalRef.current);
+    const titleEl = document.querySelector<HTMLElement>('h1[data-vali-hero-title="true"]');
+    const totalLetters = Math.max(1, Number(titleEl?.dataset.valiHeroTotal || 28));
+
     setIsOpen(false);
     setIsHiding(false);
     isHidingRef.current = false;
+    hideSpotRef.current = null;
+    heistHoldingAllRef.current = false;
     setHeistActive(true);
     heistActiveRef.current = true;
     heistSessionDoneRef.current = true;
     setActiveMood("sneaking");
-    let stolen = 1;
+
+    let stolen = 0;
     const quips = [
       "🤫 Nadie me ve…",
-      "Me guardo una letrita…",
+      "Me guardo esta letrita…",
       "Shhh… ni un ruido…",
       "Otra más para mi valija…",
+      "¡Ya casi me llevo toda la frase!",
     ];
-    dispatchHeist({ active: true, stolenCount: stolen, returning: false });
+
+    // Mount letter spans first so we can measure each letter's exact viewport coordinates
+    dispatchHeist({ active: true, stolenCount: 0, returning: false });
     showBubble(quips[0], 2600, { force: true });
+
+    const clampTarget = (x: number, y: number): Vec2 => ({
+      x: Math.max(46, Math.min(window.innerWidth - 46, x)),
+      y: Math.max(96, Math.min(window.innerHeight - 96, y)),
+    });
+
     heistIntervalRef.current = window.setInterval(() => {
-      stolen += 1;
-      if (stolen > 7) {
-        catchLetterHeist(false);
+      const targetOrder = totalLetters - 1 - stolen;
+      if (targetOrder < 0) {
+        if (heistIntervalRef.current) {
+          window.clearInterval(heistIntervalRef.current);
+          heistIntervalRef.current = null;
+        }
+        heistHoldingAllRef.current = true;
+        heistTargetPosRef.current = null;
+        setActiveMood("laughing");
+        showBubble("🤭 ¡Me guardé TODAS las letras! Tocame si las querés de vuelta…", 6500, { force: true });
         return;
       }
-      dispatchHeist({ active: true, stolenCount: stolen, returning: false });
-      if (stolen % 2 === 0) {
-        showBubble(quips[Math.floor(stolen / 2) % quips.length], 2200, { force: true });
+
+      const letterEl = document.querySelector<HTMLElement>(
+        `[data-vali-hero-letter-idx="${targetOrder}"]`
+      );
+      if (letterEl) {
+        const rect = letterEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight) {
+          heistTargetPosRef.current = clampTarget(
+            rect.left + rect.width * 0.5,
+            rect.bottom + 24
+          );
+        }
       }
-    }, 850);
-  }, [pathname, isStaffPanel, dispatchHeist, showBubble, catchLetterHeist]);
+
+      stolen += 1;
+      setActiveMood("grabbing");
+      dispatchHeist({ active: true, stolenCount: stolen, returning: false });
+      if (grabResetTimerRef.current) window.clearTimeout(grabResetTimerRef.current);
+      grabResetTimerRef.current = window.setTimeout(() => {
+        if (heistActiveRef.current && !heistHoldingAllRef.current) {
+          setActiveMood("sneaking");
+        }
+      }, 420);
+      if (stolen % 5 === 0) {
+        showBubble(quips[Math.floor(stolen / 5) % quips.length], 2200, { force: true });
+      }
+    }, 620);
+  }, [pathname, isStaffPanel, dispatchHeist, showBubble]);
 
   // Listen for Hero Title clicks when the user catches Vali stealing letters
   useEffect(() => {
@@ -805,6 +1036,12 @@ export function ValiCompanion() {
         window.clearInterval(heistIntervalRef.current);
         heistIntervalRef.current = null;
       }
+      if (grabResetTimerRef.current) {
+        window.clearTimeout(grabResetTimerRef.current);
+        grabResetTimerRef.current = null;
+      }
+      heistHoldingAllRef.current = false;
+      heistTargetPosRef.current = null;
       setHeistActive(false);
       heistActiveRef.current = false;
       dispatchHeist({ active: false, stolenCount: 0, returning: false });
@@ -1219,7 +1456,15 @@ export function ValiCompanion() {
       let target: Vec2;
       let parked = prefersReduced || motionMode === "parked";
 
-      if (isOpen) {
+      if (heistActiveRef.current && heistTargetPosRef.current) {
+        // Physically roll up to each letter of the Hero title to grab it!
+        target = heistTargetPosRef.current;
+        parked = false;
+      } else if (isHidingRef.current && hideSpotRef.current) {
+        // Physically tuck behind the chosen form/card/element edge (works on desktop & mobile!)
+        target = { x: hideSpotRef.current.x, y: hideSpotRef.current.y };
+        parked = false;
+      } else if (isOpen) {
         // When chatting, smoothly park Vali at bottom-left corner above mobile bottom nav
         target = { x: isCompact ? 50 : 74, y: h - mobileBottomMargin };
         parked = false;
@@ -1322,6 +1567,8 @@ export function ValiCompanion() {
       if (tornadoTimerRef.current) window.clearTimeout(tornadoTimerRef.current);
       if (spinTimerRef.current) window.clearTimeout(spinTimerRef.current);
       if (surprisedTimerRef.current) window.clearTimeout(surprisedTimerRef.current);
+      if (specialAnimTimerRef.current) window.clearTimeout(specialAnimTimerRef.current);
+      if (grabResetTimerRef.current) window.clearTimeout(grabResetTimerRef.current);
       if (idleHideTimerRef.current) window.clearTimeout(idleHideTimerRef.current);
       if (heistStartTimerRef.current) window.clearTimeout(heistStartTimerRef.current);
       if (heistIntervalRef.current) window.clearInterval(heistIntervalRef.current);
@@ -1656,9 +1903,13 @@ export function ValiCompanion() {
         grantPassportStamp("joke-lover");
       }
 
-      setActiveMood(cmd.mood);
-      triggerHop(false);
-      playValiSound("giggle");
+      if (cmd.type === "animation") {
+        triggerSpecialAnimation(cmd.mood, undefined, cmd.mood === "backflip" ? 1100 : 2800);
+      } else {
+        setActiveMood(cmd.mood);
+        triggerHop(false);
+        playValiSound("giggle");
+      }
       setMessages((prev) => [
         ...prev,
         ...baseMessages,
@@ -1682,6 +1933,7 @@ export function ValiCompanion() {
       isStaffPanel,
       startLetterHeist,
       grantPassportStamp,
+      triggerSpecialAnimation,
       triggerHop,
     ]
   );
@@ -2358,14 +2610,31 @@ export function ValiCompanion() {
     activeMood === "tornado" ||
     activeMood === "surprised" ||
     activeMood === "laughing" ||
-    activeMood === "spin";
+    activeMood === "spin" ||
+    activeMood === "grabbing" ||
+    activeMood === "backflip" ||
+    activeMood === "moonwalk" ||
+    activeMood === "confetti" ||
+    activeMood === "superhero_fly" ||
+    activeMood === "juggling" ||
+    activeMood === "karate" ||
+    activeMood === "guitar_solo" ||
+    activeMood === "mate_sip" ||
+    activeMood === "selfie" ||
+    activeMood === "parachute" ||
+    activeMood === "rocket_boost" ||
+    activeMood === "meditate" ||
+    activeMood === "sneeze" ||
+    activeMood === "dancing";
 
   const currentMood = isTornado
     ? "tornado"
     : isHiding && !isOpen
       ? "hiding"
       : heistActive && !isOpen
-        ? "sneaking"
+        ? activeMood === "grabbing" || activeMood === "laughing"
+          ? activeMood
+          : "sneaking"
         : isSurprised
           ? "surprised"
           : isDizzy
@@ -2773,6 +3042,46 @@ export function ValiCompanion() {
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* 1-Tap Animation Studio Panel */}
+                <div className="space-y-2 pt-1 border-t border-border/60">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Animaciones de Vali
+                    </p>
+                    <span className="text-[10px] font-semibold text-primary">
+                      {VALI_ANIMATION_ACTIONS.length} trucos
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {VALI_ANIMATION_ACTIONS.map((anim) => (
+                      <button
+                        key={anim.id}
+                        type="button"
+                        data-vali-anim={anim.id}
+                        onClick={() => {
+                          if (anim.special === "hide") {
+                            startHiding();
+                          } else if (anim.special === "tornado") {
+                            triggerTornadoMashup();
+                          } else if (anim.special === "heist") {
+                            if (pathname === "/" && !isStaffPanel) {
+                              startLetterHeist();
+                            } else {
+                              showBubble("¡Volvé al Inicio para verme robar las letras! 🤫", 3000, { force: true });
+                            }
+                          } else {
+                            triggerSpecialAnimation(anim.mood, anim.bubble, anim.durationMs ?? 2800);
+                          }
+                        }}
+                        className="rounded-xl border border-border/80 bg-card hover:border-primary/60 hover:bg-primary/5 px-2 py-2 text-[11px] font-semibold text-foreground flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95"
+                      >
+                        <span className="text-sm leading-none">{anim.emoji}</span>
+                        <span className="truncate max-w-full">{anim.label}</span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -3548,6 +3857,7 @@ export function ValiCompanion() {
           data-vali-outfit={currentOutfit}
           data-vali-docked={isMobileDocked ? "true" : "false"}
           data-vali-hiding={isHiding ? "true" : "false"}
+          data-vali-hide-side={isHiding ? hideSide : undefined}
           style={{
             transform: `translate3d(${Math.round(kinematicRef.current.x - 44)}px, ${Math.round(kinematicRef.current.y - 46)}px, 0)`,
             willChange: "transform",
@@ -3575,12 +3885,15 @@ export function ValiCompanion() {
             </div>
           )}
 
-          {/* Free-standing Interactive Vali Character (auto-tucks cleanly into left edge pocket on mobile fast scroll / form input) */}
+          {/* Free-standing Interactive Vali Character (auto-tucks cleanly into left edge pocket or peeks behind page elements!) */}
           <div
             className={cn(
               "pointer-events-auto group relative flex flex-col items-center transition-all duration-300 ease-out",
               isMobileDocked && "-translate-x-9 scale-75 opacity-80",
-              isHiding && !isOpen && "-translate-x-8 opacity-90"
+              isHiding && !isOpen && hideSide === "right" && "[clip-path:inset(0_0_0_36%)] rotate-[14deg] opacity-95",
+              isHiding && !isOpen && hideSide === "left" && "[clip-path:inset(0_36%_0_0)] -rotate-[14deg] opacity-95",
+              isHiding && !isOpen && hideSide === "top" && "[clip-path:inset(0_0_34%_0)] opacity-95",
+              isHiding && !isOpen && hideSide === "screen-left" && "-translate-x-8 opacity-90"
             )}
           >
             <button

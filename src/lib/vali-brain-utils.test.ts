@@ -96,6 +96,29 @@ describe('vali-brain-utils', () => {
     assert.ok(astronautCmd);
     assert.equal(astronautCmd.type, 'outfit');
     assert.equal(astronautCmd.outfit, 'astronaut');
+
+    const animCases: Array<[string, string]> = [
+      ['hace un mortal para atras', 'backflip'],
+      ['hace moonwalk', 'moonwalk'],
+      ['tira confeti', 'confetti'],
+      ['vola como superman', 'superhero_fly'],
+      ['hace malabares', 'juggling'],
+      ['hace karate', 'karate'],
+      ['toca la guitarra', 'guitar_solo'],
+      ['cebame un matecito', 'mate_sip'],
+      ['sacate una selfie', 'selfie'],
+      ['abri el paracaidas', 'parachute'],
+      ['activa el cohete', 'rocket_boost'],
+      ['medita un rato', 'meditate'],
+      ['achis salud', 'sneeze'],
+    ];
+
+    for (const [phrase, expectedMood] of animCases) {
+      const cmd = detectValiInteractiveCommand(phrase, 1);
+      assert.ok(cmd, `Expected command for "${phrase}"`);
+      assert.equal(cmd.type, 'animation', `Expected animation type for "${phrase}"`);
+      assert.equal(cmd.mood, expectedMood, `Expected mood "${expectedMood}" for "${phrase}"`);
+    }
   });
 
   it('integrates typo-tolerant matching and budget slang into resolveValiProgrammedReply', () => {

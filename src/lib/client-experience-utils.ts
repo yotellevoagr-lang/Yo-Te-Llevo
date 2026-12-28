@@ -24,7 +24,21 @@ export type ValiMood =
   | 'laughing'
   | 'proud'
   | 'shy'
-  | 'shivering';
+  | 'shivering'
+  | 'grabbing'
+  | 'backflip'
+  | 'moonwalk'
+  | 'confetti'
+  | 'superhero_fly'
+  | 'juggling'
+  | 'karate'
+  | 'guitar_solo'
+  | 'mate_sip'
+  | 'selfie'
+  | 'parachute'
+  | 'rocket_boost'
+  | 'meditate'
+  | 'sneeze';
 
 export type ValiOutfit =
   | 'default'

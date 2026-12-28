@@ -425,7 +425,7 @@ export default function Home() {
 
             {/* Buscador principal */}
             <div className="max-w-2xl mx-auto mt-8 animate-fade-in-up overflow-visible" style={{ animationDelay: "0.26s" }}>
-              <div className="p-4 sm:p-5 rounded-2xl shadow-2xl bg-background/95 backdrop-blur-xl border border-white/25 text-foreground">
+              <div data-vali-hide-target="true" className="p-4 sm:p-5 rounded-2xl shadow-2xl bg-background/95 backdrop-blur-xl border border-white/25 text-foreground">
                 <div className="flex items-center justify-between px-1 pb-2.5">
                   <p className="text-xs font-semibold text-muted-foreground">
                     ¿A dónde querés viajar?
