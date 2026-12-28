@@ -1,5 +1,10 @@
 import type { ChatbotNode, GeneralSettings, Tour } from './types';
 import { pickRecommendedTourForMood, type ValiMood } from './client-experience-utils';
+import {
+  normalizeArgentineTravelQuery,
+  pickValiJoke,
+  resolveValiMegaBrainReply,
+} from './vali-brain-utils';
 
 export interface ValiQuickOption {
   id: string;
@@ -274,15 +279,16 @@ export function resolveValiProgrammedReply(input: {
     (t) => t.isPublic === true && !(t as { isArchived?: boolean }).isArchived
   );
 
-  const q = normalizeText(query);
+  const rawQ = normalizeText(query);
+  const q = normalizeArgentineTravelQuery(query);
   const menuOptions = getDefaultValiMenuOptions(flows);
   const noticePrefix = aiFallbackNotice
     ? '*(Modo bot guiado activo)* '
     : '';
 
   // 0. Interactive 3-step Quiz Viajero
-  if (q.startsWith('quiz_result:')) {
-    const [, styleRaw = 'montana', durationRaw = 'full'] = q.split(':');
+  if (rawQ.startsWith('quiz_result:')) {
+    const [, styleRaw = 'montana', durationRaw = 'full'] = rawQ.split(':');
     const style = styleRaw.trim();
     const wantShort = durationRaw.trim() === 'short';
     const pool = tours.filter((t) => {
@@ -308,8 +314,8 @@ export function resolveValiProgrammedReply(input: {
     };
   }
 
-  if (q.startsWith('quiz_step2:')) {
-    const style = q.split(':')[1] || 'montana';
+  if (rawQ.startsWith('quiz_step2:')) {
+    const style = rawQ.split(':')[1] || 'montana';
     return {
       mode: 'bot',
       mood: 'excited',
@@ -615,6 +621,25 @@ export function resolveValiProgrammedReply(input: {
         quickOptions: menuOptions,
       };
     }
+  }
+
+  // 9b. Mega Brain: 45+ account, bus, hotel, docs, safety, payment, ecosystem & humor intents
+  const brainMatch = resolveValiMegaBrainReply({
+    query,
+    normalizedQuery: q,
+    settings,
+    userName: userContext?.name,
+    seed: surpriseSeed,
+  });
+  if (brainMatch) {
+    return {
+      mode: 'bot',
+      mood: brainMatch.mood,
+      message: `${noticePrefix}${brainMatch.message}`,
+      links: brainMatch.links,
+      showContactCard: brainMatch.showContactCard,
+      quickOptions: brainMatch.quickOptions || menuOptions,
+    };
   }
 
   // 10. General upcoming trips
@@ -1135,17 +1160,22 @@ export function detectValiInteractiveCommand(
     };
   }
 
-  // Jokes
+  // Jokes (50 rotating good & bad jokes!)
   if (/\b(chiste|contame algo|haceme reir|humor|broma)\b/.test(norm)) {
-    const joke = VALI_TRAVEL_JOKES[Math.abs(seed) % VALI_TRAVEL_JOKES.length];
+    const style: 'any' | 'good' | 'bad' = /\b(malo|mala|de tio|malisimo|tonto|pesimo)\b/.test(norm)
+      ? 'bad'
+      : /\b(bueno|viajero|piola|gracioso)\b/.test(norm)
+        ? 'good'
+        : 'any';
+    const picked = pickValiJoke(seed, style);
     return {
       type: 'fun',
       mood: 'celebrating',
-      reply: joke,
+      reply: `**${picked.label}**\n\n${picked.joke}`,
       quickOptions: [
-        { id: 'cmd_joke2', label: 'Otro chiste', query: 'contame otro chiste' },
+        { id: 'cmd_joke2', label: '¡Otro chiste!', query: 'contame otro chiste' },
+        { id: 'cmd_joke_bad', label: 'Uno bien malo 😂', query: 'contame un chiste malo' },
         { id: 'cmd_fact', label: 'Dato viajero', query: 'dame un dato viajero' },
-        { id: 'cmd_surprise', label: '¡Sorprendeme!', query: '¡Sorprendeme con un viaje!' },
       ],
     };
   }
