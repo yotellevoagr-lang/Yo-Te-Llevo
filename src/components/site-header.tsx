@@ -5,7 +5,7 @@ import React from "react"
 import { Logo } from "./logo"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { MenuIcon, LogInIcon, UserPlus, LogOut, Settings, LayoutDashboard, Shuffle, Plane, UserCog, Compass, MapPin, Globe, Gift, MessageCircle, Trophy } from "lucide-react"
+import { MenuIcon, LogInIcon, UserPlus, LogOut, Settings, LayoutDashboard, Shuffle, Plane, UserCog, Compass, MapPin, Globe, Gift, MessageCircle, Trophy, Power } from "lucide-react"
 import { useAuth } from "./auth/auth-provider"
 import { useRouter, usePathname } from "next/navigation"
 import {
@@ -30,7 +30,7 @@ import { usePWAInstall } from "@/hooks/use-pwa-install"
 export function SiteHeader() {
   const { user, userRole, availableRoles } = useAuth();
   const { visibility, ready: visReady } = useFeatureVisibility();
-  const { mounted: pwaMounted, showDownloadSection } = usePWAInstall();
+  const { mounted: pwaMounted, showDownloadSection, isStandalone, isDesktop } = usePWAInstall();
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useTranslation();
@@ -302,6 +302,24 @@ export function SiteHeader() {
           <div className="hidden md:flex items-center gap-2">
             <LanguageToggle inverted={overDarkSurface} />
             <ThemeToggle inverted={overDarkSurface} />
+            {pwaMounted && isStandalone && isDesktop && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => window.close()}
+                title="Cerrar app"
+                aria-label="Cerrar app"
+                className={cn(
+                  "rounded-xl transition-colors",
+                  overDarkSurface
+                    ? "text-white/85 hover:text-rose-200 hover:bg-rose-500/25"
+                    : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                )}
+              >
+                <Power className="w-4 h-4" />
+              </Button>
+            )}
             {user ? (
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>

@@ -59,6 +59,11 @@ const MobileAppShell = dynamic(
     ),
   { ssr: false }
 );
+const AppExitGuard = dynamic(
+  () =>
+    import("@/components/mobile/app-exit-guard").then((m) => m.AppExitGuard),
+  { ssr: false }
+);
 
 export function RootDeferredWidgets() {
   return (
@@ -71,6 +76,7 @@ export function RootDeferredWidgets() {
       <FixedActionButtons />
       <ValiCompanion />
       <MobileAppShell />
+      <AppExitGuard />
       <NotificationPermission />
       <CookieConsent />
     </>

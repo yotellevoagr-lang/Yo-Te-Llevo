@@ -132,6 +132,17 @@ function createWindow() {
     }
   });
 
+  mainWindow.webContents.on("before-input-event", (event, input) => {
+    if (
+      (input.control || input.meta) &&
+      typeof input.key === "string" &&
+      input.key.toLowerCase() === "q"
+    ) {
+      event.preventDefault();
+      app.quit();
+    }
+  });
+
   mainWindow.webContents.on("did-fail-load", (_event, errorCode, _desc, validatedURL) => {
     // Ignore aborted navigations (-3)
     if (errorCode === -3) return;
