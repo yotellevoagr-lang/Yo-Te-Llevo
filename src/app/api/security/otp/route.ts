@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { timingSafeEqualStr } from "@/lib/two-factor-utils";
-import {
-  getFreeEmailProviderConfig,
-  verifyFirebaseUserBearer,
-} from "@/lib/security-auth-server";
+import { verifyFirebaseUserBearer } from "@/lib/security-auth-server";
+import { buildSecurityOtpEmailHtml, sendBrandedTransactionalEmail } from "@/lib/email-templates";
 import { normalizeWhatsAppPhone } from "@/lib/whatsapp-bot-utils";
 import {
   maskPhoneNumber,
@@ -67,97 +65,12 @@ async function sendFreeTransactionalEmail(params: {
   code: string;
   purposeLabel: string;
 }): Promise<{ ok: boolean; code?: "EMAIL_NOT_CONFIGURED" | "PROVIDER_ERROR"; error?: string }> {
-  const cfg = getFreeEmailProviderConfig();
-  if (!cfg.provider || !cfg.apiKey) {
-    return {
-      ok: false,
-      code: "EMAIL_NOT_CONFIGURED",
-      error:
-        "Para enviar códigos por correo gratis, agregá RESEND_API_KEY (o BREVO_API_KEY) en Settings → Secrets.",
-    };
-  }
-
-  const subject = `${params.code} es tu código de verificación de YO TE LLEVO`;
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #0f172a;">
-      <p style="font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #64748b; margin: 0 0 8px;">YO TE LLEVO · Seguridad de Cuenta</p>
-      <h2 style="font-size: 20px; margin: 0 0 12px;">${params.purposeLabel}</h2>
-      <p style="font-size: 14px; line-height: 1.6; color: #334155; margin: 0 0 20px;">
-        Ingresá el siguiente código de 6 dígitos para confirmar tu identidad. Expira en 10 minutos y es de un solo uso:
-      </p>
-      <div style="background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px; text-align: center; font-size: 32px; font-weight: 700; letter-spacing: 0.3em; font-family: monospace; color: #0f172a;">
-        ${params.code}
-      </div>
-      <p style="font-size: 12px; color: #64748b; margin-top: 20px; line-height: 1.5;">
-        Si no solicitaste este código, podés ignorar este mensaje y te recomendamos cambiar tu contraseña.
-      </p>
-    </div>
-  `;
-
-  try {
-    if (cfg.provider === "resend") {
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${cfg.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: cfg.fromEmail,
-          to: [params.to],
-          subject,
-          html,
-        }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        return {
-          ok: false,
-          code: "PROVIDER_ERROR",
-          error: errData?.message || `Resend respondió con estado ${res.status}`,
-        };
-      }
-      return { ok: true };
-    }
-
-    // Brevo free tier (300 emails/day free)
-    const fromMatch = cfg.fromEmail.match(/^(.*)<([^>]+)>$/);
-    const senderName = fromMatch ? fromMatch[1].trim() || "YO TE LLEVO" : "YO TE LLEVO";
-    const senderEmail = fromMatch ? fromMatch[2].trim() : cfg.fromEmail;
-
-    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "api-key": cfg.apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        sender: { name: senderName, email: senderEmail },
-        to: [{ email: params.to }],
-        subject,
-        htmlContent: html,
-      }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      return {
-        ok: false,
-        code: "PROVIDER_ERROR",
-        error: errData?.message || `Brevo respondió con estado ${res.status}`,
-      };
-    }
-    return { ok: true };
-  } catch {
-    return {
-      ok: false,
-      code: "PROVIDER_ERROR",
-      error: "No se pudo conectar con el proveedor de correo.",
-    };
-  }
+  const subject = `${params.code} es tu código de verificación · YO TE LLEVO`;
+  const html = buildSecurityOtpEmailHtml({
+    code: params.code,
+    purposeLabel: params.purposeLabel,
+  });
+  return sendBrandedTransactionalEmail({ to: params.to, subject, html });
 }
 
 export async function POST(request: NextRequest) {

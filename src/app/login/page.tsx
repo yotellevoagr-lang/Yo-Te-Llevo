@@ -1084,6 +1084,32 @@ function ForgotPasswordDialog() {
     }
     setIsLoading(true);
     try {
+      const apiRes = await fetch("/api/auth/password-reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      }).catch(() => null);
+
+      if (apiRes) {
+        if (apiRes.status === 429) {
+          const rlData = await apiRes.json().catch(() => null);
+          toast({
+            title: "Esperá un momento",
+            description: rlData?.error || "Ya enviamos un enlace recientemente. Intentá en unos minutos.",
+            variant: "destructive",
+          });
+          return;
+        }
+        const apiData = await apiRes.json().catch(() => null);
+        if (apiRes.ok && apiData?.ok) {
+          toast({
+            title: "Correo Enviado",
+            description: "Revisa tu bandeja de entrada para restablecer tu contraseña.",
+          });
+          return;
+        }
+      }
+
       await sendPasswordResetEmail(auth, email, {
         url: `${window.location.origin}/auth/action`,
         handleCodeInApp: true,

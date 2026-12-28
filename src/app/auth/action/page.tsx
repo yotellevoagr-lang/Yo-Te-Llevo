@@ -254,6 +254,20 @@ function ActionCenterContent() {
     if (!recoveryEmail.trim()) return;
     setIsSendingRecovery(true);
     try {
+      const apiRes = await fetch('/api/auth/password-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: recoveryEmail.trim() }),
+      }).catch(() => null);
+
+      if (apiRes && apiRes.ok) {
+        const apiData = await apiRes.json().catch(() => null);
+        if (apiData?.ok) {
+          setRecoverySent(true);
+          return;
+        }
+      }
+
       await sendPasswordResetEmail(auth, recoveryEmail.trim(), {
         url: `${window.location.origin}/auth/action`,
         handleCodeInApp: true,

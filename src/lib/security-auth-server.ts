@@ -152,14 +152,25 @@ export function getFreeEmailProviderConfig(): {
 } {
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const brevoKey = process.env.BREVO_API_KEY?.trim();
-  const fromEmail =
-    process.env.EMAIL_FROM?.trim() || "YO TE LLEVO <onboarding@resend.dev>";
+  const envFrom = process.env.EMAIL_FROM?.trim();
 
   if (resendKey && resendKey.length >= 10) {
-    return { provider: "resend", apiKey: resendKey, fromEmail };
+    return {
+      provider: "resend",
+      apiKey: resendKey,
+      fromEmail: envFrom || "YO TE LLEVO <onboarding@resend.dev>",
+    };
   }
   if (brevoKey && brevoKey.length >= 10) {
-    return { provider: "brevo", apiKey: brevoKey, fromEmail };
+    return {
+      provider: "brevo",
+      apiKey: brevoKey,
+      fromEmail: envFrom || "YO TE LLEVO <soporte@yotellevo.cc>",
+    };
   }
-  return { provider: null, apiKey: null, fromEmail };
+  return {
+    provider: null,
+    apiKey: null,
+    fromEmail: envFrom || "YO TE LLEVO <soporte@yotellevo.cc>",
+  };
 }

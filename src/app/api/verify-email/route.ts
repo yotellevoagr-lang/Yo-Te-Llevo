@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getFirebaseAdminAuth, getFirebaseAdminDb } from "@/lib/firebase-admin";
 import { verifyFirebaseBearerToken } from "@/lib/server-auth";
 import { checkServerRateLimit, getTrustedClientIp } from "@/lib/server-rate-limit";
-import { getFreeEmailProviderConfig } from "@/lib/security-auth-server";
+import { buildVerifyEmailCodeHtml, sendBrandedTransactionalEmail } from "@/lib/email-templates";
 import { writeServerSecurityLog } from "@/lib/server-security-utils";
 
 export const runtime = "nodejs";
@@ -37,66 +37,10 @@ function timingSafeEqualHex(a: string, b: string): boolean {
 }
 
 async function sendVerificationCodeEmail(to: string, code: string): Promise<{ ok: boolean; error?: string }> {
-  const cfg = getFreeEmailProviderConfig();
-  if (!cfg.provider || !cfg.apiKey) {
-    return { ok: false, error: "Proveedor de correo transaccional no configurado." };
-  }
-
-  const subject = `${code} es tu código de verificación de correo - YO TE LLEVO`;
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #0f172a;">
-      <p style="font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #64748b; margin: 0 0 8px;">YO TE LLEVO · Verificación de Correo</p>
-      <h2 style="font-size: 20px; margin: 0 0 12px;">Confirmá tu dirección de email</h2>
-      <p style="font-size: 14px; line-height: 1.6; color: #334155; margin: 0 0 20px;">
-        Ingresá este código de 6 dígitos en la web para activar tu cuenta. Expira en 15 minutos y es de un solo uso:
-      </p>
-      <div style="background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px; text-align: center; font-size: 32px; font-weight: 700; letter-spacing: 0.3em; font-family: monospace; color: #0f172a;">
-        ${code}
-      </div>
-      <p style="font-size: 12px; color: #64748b; margin-top: 20px;">
-        Si no creaste esta cuenta, podés ignorar este mensaje.
-      </p>
-    </div>
-  `;
-
-  try {
-    if (cfg.provider === "resend") {
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${cfg.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ from: cfg.fromEmail, to: [to], subject, html }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(8000),
-      });
-      return res.ok ? { ok: true } : { ok: false, error: `Error del proveedor de correo (${res.status}).` };
-    }
-
-    const fromMatch = cfg.fromEmail.match(/^(.*)<([^>]+)>$/);
-    const senderName = fromMatch ? fromMatch[1].trim() || "YO TE LLEVO" : "YO TE LLEVO";
-    const senderEmail = fromMatch ? fromMatch[2].trim() : cfg.fromEmail;
-
-    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "api-key": cfg.apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        sender: { name: senderName, email: senderEmail },
-        to: [{ email: to }],
-        subject,
-        htmlContent: html,
-      }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    return res.ok ? { ok: true } : { ok: false, error: `Error del proveedor de correo (${res.status}).` };
-  } catch {
-    return { ok: false, error: "Error conectando con el proveedor de correo." };
-  }
+  const subject = `${code} es tu código de verificación de correo · YO TE LLEVO`;
+  const html = buildVerifyEmailCodeHtml({ code });
+  const res = await sendBrandedTransactionalEmail({ to, subject, html });
+  return res.ok ? { ok: true } : { ok: false, error: res.error };
 }
 
 /**
