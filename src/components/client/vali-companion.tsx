@@ -316,6 +316,10 @@ export function ValiCompanion() {
   // Section awareness & playful Vali 2.0 micro-interactions
   const [activeSection, setActiveSection] = useState<string>("hero");
   const [speechText, setSpeechText] = useState<string | null>(null);
+  const [bubblePlacement, setBubblePlacement] = useState<{
+    vertical: "top" | "bottom";
+    horizontal: "left" | "center" | "right";
+  }>({ vertical: "top", horizontal: "center" });
   const [isHopping, setIsHopping] = useState(false);
   const [isGiggling, setIsGiggling] = useState(false);
   const [isDizzy, setIsDizzy] = useState(false);
@@ -647,6 +651,14 @@ export function ValiCompanion() {
   const showBubble = useCallback(
     (text: string, durationMs = 4200, opts?: { force?: boolean }) => {
       if (silentBubbles && !opts?.force) return;
+      if (typeof window !== "undefined") {
+        const vw = window.innerWidth;
+        const pos = kinematicRef.current;
+        const vertical: "top" | "bottom" = pos.y < 155 ? "bottom" : "top";
+        const horizontal: "left" | "center" | "right" =
+          pos.x < 145 ? "left" : pos.x > vw - 145 ? "right" : "center";
+        setBubblePlacement({ vertical, horizontal });
+      }
       setSpeechText(text);
       if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
       bubbleTimerRef.current = window.setTimeout(() => setSpeechText(null), durationMs);
@@ -744,13 +756,13 @@ export function ValiCompanion() {
   );
 
   const triggerSpecialAnimation = useCallback(
-    (mood: ValiMood, bubbleText?: string, durationMs = 2800) => {
+    (mood: ValiMood, bubbleText?: string, durationMs = 2800, bubbleDurationMs?: number) => {
       if (specialAnimTimerRef.current) window.clearTimeout(specialAnimTimerRef.current);
       setActiveMood(mood);
       triggerHop(false);
       playValiSound(mood === "sneeze" || mood === "karate" ? "dizzy" : "giggle");
       if (bubbleText) {
-        showBubble(bubbleText, durationMs, { force: true });
+        showBubble(bubbleText, bubbleDurationMs ?? Math.max(5800, durationMs), { force: true });
       }
       specialAnimTimerRef.current = window.setTimeout(() => {
         setActiveMood((prev) => (prev === mood ? "celebrating" : prev));
@@ -851,7 +863,8 @@ export function ValiCompanion() {
           triggerSpecialAnimation(
             pick.mood,
             silentBubbles ? undefined : pick.bubble,
-            pick.durationMs ?? 2600
+            pick.durationMs ?? 2600,
+            5800
           );
         }
         scheduleNext();
@@ -1172,11 +1185,11 @@ export function ValiCompanion() {
         if (heistActiveRef.current && !heistHoldingAllRef.current) {
           setActiveMood("sneaking");
         }
-      }, 420);
+      }, 520);
       if (stolen % 5 === 0) {
-        showBubble(quips[Math.floor(stolen / 5) % quips.length], 2200, { force: true });
+        showBubble(quips[Math.floor(stolen / 5) % quips.length], 3600, { force: true });
       }
-    }, 620);
+    }, 1350);
   }, [pathname, isStaffPanel, dispatchHeist, showBubble]);
 
   // Listen for Hero Title clicks when the user catches Vali stealing letters
@@ -4035,11 +4048,23 @@ export function ValiCompanion() {
           }}
           className="pointer-events-none absolute top-0 left-0 flex flex-col items-center"
         >
-          {/* Floating Speech Bubble directly over Vali's head (hidden when docked on mobile) */}
+          {/* Floating Speech Bubble anchored absolutely so Vali NEVER shifts position when speaking */}
           {!isOpen && !isMobileDocked && !isHiding && speechText && (
             <div
               role="status"
-              className="pointer-events-auto relative mb-1.5 max-w-[220px] rounded-2xl rounded-bl-sm border border-border/80 bg-card/95 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-foreground shadow-xl ytl-pop-in"
+              data-vali-bubble-v={bubblePlacement.vertical}
+              data-vali-bubble-h={bubblePlacement.horizontal}
+              className={cn(
+                "pointer-events-auto absolute z-10 w-max max-w-[220px] rounded-2xl border border-border/80 bg-card/95 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-foreground shadow-xl ytl-pop-in",
+                bubblePlacement.vertical === "top"
+                  ? "bottom-full mb-2 rounded-bl-sm"
+                  : "top-full mt-2 rounded-tl-sm",
+                bubblePlacement.horizontal === "left"
+                  ? "left-0"
+                  : bubblePlacement.horizontal === "right"
+                    ? "right-0"
+                    : "left-1/2 -translate-x-1/2"
+              )}
             >
               <button
                 type="button"

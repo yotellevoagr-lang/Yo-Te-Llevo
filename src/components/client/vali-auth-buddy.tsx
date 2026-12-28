@@ -131,7 +131,7 @@ export function ValiAuthBuddy({
       const next = computeAuthScrollStageOffset({
         scrollY: window.scrollY,
         maxScroll,
-        maxOffsetPx: 54,
+        maxOffsetPx: 0,
       });
       setScrollGlide(next);
     };
