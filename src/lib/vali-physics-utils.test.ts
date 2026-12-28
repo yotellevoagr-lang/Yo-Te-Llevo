@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   calculateQuickInstallmentQuote,
   detectCircularMouseSpin,
+  detectPhoneShake,
   formatCountdownParts,
   getPwaWelcomeMessage,
   resolveValiOutfit,
@@ -113,5 +114,47 @@ describe("Vali 2.0 pure logic & mobile widgets helpers", () => {
     assert.equal(quote.remainingAmount, 280000);
     assert.equal(quote.installmentAmount, 70000);
     assert.equal(quote.perPersonInstallment, 35000);
+  });
+
+  it("detects rapid phone shakes while ignoring gentle motion or single bumps", () => {
+    const now = 2000;
+    // Gentle walking / tilting
+    assert.equal(
+      detectPhoneShake(
+        [
+          { x: 0.2, y: 9.8, z: 0.1, timeMs: now - 400 },
+          { x: 1.5, y: 10.2, z: 0.8, timeMs: now - 250 },
+          { x: -1.1, y: 9.5, z: 0.2, timeMs: now - 100 },
+        ],
+        now
+      ),
+      false
+    );
+
+    // Single sudden bump
+    assert.equal(
+      detectPhoneShake(
+        [
+          { x: 0, y: 9.8, z: 0, timeMs: now - 400 },
+          { x: 20, y: 16, z: 4, timeMs: now - 200 },
+          { x: 20, y: 16, z: 4, timeMs: now - 50 },
+        ],
+        now
+      ),
+      false
+    );
+
+    // Rapid back-and-forth shake
+    assert.equal(
+      detectPhoneShake(
+        [
+          { x: -14, y: 9.8, z: 0, timeMs: now - 420 },
+          { x: 16, y: 10.5, z: 3, timeMs: now - 240 },
+          { x: -15, y: 9.2, z: -2, timeMs: now - 80 },
+        ],
+        now
+      ),
+      true
+    );
   });
 });

@@ -86,6 +86,7 @@ import {
 import {
   computeRespectfulFollowTarget,
   detectCircularMouseSpin,
+  detectPhoneShake,
   getSectionWaypoint,
   getValiDizzyQuip,
   getValiPetQuip,
@@ -94,6 +95,7 @@ import {
   shouldAutoDockValiMobile,
   stepValiKinematics,
   type PointerAngleSample,
+  type ShakeSample,
   type ValiKinematicState,
   type Vec2,
 } from "@/lib/vali-physics-utils";
@@ -325,6 +327,7 @@ export function ValiCompanion() {
   const [isTornado, setIsTornado] = useState(false);
   const [isSurprised, setIsSurprised] = useState(false);
   const [isMobileDocked, setIsMobileDocked] = useState(false);
+  const [hasMousePointer, setHasMousePointer] = useState(false);
   const [soundMuted, setSoundMuted] = useState(false);
   const [silentBubbles, setSilentBubbles] = useState(false);
   const [urlSearch, setUrlSearch] = useState("");
@@ -332,6 +335,7 @@ export function ValiCompanion() {
   const dizzyCountRef = useRef(0);
   const wakeCountRef = useRef(0);
   const spinSamplesRef = useRef<PointerAngleSample[]>([]);
+  const shakeSamplesRef = useRef<ShakeSample[]>([]);
   const lastActivityRef = useRef<number>(Date.now());
   const isSleepingRef = useRef<boolean>(false);
   const isDizzyRef = useRef<boolean>(false);
@@ -346,6 +350,8 @@ export function ValiCompanion() {
   const heistHoldingAllRef = useRef<boolean>(false);
   const heistTargetPosRef = useRef<Vec2 | null>(null);
   const heistSessionDoneRef = useRef<boolean>(false);
+  const lastAutoAnimIdRef = useRef<string | null>(null);
+  const autoAnimTimerRef = useRef<number | null>(null);
   const isInputFocusedRef = useRef<boolean>(false);
   const outfitChangeTimesRef = useRef<number[]>([]);
   const bubbleTimerRef = useRef<number | null>(null);
@@ -752,6 +758,157 @@ export function ValiCompanion() {
     },
     [triggerHop, showBubble]
   );
+
+  const triggerDizzy = useCallback(() => {
+    if (isDizzyRef.current) return;
+    isDizzyRef.current = true;
+    setIsDizzy(true);
+    dizzyCountRef.current += 1;
+    playValiSound("dizzy");
+    showBubble(getValiDizzyQuip(dizzyCountRef.current), 3400, { force: true });
+    if (dizzyTimerRef.current) window.clearTimeout(dizzyTimerRef.current);
+    dizzyTimerRef.current = window.setTimeout(() => {
+      isDizzyRef.current = false;
+      setIsDizzy(false);
+    }, 3200);
+  }, [showBubble]);
+
+  // Detect whether a real mouse / fine pointer is connected (also detects Bluetooth/USB mouse on phones)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const fineMq = window.matchMedia?.("(any-pointer: fine)");
+    const primaryFineMq = window.matchMedia?.("(pointer: fine)");
+    const checkPointer = () => {
+      const hasFine = Boolean(fineMq?.matches || primaryFineMq?.matches);
+      setHasMousePointer(hasFine);
+    };
+    checkPointer();
+    fineMq?.addEventListener?.("change", checkPointer);
+    primaryFineMq?.addEventListener?.("change", checkPointer);
+    const onMouseSeen = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") {
+        setHasMousePointer(true);
+      }
+    };
+    window.addEventListener("pointerdown", onMouseSeen, { passive: true });
+    return () => {
+      fineMq?.removeEventListener?.("change", checkPointer);
+      primaryFineMq?.removeEventListener?.("change", checkPointer);
+      window.removeEventListener("pointerdown", onMouseSeen);
+    };
+  }, []);
+
+  // Automatically leave "follow" mode if no mouse/fine pointer is available
+  useEffect(() => {
+    if (mounted && !hasMousePointer && motionMode === "follow") {
+      setMotionMode("sections");
+    }
+  }, [mounted, hasMousePointer, motionMode]);
+
+  // Spontaneous random studio animations every 18–26s in ALL modes (follow, sections, parked; PC & mobile)
+  useEffect(() => {
+    if (
+      !mounted ||
+      !shouldRender ||
+      isStaffPanel ||
+      isOpen ||
+      isMinimized ||
+      isHiding ||
+      heistActive ||
+      isSleeping ||
+      isDizzy ||
+      isTornado
+    ) {
+      return;
+    }
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+
+    const pool = VALI_ANIMATION_ACTIONS.filter((a) => !a.special);
+    if (pool.length === 0) return;
+
+    let cancelled = false;
+    const scheduleNext = () => {
+      const delayMs = 18_000 + Math.floor(Math.random() * 8_000);
+      autoAnimTimerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        if (typeof document !== "undefined" && document.hidden) {
+          scheduleNext();
+          return;
+        }
+        if (
+          !isHidingRef.current &&
+          !heistActiveRef.current &&
+          !isSleepingRef.current &&
+          !isDizzyRef.current
+        ) {
+          const filtered = pool.filter((a) => a.id !== lastAutoAnimIdRef.current);
+          const choices = filtered.length > 0 ? filtered : pool;
+          const pick = choices[Math.floor(Math.random() * choices.length)];
+          lastAutoAnimIdRef.current = pick.id;
+          triggerSpecialAnimation(
+            pick.mood,
+            silentBubbles ? undefined : pick.bubble,
+            pick.durationMs ?? 2600
+          );
+        }
+        scheduleNext();
+      }, delayMs);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (autoAnimTimerRef.current) {
+        window.clearTimeout(autoAnimTimerRef.current);
+        autoAnimTimerRef.current = null;
+      }
+    };
+  }, [
+    mounted,
+    shouldRender,
+    isStaffPanel,
+    isOpen,
+    isMinimized,
+    isHiding,
+    heistActive,
+    isSleeping,
+    isDizzy,
+    isTornado,
+    silentBubbles,
+    triggerSpecialAnimation,
+  ]);
+
+  // Mobile accelerometer shake detection -> Vali gets dizzy just like circular mouse spin on PC
+  useEffect(() => {
+    if (!mounted || !shouldRender || isMinimized || isOpen) return;
+    if (typeof window === "undefined" || !("DeviceMotionEvent" in window)) return;
+
+    const onDeviceMotion = (e: DeviceMotionEvent) => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (isDizzyRef.current) return;
+      const acc = e.accelerationIncludingGravity ?? e.acceleration;
+      if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
+      const nowPerf = performance.now();
+      const samples = shakeSamplesRef.current;
+      samples.push({ x: acc.x, y: acc.y, z: acc.z, timeMs: nowPerf });
+      if (samples.length > 24) samples.splice(0, samples.length - 24);
+      if (detectPhoneShake(samples, nowPerf)) {
+        shakeSamplesRef.current = [];
+        lastActivityRef.current = Date.now();
+        if (isSleepingRef.current) {
+          isSleepingRef.current = false;
+          setIsSleeping(false);
+        }
+        triggerDizzy();
+      }
+    };
+
+    window.addEventListener("devicemotion", onDeviceMotion, { passive: true });
+    return () => window.removeEventListener("devicemotion", onDeviceMotion);
+  }, [mounted, shouldRender, isMinimized, isOpen, triggerDizzy]);
 
   const computeHideSpotFromRect = useCallback(
     (
@@ -1169,19 +1326,31 @@ export function ValiCompanion() {
   useEffect(() => {
     if (!mounted) return;
     const w = window.innerWidth;
+    const hasFinePointer = Boolean(
+      window.matchMedia?.("(any-pointer: fine)").matches ||
+        window.matchMedia?.("(pointer: fine)").matches
+    );
     try {
       if (isStaffPanel) {
         const savedStaff = localStorage.getItem(VALI_STAFF_MODE_KEY) as ValiMotionMode | null;
-        if (savedStaff === "follow" || savedStaff === "sections" || savedStaff === "parked") {
+        if (
+          savedStaff === "sections" ||
+          savedStaff === "parked" ||
+          (savedStaff === "follow" && hasFinePointer)
+        ) {
           setMotionMode(savedStaff);
         } else {
           setMotionMode("parked");
         }
       } else {
         const savedClient = localStorage.getItem(VALI_MODE_KEY) as ValiMotionMode | null;
-        if (savedClient === "follow" || savedClient === "sections" || savedClient === "parked") {
+        if (
+          savedClient === "sections" ||
+          savedClient === "parked" ||
+          (savedClient === "follow" && hasFinePointer)
+        ) {
           setMotionMode(savedClient);
-        } else if (w < 768) {
+        } else if (!hasFinePointer || w < 768) {
           setMotionMode("sections");
         } else {
           setMotionMode("follow");
@@ -1219,6 +1388,9 @@ export function ValiCompanion() {
     const onPointerMove = (e: PointerEvent) => {
       wakeIfSleeping();
       if (e.pointerType === "touch") return;
+      if (e.pointerType === "mouse") {
+        setHasMousePointer((prev) => (prev ? prev : true));
+      }
       pointerRef.current = { x: e.clientX, y: e.clientY };
       const nowPerf = performance.now();
       lastPointerMoveRef.current = nowPerf;
@@ -1236,16 +1408,7 @@ export function ValiCompanion() {
           if (samples.length > 48) samples.splice(0, samples.length - 48);
           if (detectCircularMouseSpin(samples, nowPerf)) {
             spinSamplesRef.current = [];
-            isDizzyRef.current = true;
-            setIsDizzy(true);
-            dizzyCountRef.current += 1;
-            playValiSound("dizzy");
-            showBubble(getValiDizzyQuip(dizzyCountRef.current), 3400, { force: true });
-            if (dizzyTimerRef.current) window.clearTimeout(dizzyTimerRef.current);
-            dizzyTimerRef.current = window.setTimeout(() => {
-              isDizzyRef.current = false;
-              setIsDizzy(false);
-            }, 3200);
+            triggerDizzy();
           }
         }
       }
@@ -1346,7 +1509,7 @@ export function ValiCompanion() {
       window.removeEventListener("focusin", onFocusIn);
       window.removeEventListener("focusout", onFocusOut);
     };
-  }, [mounted, shouldRender, isMinimized, isOpen, isStaffPanel, showBubble, triggerHop]);
+  }, [mounted, shouldRender, isMinimized, isOpen, isStaffPanel, showBubble, triggerHop, triggerDizzy]);
 
   // Detect active page section on scroll (client pages only)
   useEffect(() => {
@@ -1468,8 +1631,8 @@ export function ValiCompanion() {
         // When chatting, smoothly park Vali at bottom-left corner above mobile bottom nav
         target = { x: isCompact ? 50 : 74, y: h - mobileBottomMargin };
         parked = false;
-      } else if (isCompact && !isStaffPanel) {
-        // On mobile client screens, park neatly above the mobile bottom app bar so she never collides with nav/CTAs
+      } else if (isCompact && !isStaffPanel && !(motionMode === "follow" && hasMousePointer)) {
+        // On mobile client screens without a mouse, park neatly above the mobile bottom app bar
         target = { x: 46, y: h - mobileBottomMargin };
         parked = Math.hypot(target.x - current.x, target.y - current.y) < 6;
       } else if (parked) {
@@ -1477,7 +1640,7 @@ export function ValiCompanion() {
         if (Math.hypot(target.x - current.x, target.y - current.y) > 8 && !prefersReduced) {
           parked = false;
         }
-      } else if (motionMode === "follow" && !isCompact && hasPointerMovedRef.current) {
+      } else if (motionMode === "follow" && hasMousePointer && hasPointerMovedRef.current) {
         const msSincePointer = now - lastPointerMoveRef.current;
         if (msSincePointer < 6500) {
           target = computeRespectfulFollowTarget({
@@ -1552,7 +1715,7 @@ export function ValiCompanion() {
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [mounted, shouldRender, isMinimized, isOpen, motionMode, activeSection, isStaffPanel]);
+  }, [mounted, shouldRender, isMinimized, isOpen, motionMode, activeSection, isStaffPanel, hasMousePointer]);
 
   // Cleanup timers
   useEffect(() => {
@@ -1573,6 +1736,7 @@ export function ValiCompanion() {
       if (heistStartTimerRef.current) window.clearTimeout(heistStartTimerRef.current);
       if (heistIntervalRef.current) window.clearInterval(heistIntervalRef.current);
       if (heistReturnTimerRef.current) window.clearTimeout(heistReturnTimerRef.current);
+      if (autoAnimTimerRef.current) window.clearTimeout(autoAnimTimerRef.current);
     };
   }, []);
 
@@ -2491,8 +2655,15 @@ export function ValiCompanion() {
 
   const cycleMotionMode = () => {
     setMotionMode((prev) => {
-      const next: ValiMotionMode =
-        prev === "follow" ? "sections" : prev === "sections" ? "parked" : "follow";
+      const next: ValiMotionMode = hasMousePointer
+        ? prev === "follow"
+          ? "sections"
+          : prev === "sections"
+            ? "parked"
+            : "follow"
+        : prev === "sections"
+          ? "parked"
+          : "sections";
       try {
         localStorage.setItem(isStaffPanel ? VALI_STAFF_MODE_KEY : VALI_MODE_KEY, next);
       } catch {}
@@ -2501,7 +2672,7 @@ export function ValiCompanion() {
           ? "¡Genial! Ahora te sigo con el cursor."
           : next === "sections"
             ? "¡Listo! Paseo suave por las secciones."
-            : "¡Estacionada! Igual te sigo mirando con mis ojitos.";
+            : "¡Estacionada! Igual te animo y te sigo mirando.";
       showBubble(label, 3400);
       triggerHop();
       return next;

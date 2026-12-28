@@ -560,3 +560,44 @@ export function resolveSeasonalValiContext(now: Date = new Date()): SeasonalVali
   }
   return { holidayLabel: null, autoOutfitHint: null, greetingHint: null };
 }
+
+export interface ShakeSample {
+  x: number;
+  y: number;
+  z: number;
+  timeMs: number;
+}
+
+/**
+ * Detects a rapid phone shake from accelerometer samples (Manhattan delta within window).
+ * Mirrors the desktop circular-mouse dizzy Easter egg on mobile devices.
+ */
+export function detectPhoneShake(
+  samples: ShakeSample[],
+  nowMs: number,
+  options?: { windowMs?: number; deltaThreshold?: number; minHits?: number }
+): boolean {
+  const windowMs = options?.windowMs ?? 650;
+  const deltaThreshold = options?.deltaThreshold ?? 24;
+  const minHits = options?.minHits ?? 2;
+
+  const recent = samples.filter(
+    (s) => s.timeMs >= nowMs - windowMs && s.timeMs <= nowMs
+  );
+  if (recent.length < 3) return false;
+
+  let hits = 0;
+  for (let i = 1; i < recent.length; i++) {
+    const prev = recent[i - 1];
+    const curr = recent[i];
+    const delta =
+      Math.abs(curr.x - prev.x) +
+      Math.abs(curr.y - prev.y) +
+      Math.abs(curr.z - prev.z);
+    if (delta >= deltaThreshold) {
+      hits += 1;
+      if (hits >= minHits) return true;
+    }
+  }
+  return false;
+}
