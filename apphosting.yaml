@@ -50,3 +50,11 @@ env:
     value: "E9:6D:D0:B8:C6:99:7E:FF:17:D8:13:70:0C:3E:64:C6:DC:4E:DA:97:98:EB:A2:DA:FD:E0:45:F2:9A:AD:CD:A5"
     availability:
       - RUNTIME
+  - variable: BREVO_API_KEY
+    secret: BREVO_API_KEY
+    availability:
+      - RUNTIME
+  - variable: EMAIL_FROM
+    value: "YO TE LLEVO <soporte@yotellevo.cc>"
+    availability:
+      - RUNTIME
