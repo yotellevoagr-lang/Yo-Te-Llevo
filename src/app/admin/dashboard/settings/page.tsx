@@ -1892,6 +1892,26 @@ export default function SettingsPage() {
                                     <Label htmlFor="report-folder" className="flex items-center gap-2"><Folder className="w-4 h-4"/> Nombre Carpeta Reportes</Label>
                                     <Input id="report-folder" value={generalSettings.reportDownloadFolder || ''} onChange={(e) => handleGeneralSettingsChange('reportDownloadFolder', e.target.value)} />
                                 </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="android-twa-url">URL Descarga App Android (TWA .apk)</Label>
+                                    <Input
+                                        id="android-twa-url"
+                                        placeholder="/downloads/yo-te-llevo.apk"
+                                        value={generalSettings.androidTwaDownloadUrl || ''}
+                                        onChange={(e) => handleGeneralSettingsChange('androidTwaDownloadUrl', e.target.value)}
+                                    />
+                                    <p className="text-xs text-muted-foreground">Link directo al archivo .apk (ej: GitHub Releases o /downloads/yo-te-llevo.apk).</p>
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="windows-desktop-url">URL Descarga App Windows PC (.exe)</Label>
+                                    <Input
+                                        id="windows-desktop-url"
+                                        placeholder="/downloads/yo-te-llevo-setup.exe"
+                                        value={generalSettings.windowsDesktopDownloadUrl || ''}
+                                        onChange={(e) => handleGeneralSettingsChange('windowsDesktopDownloadUrl', e.target.value)}
+                                    />
+                                    <p className="text-xs text-muted-foreground">Link directo al instalador .exe (ej: GitHub Releases o /downloads/yo-te-llevo-setup.exe).</p>
+                                </div>
                             </div>
 
                             <Separator />

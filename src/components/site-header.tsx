@@ -89,6 +89,7 @@ export function SiteHeader() {
     { href: "/flyers", label: t('nav.flyers') },
     ...(visReady && visibility.communityClients ? [{ href: "/community", label: "Comunidad" }] : []),
     ...(visReady && visibility.rafflesClients ? [{ href: "/raffles", label: "Sorteos" }] : []),
+    { href: "/download", label: t('nav.download', { defaultValue: 'Descargar App' }) },
     { href: "/contact", label: t('nav.contact') },
   ]
 

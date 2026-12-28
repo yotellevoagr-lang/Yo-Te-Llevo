@@ -1,6 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import {
+  detectDevicePlatform,
+  type DevicePlatformInfo,
+} from "@/lib/download-platform";
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -35,17 +39,30 @@ export function detectIsIOS(): boolean {
   );
 }
 
+const SSR_DEVICE_INFO: DevicePlatformInfo = {
+  platform: "other",
+  isAndroid: false,
+  isIOS: false,
+  isWindows: false,
+  isMobile: false,
+  isDesktop: true,
+  label: "PC",
+};
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const [deviceInfo, setDeviceInfo] = useState<DevicePlatformInfo>(SSR_DEVICE_INFO);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    const info = detectDevicePlatform();
     setMounted(true);
     setIsStandalone(detectIsStandalone());
-    setIsIOS(detectIsIOS());
+    setIsIOS(info.isIOS || detectIsIOS());
+    setDeviceInfo(info);
 
     if (window.__ytlDeferredInstallPrompt) {
       setDeferredPrompt(window.__ytlDeferredInstallPrompt);
@@ -93,6 +110,12 @@ export function usePWAInstall() {
     isInstallable: Boolean(deferredPrompt) && !isStandalone,
     isStandalone,
     isIOS,
+    platform: deviceInfo.platform,
+    deviceInfo,
+    isAndroid: deviceInfo.isAndroid,
+    isWindows: deviceInfo.isWindows,
+    isMobile: deviceInfo.isMobile,
+    isDesktop: deviceInfo.isDesktop,
     promptInstall,
   };
 }

@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Instagram, Facebook, ChevronUp, ChevronDown } from 'lucide-react';
-import { InstallPwaButton } from '@/components/install-pwa-button';
 import { getDocumentById } from '@/lib/firestore-services';
 import { getPublicCatalog, isPublicCatalogConfigured } from '@/lib/public-catalog-client';
 import type { GeneralSettings } from '@/lib/types';
@@ -149,7 +148,6 @@ export function FixedActionButtons() {
                         <WhatsAppIcon />
                     </SocialButton>
                 )}
-                <InstallPwaButton />
             </div>
         </div>
     );

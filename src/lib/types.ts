@@ -145,6 +145,8 @@ export interface GeneralSettings {
     pwaScreenshots?: string[];
     splashVideoMobileUrl?: string;
     splashVideoDesktopUrl?: string;
+    androidTwaDownloadUrl?: string;
+    windowsDesktopDownloadUrl?: string;
     availableTags?: string[];
     companySlogan?: string;
     announcementBanner?: {

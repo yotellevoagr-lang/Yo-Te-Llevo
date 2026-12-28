@@ -138,6 +138,7 @@ export function SiteFooter() {
                 { href: '/', label: t('footer.nav_home') },
                 { href: '/tours', label: t('footer.nav_catalog') },
                 { href: '/flyers', label: t('footer.nav_flyers') },
+                { href: '/download', label: t('footer.nav_download', { defaultValue: 'Descargar App' }) },
                 { href: '/contact', label: t('footer.nav_contact') },
                 { href: '/login', label: t('footer.nav_login') },
               ].map(({ href, label }) => (
