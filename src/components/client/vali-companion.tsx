@@ -1116,13 +1116,16 @@ export function ValiCompanion() {
     [dispatchHeist, triggerSurprised, triggerHop, showBubble, grantPassportStamp]
   );
 
-  const startLetterHeist = useCallback(() => {
+  const startLetterHeist = useCallback((opts?: { scrollToTitle?: boolean }) => {
     if (pathname !== "/" || isStaffPanel || heistActiveRef.current) return;
     if (heistIntervalRef.current) window.clearInterval(heistIntervalRef.current);
     const titleEl = document.querySelector<HTMLElement>('h1[data-vali-hero-title="true"]');
     const totalLetters = Math.max(1, Number(titleEl?.dataset.valiHeroTotal || 28));
 
     setIsOpen(false);
+    setIsMobileDocked(false);
+    setIsSleeping(false);
+    isSleepingRef.current = false;
     setIsHiding(false);
     isHidingRef.current = false;
     hideSpotRef.current = null;
@@ -1131,6 +1134,13 @@ export function ValiCompanion() {
     heistActiveRef.current = true;
     heistSessionDoneRef.current = true;
     setActiveMood("sneaking");
+
+    if (opts?.scrollToTitle && titleEl) {
+      const tr = titleEl.getBoundingClientRect();
+      if (tr.top < 40 || tr.bottom > window.innerHeight - 60) {
+        titleEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
 
     let stolen = 0;
     const quips = [
@@ -1141,13 +1151,50 @@ export function ValiCompanion() {
       "¡Ya casi me llevo toda la frase!",
     ];
 
-    // Mount letter spans first so we can measure each letter's exact viewport coordinates
-    dispatchHeist({ active: true, stolenCount: 0, returning: false });
-    showBubble(quips[0], 2600, { force: true });
-
     const clampTarget = (x: number, y: number): Vec2 => ({
-      x: Math.max(46, Math.min(window.innerWidth - 46, x)),
-      y: Math.max(96, Math.min(window.innerHeight - 96, y)),
+      x: Math.max(30, Math.min(window.innerWidth - 30, x)),
+      y: Math.max(58, Math.min(window.innerHeight - 72, y)),
+    });
+
+    const aimAtLetter = (order: number) => {
+      const letterEl = document.querySelector<HTMLElement>(
+        `[data-vali-hero-letter-idx="${order}"]`
+      );
+      if (letterEl) {
+        const rect = letterEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight) {
+          heistTargetPosRef.current = clampTarget(
+            rect.left + rect.width * 0.5,
+            rect.bottom + 20
+          );
+          return;
+        }
+      }
+      if (titleEl) {
+        const tRect = titleEl.getBoundingClientRect();
+        if (tRect.width > 0 && tRect.bottom > 0 && tRect.top < window.innerHeight) {
+          heistTargetPosRef.current = clampTarget(
+            tRect.left + tRect.width * 0.5,
+            tRect.bottom + 22
+          );
+        }
+      }
+    };
+
+    // Mount letter spans first so we can measure each letter's exact viewport coordinates
+    dispatchHeist({
+      active: true,
+      stolenCount: 0,
+      returning: false,
+      targetIdx: totalLetters - 1,
+    });
+    showBubble(quips[0], 3200, { force: true });
+
+    // Immediately roll toward the first letter on the very next frame (visible on mobile & desktop!)
+    window.requestAnimationFrame(() => {
+      if (heistActiveRef.current && !heistHoldingAllRef.current) {
+        aimAtLetter(totalLetters - 1);
+      }
     });
 
     heistIntervalRef.current = window.setInterval(() => {
@@ -1160,30 +1207,31 @@ export function ValiCompanion() {
         heistHoldingAllRef.current = true;
         heistTargetPosRef.current = null;
         setActiveMood("laughing");
+        dispatchHeist({
+          active: true,
+          stolenCount: totalLetters,
+          returning: false,
+          targetIdx: null,
+        });
         showBubble("🤭 ¡Me guardé TODAS las letras! Tocame si las querés de vuelta…", 6500, { force: true });
         return;
       }
 
-      const letterEl = document.querySelector<HTMLElement>(
-        `[data-vali-hero-letter-idx="${targetOrder}"]`
-      );
-      if (letterEl) {
-        const rect = letterEl.getBoundingClientRect();
-        if (rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight) {
-          heistTargetPosRef.current = clampTarget(
-            rect.left + rect.width * 0.5,
-            rect.bottom + 24
-          );
-        }
-      }
-
+      aimAtLetter(targetOrder);
       stolen += 1;
+      const nextTarget = totalLetters - 1 - stolen;
       setActiveMood("grabbing");
-      dispatchHeist({ active: true, stolenCount: stolen, returning: false });
+      dispatchHeist({
+        active: true,
+        stolenCount: stolen,
+        returning: false,
+        targetIdx: nextTarget >= 0 ? nextTarget : null,
+      });
       if (grabResetTimerRef.current) window.clearTimeout(grabResetTimerRef.current);
       grabResetTimerRef.current = window.setTimeout(() => {
         if (heistActiveRef.current && !heistHoldingAllRef.current) {
           setActiveMood("sneaking");
+          if (nextTarget >= 0) aimAtLetter(nextTarget);
         }
       }, 520);
       if (stolen % 5 === 0) {
@@ -1678,13 +1726,21 @@ export function ValiCompanion() {
         state: current,
         target,
         lookTarget,
-        bounds: {
-          width: w,
-          height: h,
-          marginX: isCompact ? 42 : 58,
-          marginTop: 96,
-          marginBottom: isCompact && !isStaffPanel ? 114 : 72,
-        },
+        bounds: heistActiveRef.current
+          ? {
+              width: w,
+              height: h,
+              marginX: 28,
+              marginTop: 52,
+              marginBottom: 64,
+            }
+          : {
+              width: w,
+              height: h,
+              marginX: isCompact ? 42 : 58,
+              marginTop: 96,
+              marginBottom: isCompact && !isStaffPanel ? 114 : 72,
+            },
         dtSec,
         parked,
       });
@@ -2058,7 +2114,7 @@ export function ValiCompanion() {
               mode: "bot",
             },
           ]);
-          startLetterHeist();
+          startLetterHeist({ scrollToTitle: true });
         } else {
           setActiveMood("sneaking");
           setMessages((prev) => [
@@ -3252,7 +3308,7 @@ export function ValiCompanion() {
                             triggerTornadoMashup();
                           } else if (anim.special === "heist") {
                             if (pathname === "/" && !isStaffPanel) {
-                              startLetterHeist();
+                              startLetterHeist({ scrollToTitle: true });
                             } else {
                               showBubble("¡Volvé al Inicio para verme robar las letras! 🤫", 3000, { force: true });
                             }

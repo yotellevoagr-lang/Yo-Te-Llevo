@@ -10,6 +10,7 @@ export interface ValiLetterHeistDetail {
   active: boolean;
   stolenCount: number;
   returning: boolean;
+  targetIdx?: number | null;
 }
 
 interface ValiHeroTitleProps {
@@ -20,13 +21,14 @@ interface ValiHeroTitleProps {
 /**
  * Interactive Home Hero heading that lets Vali sneakily tuck away letters
  * from "Tu Próxima Aventura Comienza Aquí" one by one if a visitor lingers on `/`.
- * Tapping/clicking the title (or Vali) pops all letters back with a playful bounce.
+ * Letters stay stolen until the user taps Vali to get them back.
  */
 export function ValiHeroTitle({ text, className }: ValiHeroTitleProps) {
   const [heist, setHeist] = useState<ValiLetterHeistDetail>({
     active: false,
     stolenCount: 0,
     returning: false,
+    targetIdx: null,
   });
 
   useEffect(() => {
@@ -37,64 +39,88 @@ export function ValiHeroTitle({ text, className }: ValiHeroTitleProps) {
         active: Boolean(detail.active),
         stolenCount: Math.max(0, Number(detail.stolenCount || 0)),
         returning: Boolean(detail.returning),
+        targetIdx: typeof detail.targetIdx === "number" ? detail.targetIdx : null,
       });
     };
     window.addEventListener(VALI_LETTER_HEIST_EVENT, onHeist);
     return () => window.removeEventListener(VALI_LETTER_HEIST_EVENT, onHeist);
   }, []);
 
-  const nonSpaceIndices = useMemo(() => {
-    const list: number[] = [];
-    for (let i = 0; i < text.length; i++) {
-      if (text[i].trim() !== "") list.push(i);
-    }
-    return list;
+  const wordTokens = useMemo(() => {
+    const tokens: Array<{
+      isSpace: boolean;
+      key: string;
+      chars: Array<{ ch: string; order: number; charIdx: number }>;
+    }> = [];
+    let order = 0;
+    let charIdx = 0;
+    const parts = text.split(/(\s+)/);
+    parts.forEach((part, pIdx) => {
+      if (!part) return;
+      if (/^\s+$/.test(part)) {
+        tokens.push({ isSpace: true, key: `sp-${pIdx}`, chars: [] });
+        charIdx += part.length;
+      } else {
+        const chars = Array.from(part).map((ch) => ({
+          ch,
+          order: order++,
+          charIdx: charIdx++,
+        }));
+        tokens.push({ isSpace: false, key: `wd-${pIdx}`, chars });
+      }
+    });
+    return { tokens, totalLetters: order };
   }, [text]);
 
-  const charToOrder = useMemo(() => {
-    const map = new Map<number, number>();
-    nonSpaceIndices.forEach((charIdx, order) => map.set(charIdx, order));
-    return map;
-  }, [nonSpaceIndices]);
-
-  const stolenSet = useMemo(() => {
-    if (!heist.active || heist.stolenCount <= 0) return new Set<number>();
-    const slice = nonSpaceIndices.slice(-Math.min(heist.stolenCount, nonSpaceIndices.length));
-    return new Set(slice);
-  }, [heist.active, heist.stolenCount, nonSpaceIndices]);
+  const stolenStartOrder = heist.active
+    ? Math.max(0, wordTokens.totalLetters - Math.min(heist.stolenCount, wordTokens.totalLetters))
+    : wordTokens.totalLetters;
 
   return (
     <h1
       data-vali-hero-title="true"
-      data-vali-hero-total={nonSpaceIndices.length}
+      data-vali-hero-total={wordTokens.totalLetters}
       aria-label={text}
       className={cn(className, heist.active && "select-none")}
       title={heist.active ? "¡Tocá a Vali para recuperar las letras!" : undefined}
     >
       {heist.active || heist.returning ? (
         <span aria-hidden="true">
-          {Array.from(text).map((ch, idx) => {
-            if (ch === " ") {
-              return <React.Fragment key={idx}> </React.Fragment>;
+          {wordTokens.tokens.map((tok) => {
+            if (tok.isSpace) {
+              return <React.Fragment key={tok.key}> </React.Fragment>;
             }
-            const order = charToOrder.get(idx) ?? 0;
-            const isStolen = stolenSet.has(idx);
-            const isReturning = heist.returning;
             return (
-              <span
-                key={idx}
-                data-vali-hero-letter-idx={order}
-                className={cn(
-                  isStolen && !heist.returning && "ytl-vali-letter-stolen",
-                  isReturning && "ytl-vali-letter-return"
-                )}
-                style={
-                  isReturning
-                    ? { animationDelay: `${(order % 12) * 35}ms` }
-                    : undefined
-                }
-              >
-                {ch}
+              <span key={tok.key} className="inline-block whitespace-nowrap">
+                {tok.chars.map(({ ch, order, charIdx }) => {
+                  const isStolen = heist.active && order >= stolenStartOrder;
+                  const isTarget =
+                    heist.active &&
+                    !isStolen &&
+                    heist.targetIdx !== null &&
+                    heist.targetIdx !== undefined &&
+                    order === heist.targetIdx;
+                  const isReturning = heist.returning;
+                  return (
+                    <span
+                      key={charIdx}
+                      data-vali-hero-letter-idx={order}
+                      className={cn(
+                        "inline-block transition-transform duration-200",
+                        isTarget && "text-amber-300 scale-125 -translate-y-1",
+                        isStolen && !heist.returning && "ytl-vali-letter-stolen",
+                        isReturning && "ytl-vali-letter-return"
+                      )}
+                      style={
+                        isReturning
+                          ? { animationDelay: `${(order % 12) * 35}ms` }
+                          : undefined
+                      }
+                    >
+                      {ch}
+                    </span>
+                  );
+                })}
               </span>
             );
           })}

@@ -1510,6 +1510,9 @@ html[data-theme-variant="dark-plum"] {
   .ytl-btn-shine::after {
     display: none;
   }
+  .ytl-vali-letter-stolen {
+    opacity: 0 !important;
+  }
 }
 
 
