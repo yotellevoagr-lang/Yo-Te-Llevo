@@ -1,0 +1,98 @@
+name: Build Android TWA APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Código de versión numérico (subilo +1 cada vez que actualices el APK/Play)"
+        required: false
+        default: "1"
+        type: string
+      version_name:
+        description: "Nombre de versión visible (ej. 1.0.0)"
+        required: false
+        default: "1.0.0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-twa:
+    name: Compilar y firmar APK / AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurar Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Validar Secrets y decodificar keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Falta el secret $var en Settings > Secrets and variables > Actions."
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/release.jks"
+          test -s "${{ runner.temp }}/release.jks" || {
+            echo "::error::El keystore decodificado quedó vacío. Revisá ANDROID_KEYSTORE_BASE64."
+            exit 1
+          }
+
+      - name: Compilar APK y AAB firmados
+        working-directory: android-twa
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_VERSION_CODE: ${{ inputs.version_code }}
+          ANDROID_VERSION_NAME: ${{ inputs.version_name }}
+        run: gradle assembleRelease bundleRelease --no-daemon
+
+      - name: Mostrar huella SHA-256 del APK firmado
+        shell: bash
+        run: |
+          echo "Verificá que esta huella coincida con ANDROID_TWA_SHA256_FINGERPRINTS en producción:"
+          keytool -printcert -jarfile android-twa/app/build/outputs/apk/release/app-release.apk | grep -i SHA256 || true
+
+      - name: Subir APK firmado
+        uses: actions/upload-artifact@v4
+        with:
+          name: yo-te-llevo-twa-apk
+          path: android-twa/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Subir AAB firmado (Google Play)
+        uses: actions/upload-artifact@v4
+        with:
+          name: yo-te-llevo-twa-aab
+          path: android-twa/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Borrar keystore temporal
+        if: always()
+        shell: bash
+        run: rm -f "${{ runner.temp }}/release.jks"
