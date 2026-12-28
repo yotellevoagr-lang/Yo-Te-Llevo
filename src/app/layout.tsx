@@ -8,6 +8,7 @@ import { ThemeProvider } from '@/components/theme-provider';
 import { I18nProvider } from '@/components/i18n-provider';
 import { DynamicTheme } from '@/components/dynamic-theme';
 import { RootDeferredWidgets } from '@/components/root-deferred-widgets';
+import { PwaWelcomeSplash } from '@/components/pwa-welcome-splash';
 import { ClientPageTransition } from '@/components/client/client-page-transition';
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -93,6 +94,7 @@ export default function RootLayout({
         <I18nProvider>
           <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="ytl-theme-client">
             <AuthProvider>
+              <PwaWelcomeSplash />
               <DynamicTheme />
               <ClientPageTransition>{children}</ClientPageTransition>
               <RootDeferredWidgets />

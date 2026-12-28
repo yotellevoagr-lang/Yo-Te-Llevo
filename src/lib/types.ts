@@ -143,6 +143,8 @@ export interface GeneralSettings {
     logoUrl?: string;
     pwaIconUrl?: string;
     pwaScreenshots?: string[];
+    splashVideoMobileUrl?: string;
+    splashVideoDesktopUrl?: string;
     availableTags?: string[];
     companySlogan?: string;
     announcementBanner?: {

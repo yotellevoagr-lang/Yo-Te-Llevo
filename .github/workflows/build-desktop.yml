@@ -1,0 +1,70 @@
+name: Build Desktop App (Windows PC)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión de la app PC (ej. 1.0.0)"
+        required: false
+        default: "1.0.0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Compilar instalador y portable (.exe)
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Preparar ícono de la app
+        shell: pwsh
+        run: |
+          if (Test-Path "public/icons/icon-512x512.png") {
+            Copy-Item "public/icons/icon-512x512.png" "desktop-app/icon.png" -Force
+          } elseif (Test-Path "public/icons/icon-192x192.png") {
+            Copy-Item "public/icons/icon-192x192.png" "desktop-app/icon.png" -Force
+          } else {
+            Write-Error "No se encontró el ícono en public/icons/."
+            exit 1
+          }
+
+      - name: Instalar dependencias de desktop-app
+        working-directory: desktop-app
+        run: npm install
+
+      - name: Aplicar versión seleccionada
+        shell: pwsh
+        working-directory: desktop-app
+        env:
+          APP_VERSION: ${{ inputs.version }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:APP_VERSION)) {
+            node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); p.version=process.env.APP_VERSION; fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');"
+          }
+
+      - name: Compilar ejecutables Windows (.exe)
+        working-directory: desktop-app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run build:win
+
+      - name: Subir instalador y portable de Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: yo-te-llevo-pc-windows
+          path: |
+            desktop-app/dist/YO-TE-LLEVO-Setup-*.exe
+            desktop-app/dist/YO-TE-LLEVO-Portable-*.exe
+          if-no-files-found: error
+          retention-days: 30
