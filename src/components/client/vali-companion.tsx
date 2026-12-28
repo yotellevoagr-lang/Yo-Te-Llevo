@@ -494,11 +494,20 @@ export function ValiCompanion() {
       }
     };
 
-    poll();
-    const interval = window.setInterval(poll, 3500);
+    const isHidden = () => typeof document !== "undefined" && document.hidden;
+    if (!isHidden()) poll();
+    const interval = window.setInterval(() => {
+      if (isHidden()) return;
+      poll();
+    }, 4500);
+    const onVisibility = () => {
+      if (!isHidden()) poll();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [liveChatSession?.chatId, liveChatSession?.sessionToken, liveChatSession?.status]);
 
@@ -1174,6 +1183,11 @@ export function ValiCompanion() {
     let staffSidebarRight = 0;
 
     const tick = (now: number) => {
+      if (typeof document !== "undefined" && document.hidden) {
+        lastTime = now;
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
       const dtSec = Math.min(0.05, Math.max(0.004, (now - lastTime) / 1000));
       lastTime = now;
 

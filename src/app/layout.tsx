@@ -67,10 +67,24 @@ export default function RootLayout({
     process.env.CF_PUBLIC_CATALOG_URL?.trim() ||
     process.env.NEXT_PUBLIC_CF_PUBLIC_CATALOG_URL?.trim() ||
     "";
+  let catalogOrigin = "";
+  if (publicCatalogUrl) {
+    try {
+      catalogOrigin = new URL(publicCatalogUrl).origin;
+    } catch {
+      catalogOrigin = "";
+    }
+  }
 
   return (
     <html lang="es" suppressHydrationWarning>
       <head>
+        {catalogOrigin ? (
+          <>
+            <link rel="preconnect" href={catalogOrigin} crossOrigin="anonymous" />
+            <link rel="dns-prefetch" href={catalogOrigin} />
+          </>
+        ) : null}
         {publicCatalogUrl ? (
           <meta name="ytl-catalog-url" content={publicCatalogUrl} />
         ) : null}

@@ -123,14 +123,21 @@ function TombolaLiveViewerContent() {
       }
     };
 
-    pullLiveState(false);
+    const isHidden = () => typeof document !== "undefined" && document.hidden;
+    if (!isHidden()) pullLiveState(false);
     const interval = window.setInterval(() => {
+      if (isHidden()) return;
       pullLiveState(true);
     }, 5000);
+    const onVisibility = () => {
+      if (!isHidden()) pullLiveState(true);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       active = false;
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 

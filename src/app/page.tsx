@@ -39,7 +39,11 @@ import {
   hydrateCatalogTours,
   isPublicCatalogConfigured,
 } from "@/lib/public-catalog-client"
-import { FeaturedTripPopup } from "@/components/featured-trip-popup"
+import dynamic from "next/dynamic"
+const FeaturedTripPopup = dynamic(
+  () => import("@/components/featured-trip-popup").then((m) => m.FeaturedTripPopup),
+  { ssr: false }
+)
 import { resolveHeroCarouselSlides, type HeroCarouselSlide } from "@/lib/carousel-utils"
 import { ValiMascotSvg } from "@/components/client/vali-mascot-svg"
 import { RevealOnScroll } from "@/components/client/reveal-on-scroll"

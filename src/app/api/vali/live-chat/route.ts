@@ -17,7 +17,7 @@ const COLLECTION = 'vali_live_chats';
 const MAX_MESSAGE_LEN = 1000;
 const MAX_CONTEXT_MESSAGES = 6;
 const MAX_STORED_MESSAGES = 80;
-const CACHE_TTL_MS = 2 * 60 * 1000;
+const CACHE_TTL_MS = 10 * 60 * 1000;
 
 export interface LiveChatStoredMessage {
   id: string;
@@ -49,6 +49,7 @@ interface CachedAgencyMeta {
   hours: string;
   agencyWhatsapp: string;
   publicTours: LiveChatPublicTour[];
+  toursLoaded: boolean;
 }
 
 let agencyMetaCache: CachedAgencyMeta | null = null;
@@ -90,21 +91,60 @@ function parseIsoDate(val: unknown): string {
   return '';
 }
 
+function normalizeUpcomingPublicTours(rawDocs: any[]): LiveChatPublicTour[] {
+  return rawDocs
+    .map((item) => {
+      const d = item || {};
+      const isoDate = parseIsoDate(d.date);
+      return {
+        id: String(d.id || ''),
+        destination: String(d.destination || ''),
+        date: isoDate,
+        price: Number(d.price) || 0,
+        currency: String(d.currency || 'ARS'),
+        days: typeof d.days === 'number' ? d.days : undefined,
+        nights: typeof d.nights === 'number' ? d.nights : undefined,
+        isPublic: d.isPublic === true,
+        isArchived: d.isArchived === true,
+      };
+    })
+    .filter(
+      (t) =>
+        t.id &&
+        t.destination &&
+        t.isPublic === true &&
+        !t.isArchived &&
+        t.date &&
+        isTourUpcomingArgentina(t.date)
+    )
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+    .slice(0, 30)
+    .map(({ id, destination, date, price, currency, days, nights }) => ({
+      id,
+      destination,
+      date,
+      price,
+      currency,
+      days,
+      nights,
+    }));
+}
+
 async function getAgencyMeta(includeTours: boolean): Promise<CachedAgencyMeta> {
-  if (
-    agencyMetaCache &&
-    Date.now() - agencyMetaCache.ts < CACHE_TTL_MS &&
-    (!includeTours || agencyMetaCache.publicTours.length > 0)
-  ) {
-    return agencyMetaCache;
+  const cacheFresh = agencyMetaCache && Date.now() - agencyMetaCache.ts < CACHE_TTL_MS;
+  if (cacheFresh && (!includeTours || agencyMetaCache!.toursLoaded)) {
+    return agencyMetaCache!;
   }
 
-  let hours = '';
-  let agencyWhatsapp = '';
-  let publicTours: LiveChatPublicTour[] = [];
+  let hours = cacheFresh ? agencyMetaCache!.hours : '';
+  let agencyWhatsapp = cacheFresh ? agencyMetaCache!.agencyWhatsapp : '';
+  let publicTours: LiveChatPublicTour[] = cacheFresh && agencyMetaCache!.toursLoaded
+    ? agencyMetaCache!.publicTours
+    : [];
+  let toursLoaded = Boolean(cacheFresh && agencyMetaCache!.toursLoaded);
 
   const adminDb = getFirebaseAdminDb();
-  if (adminDb) {
+  if (!cacheFresh && adminDb) {
     try {
       const settingsSnap = await adminDb.collection('settings').doc('general').get();
       if (settingsSnap.exists) {
@@ -120,52 +160,64 @@ async function getAgencyMeta(includeTours: boolean): Promise<CachedAgencyMeta> {
     } catch {
       // fall through with defaults
     }
+  }
 
-    if (includeTours) {
+  if (includeTours && !toursLoaded) {
+    const r2CatalogUrl = (
+      process.env.CF_PUBLIC_CATALOG_URL ||
+      process.env.NEXT_PUBLIC_CF_PUBLIC_CATALOG_URL ||
+      ''
+    ).trim();
+
+    if (r2CatalogUrl && /^https?:\/\//i.test(r2CatalogUrl)) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      try {
+        const res = await fetch(r2CatalogUrl, {
+          signal: controller.signal,
+          next: { revalidate: 300 },
+        });
+        if (res.ok) {
+          const catalog = await res.json();
+          if (Array.isArray(catalog?.tours)) {
+            publicTours = normalizeUpcomingPublicTours(catalog.tours);
+            toursLoaded = true;
+          }
+          if (!hours && typeof catalog?.settings?.general?.contact?.hours === 'string') {
+            hours = catalog.settings.general.contact.hours;
+          }
+          if (!agencyWhatsapp && catalog?.settings?.general) {
+            const g = catalog.settings.general;
+            agencyWhatsapp = String(
+              g.whatsappApiConfig?.displayPhoneNumber ||
+                g.mainWhatsappNumber ||
+                g.contact?.phone ||
+                ''
+            );
+          }
+        }
+      } catch {
+        // fallback to Firestore below
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    if (!toursLoaded && adminDb) {
       try {
         const toursSnap = await adminDb.collection('tours').get();
-        publicTours = toursSnap.docs
-          .map((doc) => {
-            const d = doc.data() || {};
-            const isoDate = parseIsoDate(d.date);
-            return {
-              id: doc.id,
-              destination: String(d.destination || ''),
-              date: isoDate,
-              price: Number(d.price) || 0,
-              currency: String(d.currency || 'ARS'),
-              days: typeof d.days === 'number' ? d.days : undefined,
-              nights: typeof d.nights === 'number' ? d.nights : undefined,
-              isPublic: d.isPublic === true,
-              isArchived: d.isArchived === true,
-            };
-          })
-          .filter(
-            (t) =>
-              t.destination &&
-              t.isPublic === true &&
-              !t.isArchived &&
-              t.date &&
-              isTourUpcomingArgentina(t.date)
-          )
-          .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-          .slice(0, 30)
-          .map(({ id, destination, date, price, currency, days, nights }) => ({
-            id,
-            destination,
-            date,
-            price,
-            currency,
-            days,
-            nights,
-          }));
+        publicTours = normalizeUpcomingPublicTours(
+          toursSnap.docs.map((doc) => ({ id: doc.id, ...(doc.data() || {}) }))
+        );
+        toursLoaded = true;
       } catch {
         publicTours = [];
+        toursLoaded = true;
       }
     }
   }
 
-  agencyMetaCache = { ts: Date.now(), hours, agencyWhatsapp, publicTours };
+  agencyMetaCache = { ts: Date.now(), hours, agencyWhatsapp, publicTours, toursLoaded };
   return agencyMetaCache;
 }
 
@@ -242,14 +294,11 @@ export async function GET(request: NextRequest) {
 
   try {
     const selectedChatId = sanitizeText(searchParams.get('chatId'), 120);
-    const [snap, meta] = await Promise.all([
-      adminDb
-        .collection(COLLECTION)
-        .orderBy('updatedAt', 'desc')
-        .limit(25)
-        .get(),
-      getAgencyMeta(true),
-    ]);
+    const snap = await adminDb
+      .collection(COLLECTION)
+      .orderBy('updatedAt', 'desc')
+      .limit(25)
+      .get();
 
     const chats = snap.docs.map((doc) => {
       const d = doc.data() as LiveChatDoc;
@@ -278,6 +327,8 @@ export async function GET(request: NextRequest) {
       chats.find((c) => c.status === 'waiting') ||
       chats.find((c) => c.status === 'active') ||
       null;
+
+    const meta = await getAgencyMeta(Boolean(targetChat));
 
     const suggestedReplies = targetChat
       ? generateValiStaffReplySuggestions({

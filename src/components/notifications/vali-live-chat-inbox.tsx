@@ -153,15 +153,24 @@ export function ValiLiveChatInbox({ role }: ValiLiveChatInboxProps) {
     [getAuthHeaders, selectedId, toast]
   );
 
-  // Background polling (faster when modal is open)
+  // Background polling (5s when open, 25s when closed; paused when tab is hidden)
   useEffect(() => {
     if (!firebaseUser) return;
-    fetchInbox({ silent: true });
-    const intervalMs = open ? 3500 : 7000;
+    const isHidden = () => typeof document !== "undefined" && document.hidden;
+    if (!isHidden()) fetchInbox({ silent: true });
+    const intervalMs = open ? 5000 : 25000;
     const id = window.setInterval(() => {
+      if (isHidden()) return;
       fetchInbox({ silent: true });
     }, intervalMs);
-    return () => window.clearInterval(id);
+    const onVisibility = () => {
+      if (!isHidden()) fetchInbox({ silent: true });
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [firebaseUser, open, fetchInbox]);
 
   useEffect(() => {
