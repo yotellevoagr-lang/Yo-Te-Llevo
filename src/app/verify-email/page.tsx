@@ -2,7 +2,7 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { onAuthStateChanged, type User as FirebaseAuthUser } from "firebase/auth";
+import { onAuthStateChanged, sendEmailVerification, type User as FirebaseAuthUser } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,7 @@ function VerifyEmailContent() {
     if (!fbUser) {
       toast({
         title: "Sesión requerida",
-        description: "Iniciá sesión primero para solicitar un código de verificación.",
+        description: "Iniciá sesión primero para reenviar el correo de verificación.",
         variant: "destructive",
       });
       return;
@@ -46,26 +46,16 @@ function VerifyEmailContent() {
     setSendingCode(true);
     setErrorMsg("");
     try {
-      const idToken = await fbUser.getIdToken();
-      const res = await fetch("/api/verify-email", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ action: "send" }),
+      await sendEmailVerification(fbUser, {
+        url: `${window.location.origin}/auth/action`,
+        handleCodeInApp: true,
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success) {
-        toast({
-          title: "Código enviado",
-          description: "Revisá tu correo electrónico (y carpeta de spam).",
-        });
-      } else {
-        setErrorMsg(data.error || "No se pudo enviar el código. Usá el enlace enviado a tu correo.");
-      }
+      toast({
+        title: "Enlace de verificación reenviado",
+        description: "Revisá tu correo electrónico (y carpeta de spam) y tocá el enlace para activar tu cuenta.",
+      });
     } catch {
-      setErrorMsg("Error de conexión al solicitar un nuevo código.");
+      setErrorMsg("No se pudo reenviar el correo de verificación. Esperá un minuto e intentá de nuevo.");
     } finally {
       setSendingCode(false);
     }
@@ -210,7 +200,7 @@ function VerifyEmailContent() {
             ) : (
               <RefreshCw className="mr-2 h-4 w-4" />
             )}
-            Enviar nuevo código
+            Reenviar correo de verificación
           </Button>
         </>
       )}

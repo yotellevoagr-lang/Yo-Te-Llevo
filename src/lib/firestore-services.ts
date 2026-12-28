@@ -2284,18 +2284,6 @@ export async function resendVerificationEmail(identifier: string, password_provi
             const userCredential = await signInWithEmailAndPassword(auth, emailToSend, password_provided);
             if (userCredential.user && !userCredential.user.emailVerified) {
                 await sendEmailVerification(userCredential.user, actionCodeSettings);
-                // Also request a secure server-generated 6-digit verification code if transactional email is configured
-                try {
-                    const idToken = await userCredential.user.getIdToken();
-                    await fetch('/api/verify-email', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            Authorization: `Bearer ${idToken}`,
-                        },
-                        body: JSON.stringify({ action: 'send' }),
-                    });
-                } catch {}
                 sent = true;
                 break;
             }
@@ -2374,20 +2362,6 @@ export async function registerPassenger(formData: { username: string; firstName:
         handleCodeInApp: true,
     };
     await sendEmailVerification(authUser, actionCodeSettings);
-
-    // Trigger server-generated verification code (never write verification_codes from client!)
-    try {
-        await fetch('/api/verify-email', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${idToken}`,
-            },
-            body: JSON.stringify({ action: 'send' }),
-        });
-    } catch {
-        // Non-blocking: Firebase link verification remains active
-    }
 }
 
 

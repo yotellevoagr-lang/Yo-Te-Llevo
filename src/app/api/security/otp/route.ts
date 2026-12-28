@@ -64,7 +64,11 @@ async function sendFreeTransactionalEmail(params: {
   to: string;
   code: string;
   purposeLabel: string;
-}): Promise<{ ok: boolean; code?: "EMAIL_NOT_CONFIGURED" | "PROVIDER_ERROR"; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  code?: "EMAIL_NOT_CONFIGURED" | "QUOTA_EXCEEDED" | "PROVIDER_ERROR";
+  error?: string;
+}> {
   const subject = `${params.code} es tu código de verificación · YO TE LLEVO`;
   const html = buildSecurityOtpEmailHtml({
     code: params.code,
@@ -126,6 +130,17 @@ export async function POST(request: NextRequest) {
     });
 
     if (!sendRes.ok) {
+      if (sendRes.code === "QUOTA_EXCEEDED") {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: "QUOTA_EXCEEDED",
+            error:
+              "Se alcanzó el límite diario de envíos por correo. Podés ingresar usando tu App Autenticadora, Llave de acceso, código de recuperación o WhatsApp.",
+          },
+          { status: 503 }
+        );
+      }
       return NextResponse.json(
         { ok: false, code: sendRes.code, error: sendRes.error },
         { status: sendRes.code === "EMAIL_NOT_CONFIGURED" ? 503 : 502 }

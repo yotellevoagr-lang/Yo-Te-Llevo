@@ -248,7 +248,11 @@ export async function sendBrandedTransactionalEmail(params: {
   to: string;
   subject: string;
   html: string;
-}): Promise<{ ok: boolean; code?: "EMAIL_NOT_CONFIGURED" | "PROVIDER_ERROR"; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  code?: "EMAIL_NOT_CONFIGURED" | "QUOTA_EXCEEDED" | "PROVIDER_ERROR";
+  error?: string;
+}> {
   const cfg = getFreeEmailProviderConfig();
   if (!cfg.provider || !cfg.apiKey) {
     return {
@@ -257,6 +261,11 @@ export async function sendBrandedTransactionalEmail(params: {
       error: "Proveedor de correo transaccional no configurado (BREVO_API_KEY o RESEND_API_KEY).",
     };
   }
+
+  const isQuotaError = (status: number, message: string): boolean =>
+    status === 402 ||
+    status === 429 ||
+    /\b(limit|quota|credit|credits|exceeded|daily|max)\b/i.test(message);
 
   try {
     if (cfg.provider === "resend") {
@@ -277,10 +286,11 @@ export async function sendBrandedTransactionalEmail(params: {
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
+        const errMsg = String(errData?.message || `Resend respondió con estado ${res.status}`);
         return {
           ok: false,
-          code: "PROVIDER_ERROR",
-          error: errData?.message || `Resend respondió con estado ${res.status}`,
+          code: isQuotaError(res.status, errMsg) ? "QUOTA_EXCEEDED" : "PROVIDER_ERROR",
+          error: errMsg,
         };
       }
       return { ok: true };
@@ -308,10 +318,11 @@ export async function sendBrandedTransactionalEmail(params: {
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
+      const errMsg = String(errData?.message || `Brevo respondió con estado ${res.status}`);
       return {
         ok: false,
-        code: "PROVIDER_ERROR",
-        error: errData?.message || `Brevo respondió con estado ${res.status}`,
+        code: isQuotaError(res.status, errMsg) ? "QUOTA_EXCEEDED" : "PROVIDER_ERROR",
+        error: errMsg,
       };
     }
     return { ok: true };

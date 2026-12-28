@@ -121,8 +121,15 @@ export async function POST(req: NextRequest) {
     });
 
     if (!sendRes.ok) {
-      console.error("[Password Reset Email Error]:", sendRes.error);
-      return NextResponse.json({ ok: false, fallbackToClient: true }, { status: 200 });
+      console.error("[Password Reset Email Error]:", sendRes.code, sendRes.error);
+      return NextResponse.json(
+        {
+          ok: false,
+          fallbackToClient: true,
+          quotaExceeded: sendRes.code === "QUOTA_EXCEEDED",
+        },
+        { status: 200 }
+      );
     }
 
     return NextResponse.json({ ok: true, provider: emailCfg.provider });
