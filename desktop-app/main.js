@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell } = require("electron");
+const { app, BrowserWindow, shell, Menu, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
 
@@ -10,6 +10,13 @@ const INTERNAL_HOSTS = new Set([
   "accounts.google.com",
   "yo-te-llevo-1021c.firebaseapp.com",
 ]);
+
+// Safe Chromium/V8 switches to reduce RAM & background CPU without disabling GPU acceleration
+app.commandLine.appendSwitch("js-flags", "--max-old-space-size=256");
+app.commandLine.appendSwitch("disk-cache-size", String(50 * 1024 * 1024));
+app.commandLine.appendSwitch("disable-features", "HardwareMediaKeyHandling,MediaRouter");
+app.commandLine.appendSwitch("disable-background-networking");
+app.commandLine.appendSwitch("disable-component-update");
 
 let mainWindow = null;
 
@@ -39,6 +46,34 @@ function isInternalUrl(rawUrl) {
     );
   } catch {
     return false;
+  }
+}
+
+function showPerformanceMetrics() {
+  if (!mainWindow) return;
+  try {
+    const metrics = app.getAppMetrics();
+    let totalRamMb = 0;
+    let totalCpuPct = 0;
+    const lines = metrics.map((m) => {
+      const ramMb = (m.memory?.workingSetSize || 0) / 1024;
+      const cpuPct = m.cpu?.percentCPUUsage || 0;
+      totalRamMb += ramMb;
+      totalCpuPct += cpuPct;
+      return `• ${m.type} (PID ${m.pid}): ${ramMb.toFixed(1)} MB RAM · ${cpuPct.toFixed(1)}% CPU`;
+    });
+
+    dialog
+      .showMessageBox(mainWindow, {
+        type: "info",
+        title: "Rendimiento — YO TE LLEVO",
+        message: `Total: ${totalRamMb.toFixed(1)} MB RAM · ${totalCpuPct.toFixed(1)}% CPU`,
+        detail: `${lines.join("\n")}\n\nAtajos: Ctrl+Q para cerrar · Ctrl+Shift+P para volver a medir.`,
+        buttons: ["OK"],
+      })
+      .catch(() => {});
+  } catch {
+    // ignore metrics error
   }
 }
 
@@ -103,6 +138,7 @@ function createWindow() {
     height: 820,
     minWidth: 960,
     minHeight: 640,
+    show: false,
     backgroundColor: "#000000",
     autoHideMenuBar: true,
     title: "YO TE LLEVO",
@@ -111,10 +147,26 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      spellcheck: false,
+      backgroundThrottling: true,
+      v8CacheOptions: "code",
     },
   });
 
   mainWindow.setMenuBarVisibility(false);
+
+  const showFallbackTimer = setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.show();
+    }
+  }, 2500);
+
+  mainWindow.once("ready-to-show", () => {
+    clearTimeout(showFallbackTimer);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+    }
+  });
 
   // Open external sites (WhatsApp, Instagram, Facebook, Mercado Pago, etc.) in default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -133,13 +185,15 @@ function createWindow() {
   });
 
   mainWindow.webContents.on("before-input-event", (event, input) => {
-    if (
-      (input.control || input.meta) &&
-      typeof input.key === "string" &&
-      input.key.toLowerCase() === "q"
-    ) {
+    const key = typeof input.key === "string" ? input.key.toLowerCase() : "";
+    if ((input.control || input.meta) && !input.shift && key === "q") {
       event.preventDefault();
       app.quit();
+      return;
+    }
+    if ((input.control || input.meta) && input.shift && key === "p") {
+      event.preventDefault();
+      showPerformanceMetrics();
     }
   });
 
@@ -173,11 +227,13 @@ function createWindow() {
   });
 
   mainWindow.on("closed", () => {
+    clearTimeout(showFallbackTimer);
     mainWindow = null;
   });
 }
 
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

@@ -44,7 +44,7 @@ function clampVal(v: number, min: number, max: number) {
  * tracking eyes, articulated leather-strap arms & cream mittens (waving, anticipating, celebrating,
  * covering eyes for password privacy, and peeking one eye!), and physics-driven spinning 4-spoke wheels.
  */
-export function ValiMascotSvg({
+export const ValiMascotSvg = React.memo(function ValiMascotSvg({
   mood = "waving",
   outfit = "default",
   size = 76,
@@ -1469,4 +1469,4 @@ export function ValiMascotSvg({
       </g>
     </svg>
   );
-}
+});

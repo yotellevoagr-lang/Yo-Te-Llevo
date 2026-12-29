@@ -1640,22 +1640,41 @@ export function ValiCompanion() {
     let rafId = 0;
     let lastTime = performance.now();
     let lastRigSync = 0;
+    let lastIdleTick = 0;
     let lastSidebarCheck = 0;
     let staffSidebarRight = 0;
+    let lastTx = Number.NaN;
+    let lastTy = Number.NaN;
+    let stopped = false;
 
     const tick = (now: number) => {
-      if (typeof document !== "undefined" && document.hidden) {
-        lastTime = now;
+      if (stopped || (typeof document !== "undefined" && document.hidden)) {
+        rafId = 0;
+        return;
+      }
+
+      const current = kinematicRef.current;
+      const msSincePointerMove = now - lastPointerMoveRef.current;
+      const isIdle =
+        !current.isMoving &&
+        !heistActiveRef.current &&
+        !isHidingRef.current &&
+        msSincePointerMove > 1500;
+
+      if (isIdle && now - lastIdleTick < 180) {
         rafId = window.requestAnimationFrame(tick);
         return;
       }
+      if (isIdle) {
+        lastIdleTick = now;
+      }
+
       const dtSec = Math.min(0.05, Math.max(0.004, (now - lastTime) / 1000));
       lastTime = now;
 
       const w = window.innerWidth;
       const h = window.innerHeight;
       const isCompact = w < 768;
-      const current = kinematicRef.current;
 
       if (isStaffPanel && !isCompact && now - lastSidebarCheck > 320) {
         lastSidebarCheck = now;
@@ -1702,8 +1721,7 @@ export function ValiCompanion() {
           parked = false;
         }
       } else if (motionMode === "follow" && hasMousePointer && hasPointerMovedRef.current) {
-        const msSincePointer = now - lastPointerMoveRef.current;
-        if (msSincePointer < 6500) {
+        if (msSincePointerMove < 6500) {
           target = computeRespectfulFollowTarget({
             pointer: pointerRef.current,
             current: { x: current.x, y: current.y },
@@ -1747,23 +1765,27 @@ export function ValiCompanion() {
 
       kinematicRef.current = nextState;
 
-      // Direct GPU transform on container -> crisp 60fps with zero layout thrash
+      // Direct GPU transform on container only when position changed (zero redundant style writes)
       if (actorRef.current) {
-        actorRef.current.style.transform = `translate3d(${Math.round(nextState.x - 44)}px, ${Math.round(nextState.y - 46)}px, 0)`;
-        actorRef.current.setAttribute("data-vali-x", String(Math.round(nextState.x)));
-        actorRef.current.setAttribute("data-vali-y", String(Math.round(nextState.y)));
+        const tx = Math.round(nextState.x - 44);
+        const ty = Math.round(nextState.y - 46);
+        if (tx !== lastTx || ty !== lastTy) {
+          lastTx = tx;
+          lastTy = ty;
+          actorRef.current.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+        }
       }
 
-      // Sync SVG character rig state at ~30fps when moving or looking changes meaningfully
-      if (now - lastRigSync > 32) {
+      // Sync SVG character rig state at ~12.5fps with wider deadbands to slash React re-renders
+      if (now - lastRigSync > 80) {
         lastRigSync = now;
         const speedRatio = Math.min(1, Math.hypot(nextState.vx, nextState.vy) / 380);
         setRigVisual((prev) => {
           const changed =
-            Math.abs(prev.lookX - nextState.lookX) > 0.015 ||
-            Math.abs(prev.lookY - nextState.lookY) > 0.015 ||
-            Math.abs(prev.wheelAngle - nextState.wheelAngle) > 1.5 ||
-            Math.abs(prev.leanDeg - nextState.leanDeg) > 0.25 ||
+            Math.abs(prev.lookX - nextState.lookX) > 0.045 ||
+            Math.abs(prev.lookY - nextState.lookY) > 0.045 ||
+            Math.abs(prev.wheelAngle - nextState.wheelAngle) > 5 ||
+            Math.abs(prev.leanDeg - nextState.leanDeg) > 0.6 ||
             prev.isMoving !== nextState.isMoving;
           if (!changed) return prev;
           return {
@@ -1782,8 +1804,31 @@ export function ValiCompanion() {
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    const handleVisibilityChange = () => {
+      if (typeof document === "undefined") return;
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!stopped && !rafId) {
+        lastTime = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    if (typeof document === "undefined" || !document.hidden) {
+      rafId = window.requestAnimationFrame(tick);
+    }
+
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
   }, [mounted, shouldRender, isMinimized, isOpen, motionMode, activeSection, isStaffPanel, hasMousePointer]);
 
   // Cleanup timers

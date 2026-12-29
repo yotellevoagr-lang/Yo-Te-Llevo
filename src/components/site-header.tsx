@@ -38,9 +38,19 @@ export function SiteHeader() {
   const [isScrolled, setIsScrolled] = React.useState(false);
   const [overDarkSurface, setOverDarkSurface] = React.useState(false);
 
+  const lastScrolledRef = React.useRef(false);
+  const lastOverDarkRef = React.useRef(false);
+
   React.useEffect(() => {
+    let rafId = 0;
+
     const evaluateHeaderSurface = () => {
-      setIsScrolled(window.scrollY > 18);
+      rafId = 0;
+      const nextScrolled = window.scrollY > 18;
+      if (nextScrolled !== lastScrolledRef.current) {
+        lastScrolledRef.current = nextScrolled;
+        setIsScrolled(nextScrolled);
+      }
       const darkSections = document.querySelectorAll<HTMLElement>('[data-header-surface="dark"]');
       let overlapsDark = false;
       darkSections.forEach((section) => {
@@ -50,17 +60,24 @@ export function SiteHeader() {
           overlapsDark = true;
         }
       });
-      setOverDarkSurface(overlapsDark);
+      if (overlapsDark !== lastOverDarkRef.current) {
+        lastOverDarkRef.current = overlapsDark;
+        setOverDarkSurface(overlapsDark);
+      }
     };
 
-    evaluateHeaderSurface();
-    const rafId = window.requestAnimationFrame(evaluateHeaderSurface);
-    window.addEventListener("scroll", evaluateHeaderSurface, { passive: true });
-    window.addEventListener("resize", evaluateHeaderSurface, { passive: true });
+    const scheduleEvaluate = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(evaluateHeaderSurface);
+    };
+
+    scheduleEvaluate();
+    window.addEventListener("scroll", scheduleEvaluate, { passive: true });
+    window.addEventListener("resize", scheduleEvaluate, { passive: true });
     return () => {
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener("scroll", evaluateHeaderSurface);
-      window.removeEventListener("resize", evaluateHeaderSurface);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", scheduleEvaluate);
+      window.removeEventListener("resize", scheduleEvaluate);
     };
   }, [pathname]);
 

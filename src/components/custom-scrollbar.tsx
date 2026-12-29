@@ -36,7 +36,10 @@ export function CustomScrollbar() {
   const trackRef = useRef<HTMLDivElement>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rafRef = useRef<number | null>(null);
+  const resizeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastScrollYRef = useRef(0);
+  const lastTrackHeightRef = useRef(500);
+  const lastProgressRef = useRef(0);
 
   const [isScrollable, setIsScrollable] = useState(false);
   const [isScrolling, setIsScrolling] = useState(false);
@@ -74,8 +77,14 @@ export function CustomScrollbar() {
     }
 
     const nextProgress = Math.min(1, Math.max(0, currentScrollTop / maxScroll));
-    setTrackHeight(nextTrackHeight);
-    setProgress(nextProgress);
+    if (nextTrackHeight !== lastTrackHeightRef.current) {
+      lastTrackHeightRef.current = nextTrackHeight;
+      setTrackHeight(nextTrackHeight);
+    }
+    if (Math.abs(nextProgress - lastProgressRef.current) > 0.002) {
+      lastProgressRef.current = nextProgress;
+      setProgress(nextProgress);
+    }
   }, []);
 
   const scheduleHide = useCallback(() => {
@@ -91,15 +100,17 @@ export function CustomScrollbar() {
     const handleScroll = () => {
       setIsScrolling(true);
       scheduleHide();
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (rafRef.current !== null) return;
       rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
         computeMetrics();
       });
     };
 
     const handleResize = () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (rafRef.current !== null) return;
       rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
         computeMetrics();
       });
     };
@@ -110,7 +121,11 @@ export function CustomScrollbar() {
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined" && document.body) {
       resizeObserver = new ResizeObserver(() => {
-        handleResize();
+        if (resizeDebounceRef.current) clearTimeout(resizeDebounceRef.current);
+        resizeDebounceRef.current = setTimeout(() => {
+          resizeDebounceRef.current = null;
+          handleResize();
+        }, 150);
       });
       resizeObserver.observe(document.body);
       resizeObserver.observe(document.documentElement);
@@ -120,6 +135,7 @@ export function CustomScrollbar() {
       window.removeEventListener("scroll", handleScroll);
       window.removeEventListener("resize", handleResize);
       if (resizeObserver) resizeObserver.disconnect();
+      if (resizeDebounceRef.current) clearTimeout(resizeDebounceRef.current);
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
