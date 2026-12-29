@@ -479,7 +479,7 @@ export default function Home() {
   return (
     <div className="flex flex-col min-h-screen">
       <SiteHeader />
-      <FeaturedTripPopup tours={popupTours} />
+      <FeaturedTripPopup tours={popupTours} availabilityMap={tripAvailability} />
       <main className="flex-1">
         {/* Hero Editorial Portada Principal */}
         <section
