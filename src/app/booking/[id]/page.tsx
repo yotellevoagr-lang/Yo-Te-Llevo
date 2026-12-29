@@ -20,7 +20,8 @@ import {
 } from "@/lib/public-catalog-client"
 import type { Tour, TourCategory, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote, AssignedSeat } from "@/lib/types"
 import { DatePicker } from "@/components/ui/date-picker"
-import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2, CreditCard } from "lucide-react"
+import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2, CreditCard, PiggyBank } from "lucide-react"
+import { calculateTripSavingsPlan } from "@/lib/vali-experience-helpers"
 import Link from "next/link"
 import { Checkbox } from "@/components/ui/checkbox"
 import { getDisplayUrl, cn } from "@/lib/utils"
@@ -1473,6 +1474,42 @@ export default function BookingPage() {
                         {currencySymbol}{totalPrice.toLocaleString('es-AR')}
                       </span>
                   </div>
+
+                  {(() => {
+                      const plan = calculateTripSavingsPlan(totalPrice, tour.date, tour.currency);
+                      if (!plan) return null;
+                      return (
+                        <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3.5 space-y-2.5">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                            <PiggyBank className="w-4 h-4 shrink-0" />
+                            <span>Plan de ahorro hasta la salida ({plan.daysUntil} días)</span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-center">
+                            <div className="rounded-lg bg-background/80 border border-border/60 p-2">
+                              <span className="block text-[10px] text-muted-foreground uppercase tracking-wide">Por mes</span>
+                              <span className="block text-xs font-bold tabular-nums text-foreground mt-0.5">
+                                {plan.currencySymbol}{plan.perMonth.toLocaleString('es-AR')}
+                              </span>
+                            </div>
+                            <div className="rounded-lg bg-background/80 border border-emerald-500/30 p-2">
+                              <span className="block text-[10px] text-emerald-700 dark:text-emerald-400 uppercase tracking-wide font-semibold">Por sem.</span>
+                              <span className="block text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+                                {plan.currencySymbol}{plan.perWeek.toLocaleString('es-AR')}
+                              </span>
+                            </div>
+                            <div className="rounded-lg bg-background/80 border border-border/60 p-2">
+                              <span className="block text-[10px] text-muted-foreground uppercase tracking-wide">Por día</span>
+                              <span className="block text-xs font-bold tabular-nums text-foreground mt-0.5">
+                                {plan.currencySymbol}{plan.perDay.toLocaleString('es-AR')}
+                              </span>
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground leading-snug">
+                            Referencia sin interés: podés congelar lugar con seña del 30% (<strong className="text-foreground tabular-nums">{plan.currencySymbol}{plan.deposit30.toLocaleString('es-AR')}</strong>).
+                          </p>
+                        </div>
+                      );
+                  })()}
 
                   {isSoldOut ? (
                       <Button className="w-full text-base h-12 rounded-xl font-bold" size="lg" disabled>

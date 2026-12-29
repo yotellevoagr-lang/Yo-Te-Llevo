@@ -34,7 +34,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/auth-provider";
 import { dispatchNotificationHighlightEvent } from "@/hooks/use-notification-highlight";
-import { getAllFromCollection_client } from "@/lib/firestore-services";
+import { getAllFromCollection_client, getCachedCollectionSync } from "@/lib/firestore-services";
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
 import { fetchRecentSecurityLogs } from "@/lib/security-audit";
 import type { Tour, Reservation, Passenger, Employee } from "@/lib/types";
 import {
@@ -145,21 +151,45 @@ export function StaffNotificationBell({ role }: StaffNotificationBellProps) {
 
   const userRef = React.useRef(user);
   const policiesRef = React.useRef(securityPolicies);
+  const lastLiveFetchRef = React.useRef<number>(0);
   userRef.current = user;
   policiesRef.current = securityPolicies;
   const userId = user?.id ?? "";
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async (forceLive = false) => {
+    const LIVE_COOLDOWN_MS = 10 * 60_000;
+    const isCooldownActive = lastLiveFetchRef.current > 0 && Date.now() - lastLiveFetchRef.current < LIVE_COOLDOWN_MS;
+    if (!forceLive && isCooldownActive) {
+      return;
+    }
+
     setLoading(true);
     try {
+      const r2Catalog = isPublicCatalogConfigured()
+        ? await getPublicCatalog().catch(() => getCachedPublicCatalogSync())
+        : null;
+      const r2Tours = r2Catalog ? hydrateCatalogTours(r2Catalog.tours) : null;
+      const cachedTours = getCachedCollectionSync<Tour>("tours");
+      const cachedRes = getCachedCollectionSync<Reservation>("reservations");
+      const cachedPax = getCachedCollectionSync<Passenger>("passengers");
+
       const [tours, reservations, passengers, securityLogs, manual] = await Promise.all([
-        getAllFromCollection_client<Tour>("tours").catch(() => [] as Tour[]),
-        getAllFromCollection_client<Reservation>("reservations").catch(() => [] as Reservation[]),
-        getAllFromCollection_client<Passenger>("passengers").catch(() => [] as Passenger[]),
+        r2Tours && !forceLive
+          ? Promise.resolve(r2Tours)
+          : !forceLive && cachedTours
+            ? Promise.resolve(cachedTours)
+            : getAllFromCollection_client<Tour>("tours").catch(() => r2Tours || cachedTours || ([] as Tour[])),
+        !forceLive && cachedRes
+          ? Promise.resolve(cachedRes)
+          : getAllFromCollection_client<Reservation>("reservations").catch(() => cachedRes || ([] as Reservation[])),
+        !forceLive && cachedPax
+          ? Promise.resolve(cachedPax)
+          : getAllFromCollection_client<Passenger>("passengers").catch(() => cachedPax || ([] as Passenger[])),
         isAdmin ? fetchRecentSecurityLogs(25) : Promise.resolve([]),
         fetchManualNotifications(25),
       ]);
 
+      lastLiveFetchRef.current = Date.now();
       const built = buildStaffNotifications({
         role,
         user: userRef.current,
@@ -178,8 +208,27 @@ export function StaffNotificationBell({ role }: StaffNotificationBellProps) {
 
   useEffect(() => {
     if (!userId) return;
-    loadNotifications();
-  }, [loadNotifications, userId]);
+    // On mount: build initial alerts ONLY from local cache + R2 catalog (0 Firestore reads)
+    const r2Catalog = getCachedPublicCatalogSync();
+    const cachedTours = r2Catalog ? hydrateCatalogTours(r2Catalog.tours) : (getCachedCollectionSync<Tour>("tours") || []);
+    const cachedRes = getCachedCollectionSync<Reservation>("reservations") || [];
+    const cachedPax = getCachedCollectionSync<Passenger>("passengers") || [];
+    const cachedManual = r2Catalog?.notifications || [];
+    if (cachedTours.length > 0 || cachedRes.length > 0 || cachedManual.length > 0) {
+      setNotifications(
+        buildStaffNotifications({
+          role,
+          user: userRef.current,
+          tours: cachedTours,
+          reservations: cachedRes,
+          passengers: cachedPax,
+          securityLogs: [],
+          securityPolicies: policiesRef.current,
+          manualNotifications: cachedManual,
+        })
+      );
+    }
+  }, [role, userId]);
 
   const visibleNotifications = useMemo(
     () => notifications.filter((n) => !localState.dismissedIds.includes(n.id)),
@@ -407,7 +456,7 @@ export function StaffNotificationBell({ role }: StaffNotificationBellProps) {
               variant="ghost"
               size="icon"
               className="h-7 w-7 text-muted-foreground hover:text-foreground"
-              onClick={loadNotifications}
+              onClick={() => loadNotifications(true)}
               disabled={loading}
               aria-label="Actualizar alertas"
             >

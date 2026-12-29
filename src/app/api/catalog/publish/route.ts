@@ -334,6 +334,58 @@ export async function POST(req: NextRequest) {
       fetchFirestoreDocumentComplete(projectId, "settings", "tombola_live", adminRes.user.idToken),
     ]);
 
+    // Best-effort aggregate seat availability (ZERO PII) so public pages read urgency badges from R2 with 0 Firestore reads
+    let tripAvailability: Record<string, { occupiedCount: number; capacity: number; available: number }> | undefined;
+    try {
+      const reservations = await fetchFirestoreCollectionComplete(projectId, "reservations", adminRes.user.idToken);
+      const occupiedByTrip = new Map<string, number>();
+      for (const r of reservations) {
+        const tripId = typeof r.tripId === "string" ? r.tripId : "";
+        if (!tripId) continue;
+        const status = typeof r.status === "string" ? r.status.toLowerCase() : "";
+        if (status.includes("cancel") || status.includes("anul")) continue;
+        const releasedCount = Array.isArray(r.releasedPassengerIds) ? r.releasedPassengerIds.length : 0;
+        const paxCount = Math.max(0, Number(r.paxCount) || 0);
+        const net = Math.max(0, paxCount - releasedCount);
+        if (net > 0) {
+          occupiedByTrip.set(tripId, (occupiedByTrip.get(tripId) || 0) + net);
+        }
+      }
+
+      const layoutMap = layoutsSettings && typeof layoutsSettings === "object" ? layoutsSettings : {};
+      const availabilityMap: Record<string, { occupiedCount: number; capacity: number; available: number }> = {};
+
+      for (const tour of tours) {
+        if (!tour || tour.isPublic !== true || tour.isArchived === true || typeof tour.id !== "string") continue;
+        let capacity = 0;
+        if (Array.isArray(tour.transportUnits) && tour.transportUnits.length > 0) {
+          for (const unit of tour.transportUnits) {
+            if (!unit || typeof unit !== "object") continue;
+            const cat = typeof unit.category === "string" ? unit.category : "vehicles";
+            const typeKey = typeof unit.type === "string" ? unit.type : "";
+            const cfg = (layoutMap as Record<string, Record<string, any>>)?.[cat]?.[typeKey];
+            const unitCap = Number(cfg?.capacity ?? unit.capacity ?? 0);
+            capacity += unitCap > 0 ? unitCap : 60;
+          }
+        }
+        if (capacity <= 0) {
+          capacity = Number(tour.capacity ?? tour.totalSeats ?? 60) || 60;
+        }
+        const occupiedCount = occupiedByTrip.get(tour.id) || 0;
+        availabilityMap[tour.id] = {
+          occupiedCount,
+          capacity,
+          available: Math.max(0, capacity - occupiedCount),
+        };
+      }
+      if (Object.keys(availabilityMap).length > 0) {
+        tripAvailability = availabilityMap;
+      }
+    } catch {
+      // Non-fatal: keep publishing catalog even if reservations aggregate cannot be read
+      tripAvailability = undefined;
+    }
+
     const snapshot = buildPublicCatalogSnapshot({
       tours,
       flyers,
@@ -345,6 +397,7 @@ export async function POST(req: NextRequest) {
       benefits,
       raffles,
       notifications,
+      tripAvailability,
       generalSettings,
       layoutsSettings,
       geoSettings,

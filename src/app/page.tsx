@@ -314,6 +314,7 @@ const MOOD_ICONS: Record<TravelMoodKey, React.ElementType> = {
 
 export default function Home() {
   const [tours, setTours] = useState<Tour[]>([])
+  const [tripAvailability, setTripAvailability] = useState<Record<string, { occupiedCount: number; capacity: number; available: number }>>({})
   const [generalSettings, setGeneralSettings] = useState<GeneralSettings | null>(null)
   const [catalogHydrated, setCatalogHydrated] = useState(false)
   const [featuredCategoryFilter, setFeaturedCategoryFilter] = useState<"all" | TourCategory>("all")
@@ -336,6 +337,9 @@ export default function Home() {
           if (cachedCatalog.tours.length > 0) {
             setTours(hydrateCatalogTours(cachedCatalog.tours))
           }
+          if (cachedCatalog.tripAvailability) {
+            setTripAvailability(cachedCatalog.tripAvailability)
+          }
           if (cachedCatalog.settings?.general) {
             setGeneralSettings(cachedCatalog.settings.general)
           }
@@ -346,6 +350,9 @@ export default function Home() {
         const catalog = await getPublicCatalog()
         if (catalog) {
           setTours(hydrateCatalogTours(catalog.tours))
+          if (catalog.tripAvailability) {
+            setTripAvailability(catalog.tripAvailability)
+          }
           setGeneralSettings(catalog.settings?.general ?? null)
           return
         }
@@ -816,7 +823,7 @@ export default function Home() {
                   {filteredFeaturedTours.map((tour, i) => (
                     <RevealOnScroll key={tour.id} delayMs={Math.min(i * 80, 320)}>
                       <div data-vali-hide-target="true">
-                        <TourCard tour={tour} />
+                        <TourCard tour={tour} availability={tripAvailability[tour.id]} />
                       </div>
                     </RevealOnScroll>
                   ))}

@@ -363,7 +363,7 @@ async function getCatalogFromCloudflareR2(): Promise<{
 
   try {
     const res = await fetch(catalogUrl, {
-      cache: 'no-store',
+      next: { revalidate: 300 },
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(5000),
     });

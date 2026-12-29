@@ -17,7 +17,7 @@ import type {
 
 const CATALOG_LS_KEY = "ytl_cf_public_catalog_v1";
 const CATALOG_LS_TS_KEY = "ytl_cf_public_catalog_ts_v1";
-const MEMORY_TTL_MS = 60_000;
+const MEMORY_TTL_MS = 5 * 60_000;
 const FETCH_TIMEOUT_MS = 8_000;
 
 let memoryCatalog: { data: PublicCatalogSnapshot; fetchedAt: number } | null = null;
@@ -209,8 +209,11 @@ export async function getPublicCatalog(options?: {
   if (!url) return null;
 
   const force = Boolean(options?.forceRefresh);
-  if (!force && memoryCatalog && Date.now() - memoryCatalog.fetchedAt < MEMORY_TTL_MS) {
-    return memoryCatalog.data;
+  if (!force) {
+    getCachedPublicCatalogSync();
+    if (memoryCatalog && Date.now() - memoryCatalog.fetchedAt < MEMORY_TTL_MS) {
+      return memoryCatalog.data;
+    }
   }
 
   if (!force && inFlightCatalogPromise) {

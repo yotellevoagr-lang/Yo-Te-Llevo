@@ -144,7 +144,52 @@ async function getAgencyMeta(includeTours: boolean): Promise<CachedAgencyMeta> {
   let toursLoaded = Boolean(cacheFresh && agencyMetaCache!.toursLoaded);
 
   const adminDb = getFirebaseAdminDb();
-  if (!cacheFresh && adminDb) {
+  let r2Loaded = false;
+
+  if (!cacheFresh) {
+    const r2CatalogUrl = (
+      process.env.CF_PUBLIC_CATALOG_URL ||
+      process.env.NEXT_PUBLIC_CF_PUBLIC_CATALOG_URL ||
+      ''
+    ).trim();
+
+    if (r2CatalogUrl && /^https?:\/\//i.test(r2CatalogUrl)) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      try {
+        const res = await fetch(r2CatalogUrl, {
+          signal: controller.signal,
+          next: { revalidate: 300 },
+        });
+        if (res.ok) {
+          const catalog = await res.json();
+          r2Loaded = true;
+          if (typeof catalog?.settings?.general?.contact?.hours === 'string') {
+            hours = catalog.settings.general.contact.hours;
+          }
+          if (catalog?.settings?.general) {
+            const g = catalog.settings.general;
+            agencyWhatsapp = String(
+              g.whatsappApiConfig?.displayPhoneNumber ||
+                g.mainWhatsappNumber ||
+                g.contact?.phone ||
+                ''
+            );
+          }
+          if (includeTours && Array.isArray(catalog?.tours)) {
+            publicTours = normalizeUpcomingPublicTours(catalog.tours);
+            toursLoaded = true;
+          }
+        }
+      } catch {
+        // fallback to Firestore below
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+  }
+
+  if (!cacheFresh && !r2Loaded && adminDb) {
     try {
       const settingsSnap = await adminDb.collection('settings').doc('general').get();
       if (settingsSnap.exists) {
@@ -162,58 +207,16 @@ async function getAgencyMeta(includeTours: boolean): Promise<CachedAgencyMeta> {
     }
   }
 
-  if (includeTours && !toursLoaded) {
-    const r2CatalogUrl = (
-      process.env.CF_PUBLIC_CATALOG_URL ||
-      process.env.NEXT_PUBLIC_CF_PUBLIC_CATALOG_URL ||
-      ''
-    ).trim();
-
-    if (r2CatalogUrl && /^https?:\/\//i.test(r2CatalogUrl)) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4000);
-      try {
-        const res = await fetch(r2CatalogUrl, {
-          signal: controller.signal,
-          next: { revalidate: 300 },
-        });
-        if (res.ok) {
-          const catalog = await res.json();
-          if (Array.isArray(catalog?.tours)) {
-            publicTours = normalizeUpcomingPublicTours(catalog.tours);
-            toursLoaded = true;
-          }
-          if (!hours && typeof catalog?.settings?.general?.contact?.hours === 'string') {
-            hours = catalog.settings.general.contact.hours;
-          }
-          if (!agencyWhatsapp && catalog?.settings?.general) {
-            const g = catalog.settings.general;
-            agencyWhatsapp = String(
-              g.whatsappApiConfig?.displayPhoneNumber ||
-                g.mainWhatsappNumber ||
-                g.contact?.phone ||
-                ''
-            );
-          }
-        }
-      } catch {
-        // fallback to Firestore below
-      } finally {
-        clearTimeout(timeout);
-      }
-    }
-
-    if (!toursLoaded && adminDb) {
-      try {
-        const toursSnap = await adminDb.collection('tours').get();
-        publicTours = normalizeUpcomingPublicTours(
-          toursSnap.docs.map((doc) => ({ id: doc.id, ...(doc.data() || {}) }))
-        );
-        toursLoaded = true;
-      } catch {
-        publicTours = [];
-        toursLoaded = true;
-      }
+  if (includeTours && !toursLoaded && adminDb) {
+    try {
+      const toursSnap = await adminDb.collection('tours').get();
+      publicTours = normalizeUpcomingPublicTours(
+        toursSnap.docs.map((doc) => ({ id: doc.id, ...(doc.data() || {}) }))
+      );
+      toursLoaded = true;
+    } catch {
+      publicTours = [];
+      toursLoaded = true;
     }
   }
 

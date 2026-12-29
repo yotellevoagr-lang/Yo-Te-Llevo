@@ -42,7 +42,7 @@ test("Vali Stage 3 Passport, Wardrobe & Shareable Plans", async (t) => {
     assert.equal(lvl3.xp, 115);
     assert.equal(lvl3.level, 3);
     assert.equal(lvl3.title, "Aventurero Pro");
-    assert.equal(lvl3.totalStamps, 10);
+    assert.equal(lvl3.totalStamps, 13);
   });
 
   await t.test("enforces 5 free starter outfits for guests, XP unlocks for signed-in users, and full access for admins", () => {

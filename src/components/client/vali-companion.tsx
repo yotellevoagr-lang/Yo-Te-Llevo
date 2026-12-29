@@ -28,6 +28,7 @@ import {
   Luggage,
   Mail,
   MapPin,
+  Map as MapIcon,
   MessageCircle,
   Mic,
   MicOff,
@@ -136,10 +137,17 @@ import {
   resolveEffectiveValiOutfit,
   setValiWardrobePreference,
   unlockValiPassportStamp,
+  recordValiSecretProgress,
   type ValiPassportState,
   type ValiStampId,
   type ValiWardrobeChoice,
 } from "@/lib/vali-passport-utils";
+import {
+  resolveSeasonalValiOutfit,
+  findUpcomingTripWithinDays,
+  estimateGroupTripBudget,
+} from "@/lib/vali-experience-helpers";
+import { ValiInteractiveMapModal } from "./vali-interactive-map-modal";
 import {
   getAllFromCollection_client,
   getCachedCollectionSync,
@@ -450,6 +458,10 @@ export function ValiCompanion() {
 
   // Unified AI + Programmed Bot data & state
   const [tours, setTours] = useState<Tour[]>([]);
+  const [mapModalOpen, setMapModalOpen] = useState(false);
+  const [tripAvailabilityMap, setTripAvailabilityMap] = useState<
+    Record<string, { occupiedCount: number; capacity: number; available: number }>
+  >({});
   const [flows, setFlows] = useState<ChatbotNode[]>([]);
   const [settings, setSettings] = useState<GeneralSettings | null>(null);
   const [userContext, setUserContext] = useState<ValiBotUserContext | null>(null);
@@ -666,16 +678,25 @@ export function ValiCompanion() {
     return getValiRoamingStateForSection(activeSection, pathname);
   }, [staffSectionContext, activeSection, pathname]);
 
-  const autoOutfit = useMemo(
-    () =>
-      resolveValiOutfit({
-        pathname,
-        search: urlSearch,
-        activeSection,
-        panelContext,
-      }),
-    [pathname, urlSearch, activeSection, panelContext]
-  );
+  const autoOutfit = useMemo(() => {
+    const routeOutfit = resolveValiOutfit({
+      pathname,
+      search: urlSearch,
+      activeSection,
+      panelContext,
+    });
+    if (
+      !isStaffPanel &&
+      routeOutfit !== "community" &&
+      routeOutfit !== "vote" &&
+      routeOutfit !== "admin" &&
+      routeOutfit !== "employee"
+    ) {
+      const seasonal = resolveSeasonalValiOutfit();
+      if (seasonal) return seasonal.outfit;
+    }
+    return routeOutfit;
+  }, [pathname, urlSearch, activeSection, panelContext, isStaffPanel]);
 
   const currentOutfit = useMemo(
     () =>
@@ -1342,6 +1363,16 @@ export function ValiCompanion() {
       playValiSound("wake");
       showBubble("¡Me encontraste! 😄 ¿En qué te ayudo?", 3400, { force: true });
       grantPassportStamp("hide-seeker");
+      const hideSecret = recordValiSecretProgress("hideFound");
+      if (hideSecret.newlyUnlocked) {
+        setPassportState(loadValiPassport());
+        setActiveMood("confetti");
+        showBubble(
+          `🏆 ¡Logro secreto desbloqueado: ${hideSecret.newlyUnlocked.title} (+${hideSecret.newlyUnlocked.xp} XP)!`,
+          5200,
+          { force: true }
+        );
+      }
       if (openChat) {
         setIsOpen(true);
       }
@@ -1381,6 +1412,16 @@ export function ValiCompanion() {
       );
       if (caughtByUser) {
         grantPassportStamp("letter-catcher");
+        const letterSecret = recordValiSecretProgress("lettersRecovered");
+        if (letterSecret.newlyUnlocked) {
+          setPassportState(loadValiPassport());
+          setActiveMood("confetti");
+          showBubble(
+            `🏆 ¡Logro secreto desbloqueado: ${letterSecret.newlyUnlocked.title} (+${letterSecret.newlyUnlocked.xp} XP)!`,
+            5200,
+            { force: true }
+          );
+        }
       }
       if (heistReturnTimerRef.current) window.clearTimeout(heistReturnTimerRef.current);
       heistReturnTimerRef.current = window.setTimeout(() => {
@@ -2241,19 +2282,31 @@ export function ValiCompanion() {
     if (isStaffPanel) {
       if (!staffDataLoadedRef.current) {
         staffDataLoadedRef.current = true;
-        Promise.all([
-          getAllFromCollection_client<Tour>("tours").catch(() => cachedTours || ([] as Tour[])),
-          getAllFromCollection_client<Reservation>("reservations").catch(
-            () => getCachedCollectionSync<Reservation>("reservations") || ([] as Reservation[])
-          ),
-          getAllFromCollection_client<Passenger>("passengers").catch(
-            () => getCachedCollectionSync<Passenger>("passengers") || ([] as Passenger[])
-          ),
-          getAllFromCollection_client<Flyer>("flyers").catch(
-            () => getCachedCollectionSync<Flyer>("flyers") || ([] as Flyer[])
-          ),
-          getDocumentById<GeneralSettings>("settings", "general").catch(() => null),
-        ]).then(([allTours, allReservations, allPassengers, allFlyers, fetchedSettings]) => {
+        const cachedRes = getCachedCollectionSync<Reservation>("reservations");
+        const cachedPax = getCachedCollectionSync<Passenger>("passengers");
+        const cachedFly = getCachedCollectionSync<Flyer>("flyers");
+
+        const loadStaffSnapshot = async () => {
+          const r2Catalog = isPublicCatalogConfigured() ? await getPublicCatalog().catch(() => null) : null;
+          const [allTours, allReservations, allPassengers, allFlyers, fetchedSettings] = await Promise.all([
+            r2Catalog
+              ? Promise.resolve(hydrateCatalogTours(r2Catalog.tours))
+              : getAllFromCollection_client<Tour>("tours").catch(() => cachedTours || ([] as Tour[])),
+            cachedRes
+              ? Promise.resolve(cachedRes)
+              : getAllFromCollection_client<Reservation>("reservations").catch(() => [] as Reservation[]),
+            cachedPax
+              ? Promise.resolve(cachedPax)
+              : getAllFromCollection_client<Passenger>("passengers").catch(() => [] as Passenger[]),
+            r2Catalog && Array.isArray(r2Catalog.flyers)
+              ? Promise.resolve(r2Catalog.flyers as unknown as Flyer[])
+              : cachedFly
+                ? Promise.resolve(cachedFly)
+                : getAllFromCollection_client<Flyer>("flyers").catch(() => [] as Flyer[]),
+            r2Catalog?.settings?.general
+              ? Promise.resolve(r2Catalog.settings.general)
+              : getDocumentById<GeneralSettings>("settings", "general").catch(() => null),
+          ]);
           setTours(filterUpcoming(allTours));
           setSettings(fetchedSettings);
           const snap = buildStaffOperationalSnapshot({
@@ -2269,7 +2322,8 @@ export function ValiCompanion() {
               ? [createWelcomeMessage(flows, snap)]
               : prev
           );
-        });
+        };
+        loadStaffSnapshot();
       } else if (messages.length === 0) {
         setMessages([createWelcomeMessage(flows)]);
       }
@@ -2285,6 +2339,9 @@ export function ValiCompanion() {
           const fetchedSettings = catalog?.settings?.general ?? null;
           const upcoming = filterUpcoming(fetchedTours);
           setTours(upcoming);
+          if (catalog?.tripAvailability) {
+            setTripAvailabilityMap(catalog.tripAvailability);
+          }
           setFlows(fetchedFlows);
           setSettings(fetchedSettings);
           setMessages((prev) =>
@@ -2348,6 +2405,46 @@ export function ValiCompanion() {
               };
             });
           setUserContext({ ...baseCtx, upcomingReservations: upcoming });
+
+          // Vali #3 — Personalized pre-trip greeting (within 7 days, once per session per trip)
+          const soonTrip = findUpcomingTripWithinDays(resList, tours, 7);
+          if (soonTrip && typeof window !== "undefined") {
+            const greetKey = `ytl_vali_pretrip_greeted_${soonTrip.tour.id}`;
+            if (!sessionStorage.getItem(greetKey)) {
+              try {
+                sessionStorage.setItem(greetKey, "1");
+              } catch {}
+              const firstName = (baseCtx.name || "").trim().split(/\s+/)[0] || "viajero";
+              const daysLabel =
+                soonTrip.daysUntil === 0
+                  ? "¡hoy es el gran día!"
+                  : soonTrip.daysUntil === 1
+                    ? "falta ¡1 solo día!"
+                    : `faltan ${soonTrip.daysUntil} días`;
+              const greetingMsg = `¡Hola ${firstName}! ${daysLabel.charAt(0).toUpperCase() + daysLabel.slice(1)} para tu viaje a **${soonTrip.destination}** 🧳 ¿Repasamos la valija juntos?`;
+              setActiveMood("excited");
+              showBubble(
+                `¡Hola ${firstName}! ${soonTrip.daysUntil === 0 ? "¡Hoy viajás" : soonTrip.daysUntil === 1 ? "¡Mañana viajás" : `Faltan ${soonTrip.daysUntil} días para`} ${soonTrip.destination} 🧳`,
+                6500,
+                { force: true }
+              );
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `vali-pretrip-${soonTrip.tour.id}`,
+                  role: "assistant",
+                  content: greetingMsg,
+                  mode: "bot",
+                  links: [
+                    {
+                      text: "🧳 Abrir Checklist de Viaje",
+                      url: `/prepare-trip?dest=${encodeURIComponent(soonTrip.destination)}`,
+                    },
+                  ],
+                },
+              ]);
+            }
+          }
         })
         .catch(() => setUserContext(baseCtx));
     } else {
@@ -2625,6 +2722,19 @@ export function ValiCompanion() {
         return;
       }
 
+      if (botReply.message.includes("¡Me ganaste!")) {
+        const rpsSecret = recordValiSecretProgress("rpsWins");
+        if (rpsSecret.newlyUnlocked) {
+          setPassportState(loadValiPassport());
+          setActiveMood("confetti");
+          showBubble(
+            `🏆 ¡Logro secreto desbloqueado: ${rpsSecret.newlyUnlocked.title} (+${rpsSecret.newlyUnlocked.xp} XP)!`,
+            5200,
+            { force: true }
+          );
+        }
+      }
+
       setActiveMood(botReply.mood);
       setLastMode("bot");
       setMessages((prev) => [
@@ -2642,7 +2752,7 @@ export function ValiCompanion() {
         },
       ]);
     },
-    [flows, grantPassportStamp, handleInteractiveCommand, panelContext, pathname, settings, staffSnapshot, surpriseSeed, tours, user, userContext]
+    [flows, grantPassportStamp, handleInteractiveCommand, panelContext, pathname, settings, showBubble, staffSnapshot, surpriseSeed, tours, user, userContext]
   );
 
   const handleCloseLiveChat = async () => {
@@ -2848,6 +2958,71 @@ export function ValiCompanion() {
     if (!isStaffPanel && detectHumanAdvisorIntent(text)) {
       await handleStartHumanHandoff(text);
       return;
+    }
+
+    // 2b. Web #3 — Exclusive Interactive Destination Map opened from Vali's chat
+    if (
+      !isStaffPanel &&
+      /\b(abr[ií]\s+(el\s+)?mapa|ver\s+(el\s+)?mapa|mapa\s+interactivo|mapa\s+de\s+destinos|mostr[aá]me\s+(el\s+)?mapa)\b/i.test(
+        text
+      )
+    ) {
+      setInputValue("");
+      setActiveMood("map_check");
+      setMapModalOpen(true);
+      setMessages((prev) => [
+        ...prev,
+        { id: `user-${Date.now()}`, role: "user", content: text },
+        {
+          id: `vali-map-${Date.now()}`,
+          role: "assistant",
+          content:
+            "🗺️ ¡Abriendo el **Mapa Interactivo**! Tocá un destino o pedime que lo mueva y te muestro fechas, precios y ahorro semanal.",
+          mode: "bot",
+        },
+      ]);
+      return;
+    }
+
+    // 2c. Vali #4 — Instant Group Budget Estimator (zero server calls / zero Firestore reads)
+    if (!isStaffPanel) {
+      const budget = estimateGroupTripBudget(text, tours);
+      if (budget) {
+        setInputValue("");
+        setActiveMood("celebrating");
+        setLastMode("bot");
+        grantPassportStamp("smart-planner");
+        const tourSummary: ChatTourSummary = {
+          id: budget.tour.id,
+          destination: budget.tour.destination,
+          date: budget.tour.date,
+          price: budget.tour.price,
+          currency: budget.tour.currency,
+          days: budget.tour.days,
+          nights: budget.tour.nights,
+          backgroundImage: budget.tour.backgroundImage,
+          category: budget.tour.category,
+          isPublic: budget.tour.isPublic,
+        };
+        setMessages((prev) => [
+          ...prev,
+          { id: `user-${Date.now()}`, role: "user", content: text },
+          {
+            id: `vali-budget-${Date.now()}`,
+            role: "assistant",
+            content: budget.summaryText,
+            mode: "bot",
+            tours: [tourSummary],
+            links: [
+              {
+                text: `Reservar ${budget.tour.destination}`,
+                url: `/booking/${budget.tour.id}`,
+              },
+            ],
+          },
+        ]);
+        return;
+      }
     }
 
     const directCommand = detectValiInteractiveCommand(text, surpriseSeed + 1);
@@ -4303,6 +4478,18 @@ export function ValiCompanion() {
                   <button
                     type="button"
                     disabled={isThinking}
+                    onClick={() => {
+                      setActiveMood("map_check");
+                      setMapModalOpen(true);
+                    }}
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-600 hover:text-white text-[10px] font-semibold text-sky-700 dark:text-sky-300 transition-colors"
+                  >
+                    <MapIcon className="w-3 h-3" />
+                    <span>Mapa</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isThinking}
                     onClick={() => setDrawerTab("passport")}
                     className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary hover:text-primary-foreground text-[10px] font-semibold text-primary transition-colors"
                   >
@@ -4657,6 +4844,16 @@ export function ValiCompanion() {
           </>,
           hidePortalState.host
         )}
+
+      {!isStaffPanel && (
+        <ValiInteractiveMapModal
+          open={mapModalOpen}
+          onClose={() => setMapModalOpen(false)}
+          tours={tours}
+          availabilityMap={tripAvailabilityMap}
+          outfit={currentOutfit}
+        />
+      )}
     </>
   );
 }

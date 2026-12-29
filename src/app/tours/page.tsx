@@ -6,7 +6,8 @@ import { SiteFooter } from "@/components/site-footer"
 import { TourCard, TourCardSkeleton } from "@/components/tour-card"
 import type { Tour, TourCategory, Reservation, CustomLayoutConfig, LayoutCategory } from '@/lib/types';
 import { Card } from '@/components/ui/card';
-import { Filter, X, Search, Calendar, Compass, Sparkles, MapPin, Globe, LayoutGrid, SlidersHorizontal } from 'lucide-react';
+import Link from 'next/link';
+import { Filter, X, Search, Calendar, Compass, Sparkles, MapPin, Globe, LayoutGrid, SlidersHorizontal, Luggage, ArrowRight } from 'lucide-react';
 import { getAllFromCollection_client, getCachedCollectionSync, getDocumentById } from '@/lib/firestore-services';
 import {
   getCachedPublicCatalogSync,
@@ -54,6 +55,7 @@ const CATEGORY_HORIZON_META: Record<
 
 export default function ToursPage() {
   const [tours, setTours] = useState<Tour[]>([]);
+  const [r2Availability, setR2Availability] = useState<Record<string, { occupiedCount: number; capacity: number; available: number }>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -119,6 +121,9 @@ export default function ToursPage() {
             const cachedCatalog = getCachedPublicCatalogSync();
             if (cachedCatalog && cachedCatalog.tours.length > 0) {
                 setTours(hydrateCatalogTours(cachedCatalog.tours));
+                if (cachedCatalog.tripAvailability) {
+                    setR2Availability(cachedCatalog.tripAvailability);
+                }
                 setIsLoading(false);
             } else {
                 setIsLoading(true);
@@ -126,6 +131,9 @@ export default function ToursPage() {
             const catalog = await getPublicCatalog();
             if (catalog) {
                 setTours(hydrateCatalogTours(catalog.tours));
+                if (catalog.tripAvailability) {
+                    setR2Availability(catalog.tripAvailability);
+                }
                 setIsLoading(false);
                 return;
             }
@@ -319,22 +327,31 @@ export default function ToursPage() {
     }
 
     const getAvailabilityForTour = (tour: Tour) => {
-      if (!devFlags.realtimeSeatSelection || !layoutConfig || !tour.transportUnits?.length) {
-        return undefined;
+      if (devFlags.realtimeSeatSelection && layoutConfig && tour.transportUnits?.length) {
+        const capacity = tour.transportUnits.reduce((acc, unit) => {
+          const cfg = layoutConfig[unit.category]?.[unit.type];
+          return acc + (cfg?.capacity || 0);
+        }, 0);
+        if (capacity > 0 && reservationsForAvailability.length > 0) {
+          const occupied = reservationsForAvailability
+            .filter((r) => r.tripId === tour.id)
+            .reduce((sum, r) => sum + (r.paxCount || 0), 0);
+          return {
+            available: Math.max(0, capacity - occupied),
+            capacity,
+            allowSeatSelection: Boolean(tour.allowClientSeatSelection),
+          };
+        }
       }
-      const capacity = tour.transportUnits.reduce((acc, unit) => {
-        const cfg = layoutConfig[unit.category]?.[unit.type];
-        return acc + (cfg?.capacity || 0);
-      }, 0);
-      if (capacity <= 0) return undefined;
-      const occupied = reservationsForAvailability
-        .filter((r) => r.tripId === tour.id)
-        .reduce((sum, r) => sum + (r.paxCount || 0), 0);
-      return {
-        available: Math.max(0, capacity - occupied),
-        capacity,
-        allowSeatSelection: Boolean(tour.allowClientSeatSelection),
-      };
+      const r2 = r2Availability[tour.id];
+      if (r2 && r2.capacity > 0) {
+        return {
+          available: r2.available,
+          capacity: r2.capacity,
+          allowSeatSelection: Boolean(tour.allowClientSeatSelection),
+        };
+      }
+      return undefined;
     };
 
     return filteredAndSortedTours.map((tour, idx) => (
@@ -569,6 +586,28 @@ export default function ToursPage() {
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {renderContent()}
+          </div>
+
+          <div className="mt-12 rounded-2xl border border-primary/20 bg-primary/5 p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                <Luggage className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-headline font-bold text-foreground">
+                  ¿Ya elegiste tu próximo viaje?
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Armá tu checklist interactiva según el clima y revisá qué documentación llevar en el micro.
+                </p>
+              </div>
+            </div>
+            <Button asChild variant="outline" className="rounded-xl shrink-0 gap-2 border-primary/30 hover:bg-primary hover:text-primary-foreground">
+              <Link href="/prepare-trip">
+                Prepará tu Viaje
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </Button>
           </div>
         </div>
       </main>

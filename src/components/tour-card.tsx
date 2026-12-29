@@ -7,8 +7,9 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import type { Tour } from "@/lib/types"
 import { TOUR_CATEGORY_LABELS } from "@/lib/types"
-import { CalendarIcon, ArrowRight, Star, Clock, MapPin, Bus, BedDouble } from "lucide-react"
+import { CalendarIcon, ArrowRight, Star, Clock, MapPin, Bus, BedDouble, Flame, Timer, PiggyBank } from "lucide-react"
 import { getDisplayUrl, getDeterministicFallbackImage, CURATED_TRAVEL_FALLBACKS } from "@/lib/utils"
+import { calculateTripSavingsPlan, computeTourUrgencyBadges } from "@/lib/vali-experience-helpers"
 
 interface TourCardProps {
   tour: Tour
@@ -55,6 +56,8 @@ export function TourCard({ tour, canPurchase = true, availability }: TourCardPro
     /noche/i.test(tour.destination)
   )
   const categoryLabel = tour.category ? TOUR_CATEGORY_LABELS[tour.category] : null
+  const urgencyBadges = computeTourUrgencyBadges(tour, availability)
+  const savingsPlan = calculateTripSavingsPlan(tour.price, tour.date, tour.currency)
 
   return (
     <Card className="w-full h-full flex flex-col overflow-hidden transition-all duration-300 ease-out border border-border/75 rounded-2xl group hover:shadow-2xl hover:shadow-primary/10 hover:-translate-y-1.5 hover:border-primary/45 bg-card">
@@ -95,6 +98,27 @@ export function TourCard({ tour, canPurchase = true, availability }: TourCardPro
               </div>
             </div>
 
+            {urgencyBadges.length > 0 && (
+              <div className="absolute top-11 left-3.5 right-3.5 flex flex-wrap gap-1.5">
+                {urgencyBadges.map((badge) => (
+                  <span
+                    key={badge.kind}
+                    className={
+                      badge.kind === "sold_out"
+                        ? "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-600/95 text-white shadow-sm backdrop-blur-sm"
+                        : badge.kind === "low_seats"
+                        ? "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/95 text-slate-950 shadow-sm backdrop-blur-sm"
+                        : "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/95 text-white shadow-sm backdrop-blur-sm"
+                    }
+                  >
+                    {badge.kind === "low_seats" && <Flame className="w-3 h-3 shrink-0" />}
+                    {badge.kind === "closing_soon" && <Timer className="w-3 h-3 shrink-0" />}
+                    {badge.label}
+                  </span>
+                ))}
+              </div>
+            )}
+
             <div className="absolute bottom-3.5 left-4 right-4">
               <h3 className="text-xl sm:text-2xl font-headline font-bold text-white drop-shadow-md leading-snug line-clamp-2 group-hover:text-white transition-colors">
                 {tour.destination}
@@ -121,14 +145,14 @@ export function TourCard({ tour, canPurchase = true, availability }: TourCardPro
                   className={
                     availability.available <= 0
                       ? "text-xs font-semibold text-destructive tabular-nums"
-                      : availability.available <= 5
+                      : availability.available <= 6
                       ? "text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums"
                       : "text-xs font-medium text-emerald-600 dark:text-emerald-400 tabular-nums"
                   }
                 >
                   {availability.available <= 0
                     ? "Completo"
-                    : availability.available <= 5
+                    : availability.available <= 6
                     ? `¡Últimos ${availability.available} ${availability.available === 1 ? "lugar" : "lugares"}!`
                     : `${availability.available} lugares disponibles`}
                 </span>
@@ -177,24 +201,30 @@ export function TourCard({ tour, canPurchase = true, availability }: TourCardPro
           </div>
 
           {/* Boarding-pass dashed ticket divider */}
-          <div className="flex items-end justify-between pt-4 border-t border-dashed border-border/80">
-            <div>
+          <div className="flex items-end justify-between gap-2 pt-4 border-t border-dashed border-border/80">
+            <div className="min-w-0">
               <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 Desde por persona
               </p>
               <p className="text-2xl sm:text-3xl font-bold text-foreground leading-none mt-1 tabular-nums tracking-tight">
                 {currencySymbol}{tour.price.toLocaleString('es-AR')}
               </p>
+              {savingsPlan && (
+                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-1.5 inline-flex items-center gap-1 truncate max-w-full">
+                  <PiggyBank className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{savingsPlan.shortLabel}</span>
+                </p>
+              )}
             </div>
             {canPurchase ? (
-              <Button asChild size="default" className="rounded-xl px-4 py-2 font-semibold gap-2 group/btn shadow-sm ytl-btn-shine">
+              <Button asChild size="default" className="rounded-xl px-4 py-2 font-semibold gap-2 group/btn shadow-sm ytl-btn-shine shrink-0">
                 <Link href={`/booking/${tour.id}`} prefetch={false}>
                   Reservar
                   <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover/btn:translate-x-1" />
                 </Link>
               </Button>
             ) : (
-              <Button size="default" className="rounded-xl" disabled>
+              <Button size="default" className="rounded-xl shrink-0" disabled>
                 No Disponible
               </Button>
             )}

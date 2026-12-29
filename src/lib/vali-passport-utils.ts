@@ -11,7 +11,10 @@ export type ValiStampId =
   | "joke-lover"
   | "quiz-master"
   | "hide-seeker"
-  | "letter-catcher";
+  | "letter-catcher"
+  | "hide-master"
+  | "rps-champion"
+  | "letter-guardian";
 
 export type ValiWardrobeChoice = "auto" | ValiOutfit;
 
@@ -21,6 +24,7 @@ export interface ValiStampDefinition {
   description: string;
   xp: number;
   icon: "sparkles" | "luggage" | "pin" | "compass" | "heart" | "share";
+  secret?: boolean;
 }
 
 export interface ValiWardrobeOption {
@@ -118,6 +122,30 @@ export const VALI_STAMPS_CATALOG: readonly ValiStampDefinition[] = [
     description: "Atrapaste a Vali guardando el título del inicio",
     xp: 25,
     icon: "sparkles",
+  },
+  {
+    id: "hide-master",
+    title: "Detective Maestro",
+    description: "Logro secreto: encontraste a Vali escondida 3 veces",
+    xp: 40,
+    icon: "compass",
+    secret: true,
+  },
+  {
+    id: "rps-champion",
+    title: "Campeón de Piedra, Papel o Tijera",
+    description: "Logro secreto: le ganaste 3 veces a Vali",
+    xp: 40,
+    icon: "sparkles",
+    secret: true,
+  },
+  {
+    id: "letter-guardian",
+    title: "Rescatista del Título",
+    description: "Logro secreto: recuperaste las letras robadas del inicio",
+    xp: 35,
+    icon: "heart",
+    secret: true,
   },
 ] as const;
 
@@ -369,3 +397,89 @@ export function setValiWardrobePreference(
     updatedAt: new Date().toISOString(),
   });
 }
+
+// --- Secret Achievements / Easter Eggs (Vali #5) ---
+
+export const VALI_SECRETS_STORAGE_KEY = "ytl_vali_secrets_v1";
+
+export type ValiSecretProgressKey = "hideFound" | "rpsWins" | "lettersRecovered";
+
+export interface ValiSecretProgress {
+  hideFound: number;
+  rpsWins: number;
+  lettersRecovered: number;
+}
+
+const DEFAULT_SECRET_PROGRESS: ValiSecretProgress = {
+  hideFound: 0,
+  rpsWins: 0,
+  lettersRecovered: 0,
+};
+
+const SECRET_THRESHOLDS: Record<ValiSecretProgressKey, { target: number; stampId: ValiStampId }> = {
+  hideFound: { target: 3, stampId: "hide-master" },
+  rpsWins: { target: 3, stampId: "rps-champion" },
+  lettersRecovered: { target: 1, stampId: "letter-guardian" },
+};
+
+export function normalizeValiSecretProgress(raw: unknown): ValiSecretProgress {
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_SECRET_PROGRESS };
+  const obj = raw as Partial<ValiSecretProgress>;
+  return {
+    hideFound: Math.max(0, Math.floor(Number(obj.hideFound) || 0)),
+    rpsWins: Math.max(0, Math.floor(Number(obj.rpsWins) || 0)),
+    lettersRecovered: Math.max(0, Math.floor(Number(obj.lettersRecovered) || 0)),
+  };
+}
+
+export function incrementValiSecretProgressState(
+  current: ValiSecretProgress,
+  key: ValiSecretProgressKey
+): { next: ValiSecretProgress; count: number; targetStampId?: ValiStampId } {
+  const clean = normalizeValiSecretProgress(current);
+  const nextCount = clean[key] + 1;
+  const next: ValiSecretProgress = { ...clean, [key]: nextCount };
+  const threshold = SECRET_THRESHOLDS[key];
+  return {
+    next,
+    count: nextCount,
+    targetStampId: nextCount >= threshold.target ? threshold.stampId : undefined,
+  };
+}
+
+export function loadValiSecretProgress(): ValiSecretProgress {
+  if (typeof window === "undefined") return { ...DEFAULT_SECRET_PROGRESS };
+  try {
+    const raw = localStorage.getItem(VALI_SECRETS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SECRET_PROGRESS };
+    return normalizeValiSecretProgress(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_SECRET_PROGRESS };
+  }
+}
+
+export function recordValiSecretProgress(key: ValiSecretProgressKey): {
+  count: number;
+  unlockedStampId?: ValiStampId;
+  newlyUnlocked: ValiStampDefinition | null;
+} {
+  const current = loadValiSecretProgress();
+  const { next, count, targetStampId } = incrementValiSecretProgressState(current, key);
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(VALI_SECRETS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (!targetStampId) {
+    return { count, newlyUnlocked: null };
+  }
+  const { newlyUnlocked } = unlockValiPassportStamp(targetStampId);
+  return {
+    count,
+    unlockedStampId: newlyUnlocked ? targetStampId : undefined,
+    newlyUnlocked,
+  };
+}
+

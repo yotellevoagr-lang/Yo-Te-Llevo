@@ -134,6 +134,12 @@ export type SerializedRaffle = Omit<
   }>;
 };
 
+export interface PublicTripAvailabilitySummary {
+  occupiedCount: number;
+  capacity: number;
+  available: number;
+}
+
 export interface PublicCatalogSnapshot {
   version: number;
   generatedAt: string;
@@ -147,6 +153,7 @@ export interface PublicCatalogSnapshot {
   benefits: SerializedBenefit[];
   raffles: SerializedRaffle[];
   notifications: ManualNotificationDoc[];
+  tripAvailability?: Record<string, PublicTripAvailabilitySummary>;
   settings: {
     general: GeneralSettings | null;
     layouts: Record<LayoutCategory, Record<string, CustomLayoutConfig>> | null;
@@ -167,6 +174,7 @@ export interface RawPublicCatalogInput {
   benefits?: Record<string, any>[];
   raffles?: Record<string, any>[];
   notifications?: Record<string, any>[];
+  tripAvailability?: Record<string, PublicTripAvailabilitySummary>;
   generalSettings?: Record<string, any> | null;
   layoutsSettings?: Record<string, any> | null;
   geoSettings?: Record<string, any> | null;
@@ -1176,6 +1184,24 @@ export function validatePublicCatalogSnapshot(
   return errors.length === 0 ? { ok: true } : { ok: false, errors };
 }
 
+function sanitizePublicTripAvailability(
+  raw: Record<string, PublicTripAvailabilitySummary> | undefined,
+  publicTourIds: Set<string>
+): Record<string, PublicTripAvailabilitySummary> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Record<string, PublicTripAvailabilitySummary> = {};
+  let count = 0;
+  for (const [tripId, entry] of Object.entries(raw)) {
+    if (!publicTourIds.has(tripId) || !entry || typeof entry !== "object") continue;
+    const occupiedCount = Math.max(0, Math.floor(Number(entry.occupiedCount) || 0));
+    const capacity = Math.max(0, Math.floor(Number(entry.capacity) || 0));
+    const available = Math.max(0, capacity > 0 ? capacity - occupiedCount : Math.floor(Number(entry.available) || 0));
+    out[tripId] = { occupiedCount, capacity, available };
+    count += 1;
+  }
+  return count > 0 ? out : undefined;
+}
+
 /**
  * Builds the complete, stripped, strictly public `catalogo.json` snapshot.
  */
@@ -1184,6 +1210,9 @@ export function buildPublicCatalogSnapshot(input: RawPublicCatalogInput): Public
     .map(sanitizePublicTour)
     .filter((t): t is SerializedTour => t !== null)
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+  const publicTourIds = new Set(tours.map((t) => t.id));
+  const tripAvailability = sanitizePublicTripAvailability(input.tripAvailability, publicTourIds);
 
   const flyers = (input.flyers || [])
     .map(sanitizePublicFlyer)
@@ -1253,6 +1282,7 @@ export function buildPublicCatalogSnapshot(input: RawPublicCatalogInput): Public
     benefits,
     raffles,
     notifications,
+    ...(tripAvailability ? { tripAvailability } : {}),
     settings: {
       general: sanitizePublicGeneralSettings(input.generalSettings),
       layouts: sanitizePublicLayouts(input.layoutsSettings),

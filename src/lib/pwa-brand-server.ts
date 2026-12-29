@@ -14,7 +14,7 @@ export interface PwaBrandSnapshot {
   } | null;
 }
 
-const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_TTL_MS = 15 * 60 * 1000;
 let cachedSnapshot: { data: PwaBrandSnapshot; ts: number } | null = null;
 let inflight: Promise<PwaBrandSnapshot> | null = null;
 
@@ -42,7 +42,7 @@ async function fetchFromR2(): Promise<PwaBrandSnapshot | null> {
 
   try {
     const res = await fetch(catalogUrl, {
-      cache: "no-store",
+      next: { revalidate: 900 },
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(4500),
     });
