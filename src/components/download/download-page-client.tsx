@@ -305,7 +305,7 @@ export function DownloadPageClient() {
               >
                 {/* PWA Card */}
                 {showPwaCard && (
-                <div className="flex flex-col rounded-3xl border border-border bg-card p-6 sm:p-7 shadow-sm hover:border-primary/40 transition-colors">
+                <div data-vali-hide-target="true" className="flex flex-col rounded-3xl border border-border bg-card p-6 sm:p-7 shadow-sm hover:border-primary/40 transition-colors">
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400">
                       <Zap className="w-6 h-6" />
@@ -407,7 +407,7 @@ export function DownloadPageClient() {
 
                 {/* Android TWA APK Card */}
                 {showTwaCard && (
-                <div className="flex flex-col rounded-3xl border-2 border-primary bg-card p-6 sm:p-7 shadow-md relative overflow-hidden">
+                <div data-vali-hide-target="true" className="flex flex-col rounded-3xl border-2 border-primary bg-card p-6 sm:p-7 shadow-md relative overflow-hidden">
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
                       <Smartphone className="w-6 h-6" />
@@ -570,7 +570,7 @@ export function DownloadPageClient() {
               >
                 {/* PC PWA Card */}
                 {showPwaCard && (
-                <div className="flex flex-col rounded-3xl border border-border bg-card p-6 sm:p-7 shadow-sm hover:border-primary/40 transition-colors">
+                <div data-vali-hide-target="true" className="flex flex-col rounded-3xl border border-border bg-card p-6 sm:p-7 shadow-sm hover:border-primary/40 transition-colors">
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400">
                       <Zap className="w-6 h-6" />
@@ -662,7 +662,7 @@ export function DownloadPageClient() {
 
                 {/* Windows Desktop App Card */}
                 {showTwaCard && (
-                <div className="flex flex-col rounded-3xl border-2 border-primary bg-card p-6 sm:p-7 shadow-md">
+                <div data-vali-hide-target="true" className="flex flex-col rounded-3xl border-2 border-primary bg-card p-6 sm:p-7 shadow-md">
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
                       <Monitor className="w-6 h-6" />

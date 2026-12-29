@@ -1110,6 +1110,59 @@ html[data-theme-variant="dark-plum"] {
   animation: ytlValiBubble 2.3s ease-in-out infinite;
 }
 
+@keyframes ytlValiPeekRight {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  20%, 62% {
+    transform: translate3d(38px, 0, 0) rotate(13deg);
+  }
+  78% {
+    transform: translate3d(10px, 0, 0) rotate(4deg);
+  }
+}
+
+@keyframes ytlValiPeekLeft {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  20%, 62% {
+    transform: translate3d(-38px, 0, 0) rotate(-13deg);
+  }
+  78% {
+    transform: translate3d(-10px, 0, 0) rotate(-4deg);
+  }
+}
+
+@keyframes ytlValiPeekTop {
+  0%, 100% {
+    transform: translate3d(0, 8px, 0) rotate(0deg);
+  }
+  20%, 62% {
+    transform: translate3d(0, -34px, 0) rotate(-5deg);
+  }
+  78% {
+    transform: translate3d(0, -8px, 0) rotate(2deg);
+  }
+}
+
+.ytl-vali-peek-right {
+  animation: ytlValiPeekRight 5.2s ease-in-out infinite;
+}
+
+.ytl-vali-peek-left {
+  animation: ytlValiPeekLeft 5.2s ease-in-out infinite;
+}
+
+.ytl-vali-peek-top {
+  animation: ytlValiPeekTop 5.2s ease-in-out infinite;
+}
+
+.ytl-vali-hidden-full {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .pb-safe {
   padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
 }

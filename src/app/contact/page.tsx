@@ -100,7 +100,7 @@ function DirectChannelCard({
   };
 
   return (
-    <div className="group flex flex-col justify-between rounded-2xl border border-border/80 bg-card p-5 shadow-sm hover:border-primary/40 hover:shadow-md transition-all duration-200">
+    <div data-vali-hide-target="true" className="group flex flex-col justify-between rounded-2xl border border-border/80 bg-card p-5 shadow-sm hover:border-primary/40 hover:shadow-md transition-all duration-200">
       <div className="flex items-start justify-between gap-3">
         <div
           className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${accentClass}`}
@@ -508,7 +508,7 @@ export default function ContactPage() {
             >
               <div className={publicTours.length > 0 ? "lg:col-span-7 space-y-6" : "lg:col-span-7"}>
                 {publicTours.length > 0 ? (
-                  <Card className="rounded-2xl border-emerald-600/25 bg-card shadow-sm">
+                  <Card data-vali-hide-target="true" className="rounded-2xl border-emerald-600/25 bg-card shadow-sm">
                     <CardContent className="p-6 sm:p-7 space-y-4">
                       <div className="flex items-start gap-3">
                         <div className="h-10 w-10 rounded-xl bg-emerald-600/10 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
@@ -606,7 +606,7 @@ export default function ContactPage() {
                     </CardContent>
                   </Card>
                 ) : (
-                  <Card className="rounded-2xl border-border/80 bg-card shadow-sm">
+                  <Card data-vali-hide-target="true" className="rounded-2xl border-border/80 bg-card shadow-sm">
                     <CardContent className="p-6 sm:p-7 space-y-5">
                       <div className="flex items-center gap-2.5 text-primary">
                         <ShieldCheck className="w-5 h-5" />
@@ -709,7 +709,7 @@ export default function ContactPage() {
                   </Card>
                 )}
 
-                <Card className="rounded-2xl border-border/80 bg-card shadow-sm">
+                <Card data-vali-hide-target="true" className="rounded-2xl border-border/80 bg-card shadow-sm">
                   <CardContent className="p-6 space-y-3">
                     <p className="text-xs font-semibold tracking-wider text-muted-foreground">
                       Explorar por categoría

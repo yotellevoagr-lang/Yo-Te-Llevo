@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -327,6 +328,16 @@ export function ValiCompanion() {
   const [isCtaExcited, setIsCtaExcited] = useState(false);
   const [isHiding, setIsHiding] = useState(false);
   const [hideSide, setHideSide] = useState<"right" | "left" | "top" | "screen-left">("screen-left");
+  const [hidePhase, setHidePhase] = useState<"idle" | "entering" | "hidden">("idle");
+  const [hideBubbleText, setHideBubbleText] = useState<string | null>(null);
+  const [hidePortalState, setHidePortalState] = useState<{
+    host: HTMLElement;
+    target: HTMLElement;
+    side: "right" | "left" | "top";
+    left: number;
+    top: number;
+    style: "peek" | "full";
+  } | null>(null);
   const [heistActive, setHeistActive] = useState(false);
   const [isTornado, setIsTornado] = useState(false);
   const [isSurprised, setIsSurprised] = useState(false);
@@ -344,6 +355,17 @@ export function ValiCompanion() {
   const isSleepingRef = useRef<boolean>(false);
   const isDizzyRef = useRef<boolean>(false);
   const isHidingRef = useRef<boolean>(false);
+  const hidePhaseRef = useRef<"idle" | "entering" | "hidden">("idle");
+  const hideEnterTimerRef = useRef<number | null>(null);
+  const hideRelocateTimerRef = useRef<number | null>(null);
+  const hideScrollDebounceRef = useRef<number | null>(null);
+  const savedHideStylesRef = useRef<{
+    host: HTMLElement;
+    hostPosition: string;
+    target: HTMLElement;
+    targetPosition: string;
+    targetZIndex: string;
+  } | null>(null);
   const hideSpotRef = useRef<{
     x: number;
     y: number;
@@ -923,6 +945,84 @@ export function ValiCompanion() {
     return () => window.removeEventListener("devicemotion", onDeviceMotion);
   }, [mounted, shouldRender, isMinimized, isOpen, triggerDizzy]);
 
+  const detachHideHost = useCallback(() => {
+    const saved = savedHideStylesRef.current;
+    if (saved) {
+      try {
+        saved.host.style.position = saved.hostPosition;
+        saved.target.style.position = saved.targetPosition;
+        saved.target.style.zIndex = saved.targetZIndex;
+      } catch {
+        // Ignore detached DOM nodes
+      }
+      savedHideStylesRef.current = null;
+    }
+    setHidePortalState(null);
+  }, []);
+
+  const attachHideHost = useCallback(
+    (
+      target: HTMLElement,
+      side: "right" | "left" | "top",
+      style: "peek" | "full"
+    ) => {
+      const host = target.parentElement;
+      if (!host) return false;
+
+      if (savedHideStylesRef.current) {
+        const prev = savedHideStylesRef.current;
+        if (prev.target !== target || prev.host !== host) {
+          detachHideHost();
+        }
+      }
+
+      if (!savedHideStylesRef.current) {
+        savedHideStylesRef.current = {
+          host,
+          hostPosition: host.style.position,
+          target,
+          targetPosition: target.style.position,
+          targetZIndex: target.style.zIndex,
+        };
+      }
+
+      try {
+        if (window.getComputedStyle(host).position === "static") {
+          host.style.position = "relative";
+        }
+        if (window.getComputedStyle(target).position === "static") {
+          target.style.position = "relative";
+        }
+        target.style.zIndex = "2";
+      } catch {
+        detachHideHost();
+        return false;
+      }
+
+      const left =
+        side === "right"
+          ? target.offsetLeft + Math.max(0, target.offsetWidth - 54)
+          : side === "left"
+            ? target.offsetLeft - 24
+            : target.offsetLeft + Math.max(20, target.offsetWidth * 0.65 - 40);
+      const top =
+        side === "top"
+          ? target.offsetTop - 22
+          : target.offsetTop + Math.min(Math.max(12, target.offsetHeight * 0.42), 92);
+
+      setHidePortalState({ host, target, side, left, top, style });
+      return true;
+    },
+    [detachHideHost]
+  );
+
+  const pickHideSide = useCallback((rect: DOMRect): "right" | "left" | "top" => {
+    const vw = window.innerWidth;
+    if (rect.right + 46 < vw) return "right";
+    if (rect.left - 46 > 0) return "left";
+    return "top";
+  }, []);
+
   const computeHideSpotFromRect = useCallback(
     (
       rect: DOMRect,
@@ -932,133 +1032,287 @@ export function ValiCompanion() {
       const vh = window.innerHeight;
       const clampX = (v: number) => Math.max(36, Math.min(vw - 36, v));
       const clampY = (v: number) => Math.max(88, Math.min(vh - 88, v));
-      const side =
-        preferredSide ||
-        (rect.right + 42 < vw
-          ? "right"
-          : rect.left - 42 > 0
-            ? "left"
-            : "top");
+      const side = preferredSide || pickHideSide(rect);
       if (side === "right") {
         return {
-          x: clampX(rect.right + 12),
-          y: clampY(rect.top + Math.min(rect.height * 0.52, 110)),
+          x: clampX(rect.right - 14),
+          y: clampY(rect.top + Math.min(rect.height * 0.45, 96)),
           side: "right",
         };
       }
       if (side === "left") {
         return {
-          x: clampX(rect.left - 12),
-          y: clampY(rect.top + Math.min(rect.height * 0.52, 110)),
+          x: clampX(rect.left + 14),
+          y: clampY(rect.top + Math.min(rect.height * 0.45, 96)),
           side: "left",
         };
       }
       return {
-        x: clampX(rect.left + rect.width * 0.72),
-        y: clampY(rect.top - 10),
+        x: clampX(rect.left + rect.width * 0.65),
+        y: clampY(rect.top + 8),
         side: "top",
       };
     },
-    []
+    [pickHideSide]
   );
 
-  const pickHideSpot = useCallback((): {
-    x: number;
-    y: number;
-    side: "right" | "left" | "top" | "screen-left";
-    el: HTMLElement | null;
-  } => {
-    if (typeof document === "undefined" || typeof window === "undefined") {
-      return { x: 46, y: 520, side: "screen-left", el: null };
-    }
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const candidates: HTMLElement[] = [];
-    const seen = new Set<HTMLElement>();
-    const pushAll = (selector: string) => {
-      document.querySelectorAll<HTMLElement>(selector).forEach((el) => {
-        if (seen.has(el) || el.closest("[data-vali-actor='true']")) return;
-        const r = el.getBoundingClientRect();
-        if (r.width >= 160 && r.height >= 72 && r.top >= 64 && r.bottom <= vh - 64 && r.left >= 0 && r.right <= vw) {
-          seen.add(el);
-          candidates.push(el);
-        }
-      });
-    };
-    pushAll("[data-vali-hide-target='true']");
-    pushAll("form");
-    pushAll("article");
-    pushAll("[data-vali-section] .rounded-2xl");
-
-    if (candidates.length === 0) {
-      return {
-        x: 34,
-        y: Math.max(120, vh - (vw < 768 ? 140 : 110)),
-        side: "screen-left",
-        el: null,
-      };
-    }
-    const el = candidates[Math.floor(Math.random() * Math.min(candidates.length, 4))];
-    const rect = el.getBoundingClientRect();
-    const pos = computeHideSpotFromRect(rect);
-    return { ...pos, el };
-  }, [computeHideSpotFromRect]);
-
-  const startHiding = useCallback(() => {
-    setIsOpen(false);
-    const spot = pickHideSpot();
-    hideSpotRef.current = spot;
-    setHideSide(spot.side);
-    setIsHiding(true);
-    isHidingRef.current = true;
-    setActiveMood("hiding");
-    showBubble("🤫 Me escondí por acá atrás…", 2600);
-  }, [pickHideSpot, showBubble]);
-
-  // Keep hiding position anchored to the element while scrolling or resizing
-  useEffect(() => {
-    if (!isHiding) return;
-    const syncHidePos = () => {
-      const current = hideSpotRef.current;
-      if (!current) return;
+  const pickHideTarget = useCallback(
+    (excludeEl?: HTMLElement | null): {
+      x: number;
+      y: number;
+      side: "right" | "left" | "top" | "screen-left";
+      el: HTMLElement | null;
+    } => {
+      if (typeof document === "undefined" || typeof window === "undefined") {
+        return { x: 46, y: 520, side: "screen-left", el: null };
+      }
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      if (current.el && document.contains(current.el)) {
-        const r = current.el.getBoundingClientRect();
-        if (r.bottom >= 60 && r.top <= vh - 40 && r.width >= 120) {
-          const updated = computeHideSpotFromRect(
-            r,
-            current.side === "screen-left" ? undefined : current.side
-          );
-          hideSpotRef.current = { ...updated, el: current.el };
-          if (updated.side !== current.side) setHideSide(updated.side);
-          return;
+      const visibleCandidates: HTMLElement[] = [];
+      const anyCandidates: HTMLElement[] = [];
+      const seen = new Set<HTMLElement>();
+
+      const isSafeHost = (el: HTMLElement): boolean => {
+        const host = el.parentElement;
+        if (!host) return false;
+        try {
+          const style = window.getComputedStyle(host);
+          const ov = style.overflow;
+          const ovX = style.overflowX;
+          const ovY = style.overflowY;
+          if (
+            ov === "hidden" ||
+            ov === "clip" ||
+            ovX === "hidden" ||
+            ovX === "clip" ||
+            ovY === "hidden" ||
+            ovY === "clip"
+          ) {
+            return false;
+          }
+        } catch {
+          return false;
         }
-      }
-      const nextSpot = pickHideSpot();
-      hideSpotRef.current = nextSpot;
-      setHideSide(nextSpot.side);
-      if (!nextSpot.el && vw > 0) {
-        hideSpotRef.current = {
+        return true;
+      };
+
+      const pushAll = (selector: string) => {
+        document.querySelectorAll<HTMLElement>(selector).forEach((el) => {
+          if (seen.has(el) || el.closest("[data-vali-actor='true']")) return;
+          if (el.closest("[data-vali-hide-portal='true']")) return;
+          if (!isSafeHost(el)) return;
+          const r = el.getBoundingClientRect();
+          if (r.width < 160 || r.height < 72) return;
+          seen.add(el);
+          anyCandidates.push(el);
+          if (r.bottom >= 80 && r.top <= vh - 80 && r.right >= 40 && r.left <= vw - 40) {
+            visibleCandidates.push(el);
+          }
+        });
+      };
+
+      pushAll("[data-vali-hide-target='true']");
+      pushAll("form");
+      pushAll("article");
+      pushAll("[data-vali-section] .rounded-2xl");
+
+      const pickFrom = (list: HTMLElement[]): HTMLElement | null => {
+        if (list.length === 0) return null;
+        const filtered = excludeEl ? list.filter((c) => c !== excludeEl) : list;
+        const pool = filtered.length > 0 ? filtered : list;
+        return pool[Math.floor(Math.random() * pool.length)];
+      };
+
+      const el = pickFrom(visibleCandidates) || pickFrom(anyCandidates);
+      if (!el) {
+        return {
           x: 34,
           y: Math.max(120, vh - (vw < 768 ? 140 : 110)),
           side: "screen-left",
           el: null,
         };
       }
+      const rect = el.getBoundingClientRect();
+      const side = pickHideSide(rect);
+      const pos = computeHideSpotFromRect(rect, side);
+      return { ...pos, side, el };
+    },
+    [computeHideSpotFromRect, pickHideSide]
+  );
+
+  const rollFullHidePhrase = useCallback(() => {
+    const phrases = [
+      "🤫 Acá sí que no me va a encontrar nadie...",
+      "🫣 Shhh... estoy 100% invisible acá atrás",
+      "🤭 Seguro pasa de largo y ni me ve...",
+      "🙈 Escondite nivel experto desbloqueado",
+      "🤫 Si no me muevo, nadie se da cuenta...",
+    ];
+    return phrases[Math.floor(Math.random() * phrases.length)];
+  }, []);
+
+  const applyHiddenAtTarget = useCallback(
+    (
+      spot: {
+        x: number;
+        y: number;
+        side: "right" | "left" | "top" | "screen-left";
+        el: HTMLElement | null;
+      },
+      preferStyle?: "peek" | "full"
+    ) => {
+      hideSpotRef.current = spot;
+      setHideSide(spot.side);
+      const style: "peek" | "full" =
+        preferStyle || (Math.random() < 0.35 ? "full" : "peek");
+
+      if (spot.el && spot.side !== "screen-left" && document.contains(spot.el)) {
+        const ok = attachHideHost(spot.el, spot.side, style);
+        if (ok) {
+          setHideBubbleText(style === "full" ? rollFullHidePhrase() : null);
+          hidePhaseRef.current = "hidden";
+          setHidePhase("hidden");
+          return;
+        }
+      }
+      detachHideHost();
+      setHideBubbleText(style === "full" ? rollFullHidePhrase() : null);
+      hidePhaseRef.current = "hidden";
+      setHidePhase("hidden");
+    },
+    [attachHideHost, detachHideHost, rollFullHidePhrase]
+  );
+
+  const startHiding = useCallback(() => {
+    setIsOpen(false);
+    if (hideEnterTimerRef.current) window.clearTimeout(hideEnterTimerRef.current);
+    const spot = pickHideTarget(hideSpotRef.current?.el ?? null);
+    hideSpotRef.current = spot;
+    setHideSide(spot.side);
+    setIsHiding(true);
+    isHidingRef.current = true;
+    hidePhaseRef.current = "entering";
+    setHidePhase("entering");
+    setActiveMood("hiding");
+    showBubble("🤫 Me voy a esconder atrás de esto…", 1800);
+
+    // First hide ONLY: visibly zip behind the first card (~560ms), then portal cleanly behind it
+    hideEnterTimerRef.current = window.setTimeout(() => {
+      hideEnterTimerRef.current = null;
+      if (!isHidingRef.current) return;
+      applyHiddenAtTarget(spot);
+    }, 560);
+  }, [pickHideTarget, applyHiddenAtTarget, showBubble]);
+
+  // Silent relocation while hidden: zero travel across screen, pixel-locked during fast scroll
+  useEffect(() => {
+    if (!isHiding || hidePhase !== "hidden") return;
+
+    const relocateSilently = () => {
+      if (!isHidingRef.current || hidePhaseRef.current !== "hidden") return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      const nextSpot = pickHideTarget(hideSpotRef.current?.el ?? null);
+      applyHiddenAtTarget(nextSpot);
     };
-    window.addEventListener("scroll", syncHidePos, { passive: true });
-    window.addEventListener("resize", syncHidePos, { passive: true });
+
+    const schedulePeriodic = () => {
+      if (hideRelocateTimerRef.current) window.clearTimeout(hideRelocateTimerRef.current);
+      const delayMs = 15000 + Math.floor(Math.random() * 7000);
+      hideRelocateTimerRef.current = window.setTimeout(() => {
+        relocateSilently();
+        schedulePeriodic();
+      }, delayMs);
+    };
+
+    schedulePeriodic();
+
+    const handleScrollStop = () => {
+      if (hideScrollDebounceRef.current) window.clearTimeout(hideScrollDebounceRef.current);
+      hideScrollDebounceRef.current = window.setTimeout(() => {
+        hideScrollDebounceRef.current = null;
+        if (!isHidingRef.current || hidePhaseRef.current !== "hidden") return;
+        const currentEl = hideSpotRef.current?.el;
+        const vh = window.innerHeight;
+        if (currentEl && document.contains(currentEl)) {
+          const r = currentEl.getBoundingClientRect();
+          if (r.bottom >= 70 && r.top <= vh - 70) {
+            return; // Still in view — stay pixel-locked behind this card
+          }
+        }
+        relocateSilently();
+        schedulePeriodic();
+      }, 420);
+    };
+
+    const handleResize = () => {
+      if (!isHidingRef.current || hidePhaseRef.current !== "hidden") return;
+      const current = hideSpotRef.current;
+      if (current?.el && document.contains(current.el) && current.side !== "screen-left") {
+        attachHideHost(
+          current.el,
+          current.side,
+          hidePortalState?.style || "peek"
+        );
+      }
+    };
+
+    window.addEventListener("scroll", handleScrollStop, { passive: true });
+    window.addEventListener("resize", handleResize, { passive: true });
     return () => {
-      window.removeEventListener("scroll", syncHidePos);
-      window.removeEventListener("resize", syncHidePos);
+      if (hideRelocateTimerRef.current) {
+        window.clearTimeout(hideRelocateTimerRef.current);
+        hideRelocateTimerRef.current = null;
+      }
+      if (hideScrollDebounceRef.current) {
+        window.clearTimeout(hideScrollDebounceRef.current);
+        hideScrollDebounceRef.current = null;
+      }
+      window.removeEventListener("scroll", handleScrollStop);
+      window.removeEventListener("resize", handleResize);
     };
-  }, [isHiding, computeHideSpotFromRect, pickHideSpot]);
+  }, [isHiding, hidePhase, hidePortalState?.style, pickHideTarget, applyHiddenAtTarget, attachHideHost]);
 
   const recallFromHiding = useCallback(
     (openChat = false) => {
       if (idleHideTimerRef.current) window.clearTimeout(idleHideTimerRef.current);
+      if (hideEnterTimerRef.current) {
+        window.clearTimeout(hideEnterTimerRef.current);
+        hideEnterTimerRef.current = null;
+      }
+      if (hideRelocateTimerRef.current) {
+        window.clearTimeout(hideRelocateTimerRef.current);
+        hideRelocateTimerRef.current = null;
+      }
+      if (hideScrollDebounceRef.current) {
+        window.clearTimeout(hideScrollDebounceRef.current);
+        hideScrollDebounceRef.current = null;
+      }
+
+      // Pop out right from the exact card where Vali was hiding
+      const hidingTarget = hideSpotRef.current?.el;
+      if (hidingTarget && document.contains(hidingTarget)) {
+        const rect = hidingTarget.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const popX = Math.max(54, Math.min(vw - 54, rect.right > vw - 60 ? rect.left + 20 : rect.right + 10));
+        const popY = Math.max(96, Math.min(vh - 96, rect.top + Math.min(Math.max(24, rect.height * 0.45), 96)));
+        kinematicRef.current = {
+          ...kinematicRef.current,
+          x: popX,
+          y: popY,
+          vx: 0,
+          vy: 0,
+        };
+        if (actorRef.current) {
+          actorRef.current.style.transform = `translate3d(${Math.round(popX - 44)}px, ${Math.round(popY - 46)}px, 0)`;
+        }
+      }
+
+      detachHideHost();
       hideSpotRef.current = null;
+      hidePhaseRef.current = "idle";
+      setHidePhase("idle");
+      setHideBubbleText(null);
       setHideSide("screen-left");
       setIsHiding(false);
       isHidingRef.current = false;
@@ -1072,7 +1326,7 @@ export function ValiCompanion() {
         setIsOpen(true);
       }
     },
-    [triggerSurprised, triggerHop, showBubble, grantPassportStamp]
+    [detachHideHost, triggerSurprised, triggerHop, showBubble, grantPassportStamp]
   );
 
   const dispatchHeist = useCallback((detail: ValiLetterHeistDetail) => {
@@ -1126,8 +1380,12 @@ export function ValiCompanion() {
     setIsMobileDocked(false);
     setIsSleeping(false);
     isSleepingRef.current = false;
+    detachHideHost();
     setIsHiding(false);
     isHidingRef.current = false;
+    hidePhaseRef.current = "idle";
+    setHidePhase("idle");
+    setHideBubbleText(null);
     hideSpotRef.current = null;
     heistHoldingAllRef.current = false;
     setHeistActive(true);
@@ -1847,12 +2105,36 @@ export function ValiCompanion() {
       if (specialAnimTimerRef.current) window.clearTimeout(specialAnimTimerRef.current);
       if (grabResetTimerRef.current) window.clearTimeout(grabResetTimerRef.current);
       if (idleHideTimerRef.current) window.clearTimeout(idleHideTimerRef.current);
+      if (hideEnterTimerRef.current) window.clearTimeout(hideEnterTimerRef.current);
+      if (hideRelocateTimerRef.current) window.clearTimeout(hideRelocateTimerRef.current);
+      if (hideScrollDebounceRef.current) window.clearTimeout(hideScrollDebounceRef.current);
+      if (savedHideStylesRef.current) {
+        try {
+          const s = savedHideStylesRef.current;
+          s.host.style.position = s.hostPosition;
+          s.target.style.position = s.targetPosition;
+          s.target.style.zIndex = s.targetZIndex;
+        } catch {}
+        savedHideStylesRef.current = null;
+      }
       if (heistStartTimerRef.current) window.clearTimeout(heistStartTimerRef.current);
       if (heistIntervalRef.current) window.clearInterval(heistIntervalRef.current);
       if (heistReturnTimerRef.current) window.clearTimeout(heistReturnTimerRef.current);
       if (autoAnimTimerRef.current) window.clearTimeout(autoAnimTimerRef.current);
     };
   }, []);
+
+  // If user navigates to another page while Vali is hiding, detach stale host and silently re-hide on the new page
+  useEffect(() => {
+    if (!isHidingRef.current || hidePhaseRef.current !== "hidden") return;
+    detachHideHost();
+    const timer = window.setTimeout(() => {
+      if (!isHidingRef.current) return;
+      const nextSpot = pickHideTarget(null);
+      applyHiddenAtTarget(nextSpot);
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [pathname, detachHideHost, pickHideTarget, applyHiddenAtTarget]);
 
   // Build panel-aware welcome message
   const createWelcomeMessage = useCallback(
@@ -4143,11 +4425,15 @@ export function ValiCompanion() {
           data-vali-docked={isMobileDocked ? "true" : "false"}
           data-vali-hiding={isHiding ? "true" : "false"}
           data-vali-hide-side={isHiding ? hideSide : undefined}
+          data-vali-hide-phase={hidePhase}
           style={{
             transform: `translate3d(${Math.round(kinematicRef.current.x - 44)}px, ${Math.round(kinematicRef.current.y - 46)}px, 0)`,
             willChange: "transform",
           }}
-          className="pointer-events-none absolute top-0 left-0 flex flex-col items-center"
+          className={cn(
+            "pointer-events-none absolute top-0 left-0 flex flex-col items-center",
+            isHiding && hidePhase === "hidden" && !isOpen && "opacity-0 pointer-events-none"
+          )}
         >
           {/* Floating Speech Bubble anchored absolutely so Vali NEVER shifts position when speaking */}
           {!isOpen && !isMobileDocked && !isHiding && speechText && (
@@ -4182,15 +4468,13 @@ export function ValiCompanion() {
             </div>
           )}
 
-          {/* Free-standing Interactive Vali Character (auto-tucks cleanly into left edge pocket or peeks behind page elements!) */}
+          {/* Free-standing Interactive Vali Character (real behind-card portal replaces old clip-path hacks) */}
           <div
             className={cn(
               "pointer-events-auto group relative flex flex-col items-center transition-all duration-300 ease-out",
               isMobileDocked && "-translate-x-9 scale-75 opacity-80",
-              isHiding && !isOpen && hideSide === "right" && "[clip-path:inset(0_0_0_36%)] rotate-[14deg] opacity-95",
-              isHiding && !isOpen && hideSide === "left" && "[clip-path:inset(0_36%_0_0)] -rotate-[14deg] opacity-95",
-              isHiding && !isOpen && hideSide === "top" && "[clip-path:inset(0_0_34%_0)] opacity-95",
-              isHiding && !isOpen && hideSide === "screen-left" && "-translate-x-8 opacity-90"
+              isHiding && hidePhase === "entering" && "scale-90 opacity-90",
+              isHiding && hidePhase === "hidden" && "pointer-events-none"
             )}
           >
             <button
@@ -4252,6 +4536,87 @@ export function ValiCompanion() {
           </div>
         </div>
       </div>
+
+      {/* REAL BEHIND-THE-CARD PORTAL: pixel-locked to the hiding target at z-index 1 (target sits at z-index 2) */}
+      {isHiding &&
+        hidePhase === "hidden" &&
+        !isOpen &&
+        hidePortalState &&
+        typeof document !== "undefined" &&
+        document.contains(hidePortalState.host) &&
+        createPortal(
+          <>
+            <div
+              data-vali-hide-portal="true"
+              data-vali-hide-style={hidePortalState.style}
+              style={{
+                position: "absolute",
+                left: `${Math.round(hidePortalState.left)}px`,
+                top: `${Math.round(hidePortalState.top)}px`,
+                zIndex: 1,
+                pointerEvents: "none",
+              }}
+            >
+              {hidePortalState.style === "peek" ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    recallFromHiding(false);
+                  }}
+                  aria-label="Encontraste a Vali escondida"
+                  title="¡Me encontraste! Tocá para sacarme de acá"
+                  className={cn(
+                    "pointer-events-auto cursor-pointer focus:outline-none select-none",
+                    hidePortalState.side === "right" && "ytl-vali-peek-right",
+                    hidePortalState.side === "left" && "ytl-vali-peek-left",
+                    hidePortalState.side === "top" && "ytl-vali-peek-top"
+                  )}
+                >
+                  <ValiMascotSvg
+                    size={isStaffPanel ? 68 : 76}
+                    mood="hiding"
+                    outfit={currentOutfit}
+                    lookX={hidePortalState.side === "left" ? -0.45 : hidePortalState.side === "right" ? 0.45 : 0}
+                    lookY={hidePortalState.side === "top" ? -0.25 : 0}
+                    animateFloat={false}
+                    className="drop-shadow-[0_6px_10px_rgba(15,23,42,0.28)]"
+                  />
+                </button>
+              ) : (
+                <div className="ytl-vali-hidden-full" aria-hidden="true">
+                  <ValiMascotSvg size={68} mood="hiding" outfit={currentOutfit} animateFloat={false} />
+                </div>
+              )}
+            </div>
+
+            {hidePortalState.style === "full" && hideBubbleText && (
+              <button
+                type="button"
+                data-vali-hide-bubble="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  recallFromHiding(false);
+                }}
+                style={{
+                  position: "absolute",
+                  left: `${Math.round(
+                    hidePortalState.side === "right"
+                      ? hidePortalState.target.offsetLeft + Math.max(24, hidePortalState.target.offsetWidth - 190)
+                      : hidePortalState.target.offsetLeft + 16
+                  )}px`,
+                  top: `${Math.max(4, Math.round(hidePortalState.target.offsetTop - 38))}px`,
+                  zIndex: 4,
+                }}
+                className="pointer-events-auto max-w-[230px] rounded-2xl border border-border/90 bg-card/95 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-foreground shadow-xl hover:scale-105 hover:border-primary/60 transition-all text-left ytl-pop-in"
+                title="Tocá para descubrir a Vali"
+              >
+                <p className="leading-snug">{hideBubbleText}</p>
+              </button>
+            )}
+          </>,
+          hidePortalState.host
+        )}
     </>
   );
 }

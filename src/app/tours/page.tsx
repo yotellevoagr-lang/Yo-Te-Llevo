@@ -339,7 +339,9 @@ export default function ToursPage() {
 
     return filteredAndSortedTours.map((tour, idx) => (
       <RevealOnScroll key={tour.id} delayMs={Math.min((idx % 4) * 70, 210)}>
-        <TourCard tour={tour} availability={getAvailabilityForTour(tour)} />
+        <div data-vali-hide-target="true">
+          <TourCard tour={tour} availability={getAvailabilityForTour(tour)} />
+        </div>
       </RevealOnScroll>
     ));
   }
@@ -447,7 +449,7 @@ export default function ToursPage() {
           </div>
           
           {/* Filter Console */}
-          <Card className="mb-8 p-4 sm:p-5 rounded-2xl border-border/80 bg-card/90 shadow-sm space-y-4">
+          <Card data-vali-hide-target="true" className="mb-8 p-4 sm:p-5 rounded-2xl border-border/80 bg-card/90 shadow-sm space-y-4">
             {/* Row 1: Search bar + Sort selector */}
             <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
               <div className="relative flex-1">

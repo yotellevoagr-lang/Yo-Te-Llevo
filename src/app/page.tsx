@@ -613,6 +613,7 @@ export default function Home() {
                 <Link
                   href="/tours?category=nacional"
                   prefetch={false}
+                  data-vali-hide-target="true"
                   className="group relative block h-[360px] sm:h-[440px] lg:h-[520px] rounded-3xl overflow-hidden border border-border/70 shadow-lg hover:shadow-2xl transition-all duration-500"
                 >
                   <Image
@@ -659,6 +660,7 @@ export default function Home() {
                   <Link
                     href="/tours?category=miniturismo"
                     prefetch={false}
+                    data-vali-hide-target="true"
                     className="group relative block h-[248px] rounded-3xl overflow-hidden border border-border/70 shadow-lg hover:shadow-2xl transition-all duration-500"
                   >
                     <Image
@@ -813,7 +815,9 @@ export default function Home() {
                 <div className="grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-3">
                   {filteredFeaturedTours.map((tour, i) => (
                     <RevealOnScroll key={tour.id} delayMs={Math.min(i * 80, 320)}>
-                      <TourCard tour={tour} />
+                      <div data-vali-hide-target="true">
+                        <TourCard tour={tour} />
+                      </div>
                     </RevealOnScroll>
                   ))}
                 </div>
@@ -843,7 +847,7 @@ export default function Home() {
         >
           <div className="container px-4 md:px-6">
             <RevealOnScroll>
-              <div className="rounded-3xl border border-border/80 bg-card shadow-sm overflow-hidden">
+              <div data-vali-hide-target="true" className="rounded-3xl border border-border/80 bg-card shadow-sm overflow-hidden">
                 <div className="grid grid-cols-1 lg:grid-cols-12">
                   {/* Left Rail: Vali Mascot + Mood Selector */}
                   <div className="lg:col-span-7 p-6 sm:p-10 space-y-6">
@@ -1161,7 +1165,7 @@ export default function Home() {
               </RevealOnScroll>
 
               <RevealOnScroll delayMs={120} className="lg:col-span-5">
-                <div className="relative w-full h-80 sm:h-[420px] lg:h-[520px] rounded-3xl overflow-hidden shadow-xl border border-border/60 bg-card ring-1 ring-black/5 group">
+                <div data-vali-hide-target="true" className="relative w-full h-80 sm:h-[420px] lg:h-[520px] rounded-3xl overflow-hidden shadow-xl border border-border/60 bg-card ring-1 ring-black/5 group">
                   {generalSettings?.aboutUsMedia && getDisplayUrl(generalSettings.aboutUsMedia.url) ? (
                     generalSettings.aboutUsMedia.type === "video" ? (
                       <video
