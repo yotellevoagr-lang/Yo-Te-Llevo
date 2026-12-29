@@ -20,6 +20,8 @@ import {
   Calendar,
   Timer,
   Loader2,
+  Layers,
+  Moon,
 } from "lucide-react";
 import type { Tour } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -41,7 +43,11 @@ import {
   isPublicCatalogConfigured,
 } from "@/lib/public-catalog-client";
 import { getAllFromCollection_client } from "@/lib/firestore-services";
-import type { LeafletMapTripNode } from "./vali-leaflet-map";
+import type {
+  LeafletMapTripNode,
+  MapCustomTarget,
+  TileLayerStyle,
+} from "./vali-leaflet-map";
 
 const ValiLeafletMap = dynamic(
   () => import("./vali-leaflet-map").then((m) => m.ValiLeafletMap),
@@ -127,6 +133,8 @@ export function ValiInteractiveMapModal({
     Record<string, { occupiedCount: number; capacity: number; available: number }>
   >(availabilityMap || {});
   const [filter, setFilter] = useState<MapFilter>("all");
+  const [layerStyle, setLayerStyle] = useState<TileLayerStyle>("street");
+  const [customTarget, setCustomTarget] = useState<MapCustomTarget | null>(null);
   const [activeTourId, setActiveTourId] = useState<string | null>(null);
   const [focusZoom, setFocusZoom] = useState(6);
   const [resetSignal, setResetSignal] = useState(0);
@@ -258,6 +266,7 @@ export function ValiInteractiveMapModal({
 
   const focusNode = useCallback(
     (node: LeafletMapTripNode, introText?: string, zoomLevel = 7) => {
+      setCustomTarget(null);
       setActiveTourId(node.tour.id);
       setFocusZoom(zoomLevel);
 
@@ -365,6 +374,7 @@ export function ValiInteractiveMapModal({
 
   const handleResetView = () => {
     setIsTouring(false);
+    setCustomTarget(null);
     setResetSignal((s) => s + 1);
   };
 
@@ -487,16 +497,39 @@ export function ValiInteractiveMapModal({
         `🎯 ¡Encontrado! Te llevo en el mapa hasta **${matched.tour.destination}** (${matched.point.country}).`,
         8
       );
-    } else {
+      return;
+    }
+
+    const knownDestRegex =
+      /\b(ushuaia|calafate|glaciar|chalten|madryn|bariloche|bolson|san martin|angostura|las grutas|mar del plata|mardel|gesell|pinamar|san bernardo|buenos aires|caba|tigre|rosario|santa fe|federacion|colon|entre rios|rio hondo|carlos paz|cordoba|belgrano|mina clavero|merlo|san luis|mendoza|san rafael|san juan|tucuman|salta|cafayate|jujuy|purmamarca|tilcara|humahuaca|cataratas|iguazu|punta del este|montevideo|colonia|uruguay|florianopolis|floripa|camboriu|brasil|rio de janeiro|buzios|santiago|chile|cusco|machu picchu|peru)\b/;
+
+    if (knownDestRegex.test(q)) {
+      const point = resolveDestinationMapPoint(text);
+      setCustomTarget({
+        lat: point.lat,
+        lng: point.lng,
+        label: point.label,
+        zoom: 8,
+      });
       setMessages((prev) => [
         ...prev,
         {
-          id: `vali-miss-${Date.now()}`,
+          id: `vali-explore-${Date.now()}`,
           role: "vali",
-          text: `Mmm, no ubiqué ese destino entre las salidas públicas de hoy. Probá con los filtros, tocá un pin o decime *"nieve"*, *"playa"* o *"el más barato"*.`,
+          text: `📍 Volamos a **${point.label}** (${point.country}). Hoy no hay fecha pública cargada para este destino, pero podés ver las próximas salidas en **/tours** o consultar con un asesor.`,
         },
       ]);
+      return;
     }
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `vali-miss-${Date.now()}`,
+        role: "vali",
+        text: `Mmm, no ubiqué ese destino. Probá escribiendo por ejemplo *"Bariloche"*, *"Mendoza"*, *"Cataratas"*, *"Brasil"* o *"Ushuaia"*.`,
+      },
+    ]);
   };
 
   if (!open || !mounted) return null;
@@ -513,39 +546,72 @@ export function ValiInteractiveMapModal({
     >
       <div className="relative w-full max-w-6xl h-[92vh] sm:h-[86vh] rounded-3xl border border-white/15 bg-background/95 shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-[1.5fr_1fr]">
         {/* LEFT: Real Interactive Leaflet Map */}
-        <div className="relative flex flex-col min-h-[40vh] lg:min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-900">
-          {/* Floating Filter Chips Bar */}
-          <div className="absolute top-3 left-3 right-36 sm:right-56 z-[400] flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 pointer-events-auto">
-            {FILTER_OPTIONS.map((opt) => {
-              const Icon = opt.icon;
-              const active = filter === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    setIsTouring(false);
-                    setFilter(opt.id);
-                    setResetSignal((s) => s + 1);
-                  }}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all shrink-0 shadow-md border backdrop-blur-md",
-                    active
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-background/90 text-foreground/85 border-border/80 hover:bg-background"
-                  )}
-                >
-                  <Icon className="w-3 h-3" />
-                  {opt.label}
-                </button>
-              );
-            })}
+        <div className="relative flex flex-col min-h-[42vh] lg:min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-900">
+          {/* Clean Fixed Toolbar Above Map (zero overlap, zero horizontal scrollbar) */}
+          <div className="relative z-10 px-3 py-2 border-b border-border bg-card/95 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1">
+              {FILTER_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                const active = filter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setIsTouring(false);
+                      setCustomTarget(null);
+                      setFilter(opt.id);
+                      setResetSignal((s) => s + 1);
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all border",
+                      active
+                        ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                        : "bg-background text-foreground/80 border-border hover:bg-muted"
+                    )}
+                  >
+                    <Icon className="w-3 h-3 shrink-0" />
+                    {opt.id === "norte" ? "Norte" : opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-0.5 rounded-full bg-muted/70 border border-border p-0.5 shrink-0">
+              {(
+                [
+                  { id: "street", label: "Mapa", Icon: Layers },
+                  { id: "satellite", label: "Satélite", Icon: Globe },
+                  { id: "dark", label: "Oscuro", Icon: Moon },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = layerStyle === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setLayerStyle(id)}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all",
+                      active
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-foreground/75 hover:text-foreground"
+                    )}
+                  >
+                    <Icon className="w-3 h-3 shrink-0" />
+                    <span className="hidden sm:inline">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex-1 w-full h-full relative">
+          <div className="flex-1 w-full h-full relative min-h-0">
             <ValiLeafletMap
               nodes={filteredNodes}
               activeTourId={activeTourId}
+              layerStyle={layerStyle}
+              customTarget={customTarget}
               focusZoom={focusZoom}
               resetSignal={resetSignal}
               onSelectNode={(node) => {
@@ -553,25 +619,25 @@ export function ValiInteractiveMapModal({
                 focusNode(node, undefined, 8);
               }}
             />
-          </div>
 
-          {/* Bottom status pill */}
-          <div className="pointer-events-none absolute bottom-3 left-3 z-[400] flex items-center gap-2 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-background/90 text-foreground border border-border/80 px-3 py-1 backdrop-blur-md shadow-md font-medium">
-              {isLoadingTours ? (
-                <>
-                  <Loader2 className="w-3 h-3 animate-spin text-primary" />
-                  Buscando salidas...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3 h-3 text-primary" />
-                  {filteredNodes.length}{" "}
-                  {filteredNodes.length === 1 ? "destino visible" : "destinos visibles"}
-                  {isTouring ? " · Recorrido activo" : ""}
-                </>
-              )}
-            </span>
+            {/* Bottom status pill */}
+            <div className="pointer-events-none absolute bottom-3 left-3 z-[400] flex items-center gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-background/95 text-foreground border border-border/80 px-3 py-1 backdrop-blur-md shadow-md font-medium">
+                {isLoadingTours ? (
+                  <>
+                    <Loader2 className="w-3 h-3 animate-spin text-primary" />
+                    Buscando salidas...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3 h-3 text-primary" />
+                    {filteredNodes.length}{" "}
+                    {filteredNodes.length === 1 ? "destino visible" : "destinos visibles"}
+                    {isTouring ? " · Recorrido activo" : ""}
+                  </>
+                )}
+              </span>
+            </div>
           </div>
         </div>
 

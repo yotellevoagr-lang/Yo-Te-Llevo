@@ -1,23 +1,32 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { Tour } from "@/lib/types";
 import type { DestinationMapPoint } from "@/lib/vali-experience-helpers";
 import { cn } from "@/lib/utils";
-import { Globe, Layers, Moon, Plus, Minus, LocateFixed } from "lucide-react";
+import { Plus, Minus, LocateFixed } from "lucide-react";
 
 export interface LeafletMapTripNode {
   tour: Tour;
   point: DestinationMapPoint;
 }
 
-type TileLayerStyle = "voyager" | "satellite" | "dark";
+export type TileLayerStyle = "street" | "satellite" | "dark";
+
+export interface MapCustomTarget {
+  lat: number;
+  lng: number;
+  label: string;
+  zoom?: number;
+}
 
 interface ValiLeafletMapProps {
   nodes: LeafletMapTripNode[];
   activeTourId: string | null;
+  layerStyle: TileLayerStyle;
+  customTarget?: MapCustomTarget | null;
   focusZoom?: number;
   resetSignal: number;
   onSelectNode: (node: LeafletMapTripNode) => void;
@@ -28,25 +37,22 @@ const ARGENTINA_CENTER: [number, number] = [-34.6, -63.6];
 
 const TILE_LAYERS: Record<
   TileLayerStyle,
-  { url: string; attribution: string; maxZoom: number; label: string }
+  { url: string; attribution: string; maxZoom: number }
 > = {
-  voyager: {
-    url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OpenStreetMap &copy; CARTO",
-    maxZoom: 18,
-    label: "Mapa",
+  street: {
+    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "&copy; OpenStreetMap",
+    maxZoom: 19,
   },
   satellite: {
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     attribution: "Tiles &copy; Esri",
     maxZoom: 18,
-    label: "Satélite",
   },
   dark: {
-    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OpenStreetMap &copy; CARTO",
-    maxZoom: 18,
-    label: "Oscuro",
+    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: "&copy; OpenStreetMap",
+    maxZoom: 19,
   },
 };
 
@@ -89,6 +95,8 @@ function getClimateColor(climate: DestinationMapPoint["climate"]): string {
 export function ValiLeafletMap({
   nodes,
   activeTourId,
+  layerStyle,
+  customTarget,
   focusZoom = 7,
   resetSignal,
   onSelectNode,
@@ -99,12 +107,12 @@ export function ValiLeafletMap({
   const markersGroupRef = useRef<L.LayerGroup | null>(null);
   const routeGroupRef = useRef<L.LayerGroup | null>(null);
   const onSelectRef = useRef(onSelectNode);
-  const [layerStyle, setLayerStyle] = useState<TileLayerStyle>("voyager");
   const lastFocusedKeyRef = useRef<string>("");
+  const lastCustomKeyRef = useRef<string>("");
 
   onSelectRef.current = onSelectNode;
 
-  // Initialize Leaflet map once
+  // Initialize Leaflet map once with free OpenStreetMap tiles (zero API key)
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
@@ -119,7 +127,7 @@ export function ValiLeafletMap({
       worldCopyJump: true,
     });
 
-    const initialLayer = TILE_LAYERS.voyager;
+    const initialLayer = TILE_LAYERS.street;
     tileLayerRef.current = L.tileLayer(initialLayer.url, {
       attribution: initialLayer.attribution,
       maxZoom: initialLayer.maxZoom,
@@ -143,7 +151,7 @@ export function ValiLeafletMap({
     };
   }, []);
 
-  // Swap map tile style (Mapa / Satélite / Oscuro)
+  // Swap tile provider cleanly without API keys (dark mode uses CSS filter on .leaflet-tile-pane only)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -158,7 +166,7 @@ export function ValiLeafletMap({
     tileLayerRef.current.bringToBack();
   }, [layerStyle]);
 
-  // Render modern Airbnb/Google Travel style pins & route arc
+  // Render hub, curved route arc, tour price pill pins, and optional free-exploration target pin
   useEffect(() => {
     const map = mapRef.current;
     const markersGroup = markersGroupRef.current;
@@ -168,7 +176,6 @@ export function ValiLeafletMap({
     markersGroup.clearLayers();
     routeGroup.clearLayers();
 
-    // Origin Hub marker
     const hubIcon = L.divIcon({
       className: "ytl-map-hub-icon",
       html: `<div style="display:flex;align-items:center;gap:4px;background:#0f172a;color:#fff;border:2px solid #fff;border-radius:9999px;padding:2px 8px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(15,23,42,0.35);">
@@ -180,22 +187,30 @@ export function ValiLeafletMap({
     L.marker(HUB_COORDS, { icon: hubIcon, interactive: false }).addTo(routeGroup);
 
     const activeNode = nodes.find((n) => n.tour.id === activeTourId) || null;
-    if (activeNode) {
-      const dest: [number, number] = [activeNode.point.lat, activeNode.point.lng];
-      const midLat = (HUB_COORDS[0] + dest[0]) / 2;
-      const midLng = (HUB_COORDS[1] + dest[1]) / 2;
-      const curveOffset = Math.min(2.2, Math.hypot(dest[0] - HUB_COORDS[0], dest[1] - HUB_COORDS[1]) * 0.14);
+    const routeDest: [number, number] | null = customTarget
+      ? [customTarget.lat, customTarget.lng]
+      : activeNode
+        ? [activeNode.point.lat, activeNode.point.lng]
+        : null;
+
+    if (routeDest) {
+      const midLat = (HUB_COORDS[0] + routeDest[0]) / 2;
+      const midLng = (HUB_COORDS[1] + routeDest[1]) / 2;
+      const curveOffset = Math.min(
+        2.2,
+        Math.hypot(routeDest[0] - HUB_COORDS[0], routeDest[1] - HUB_COORDS[1]) * 0.14
+      );
       const pts: [number, number][] = [];
       for (let i = 0; i <= 24; i++) {
         const t = i / 24;
         const lat =
           (1 - t) * (1 - t) * HUB_COORDS[0] +
           2 * (1 - t) * t * (midLat + curveOffset) +
-          t * t * dest[0];
+          t * t * routeDest[0];
         const lng =
           (1 - t) * (1 - t) * HUB_COORDS[1] +
           2 * (1 - t) * t * midLng +
-          t * t * dest[1];
+          t * t * routeDest[1];
         pts.push([lat, lng]);
       }
       L.polyline(pts, {
@@ -207,7 +222,7 @@ export function ValiLeafletMap({
     }
 
     for (const node of nodes) {
-      const isActive = node.tour.id === activeTourId;
+      const isActive = !customTarget && node.tour.id === activeTourId;
       const color = getClimateColor(node.point.climate);
       const label = escapeHtml(node.point.label);
       const priceText = escapeHtml(formatCompactPrice(node.tour.price, node.tour.currency));
@@ -239,12 +254,29 @@ export function ValiLeafletMap({
       });
       marker.addTo(markersGroup);
     }
-  }, [nodes, activeTourId, layerStyle]);
 
-  // Smoothly fly camera when active destination changes
+    if (customTarget) {
+      const safeLabel = escapeHtml(customTarget.label);
+      const customIcon = L.divIcon({
+        className: "ytl-map-custom-pin",
+        html: `<div style="display:inline-flex;align-items:center;gap:5px;background:#e11d48;color:#ffffff;border:2px solid #ffffff;border-radius:9999px;padding:4px 10px;font-family:system-ui,-apple-system,sans-serif;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 10px 24px rgba(15,23,42,0.38);">
+          <span style="width:7px;height:7px;border-radius:9999px;background:#fef08a;display:inline-block;"></span>
+          <span>${safeLabel}</span>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 14],
+      });
+      L.marker([customTarget.lat, customTarget.lng], {
+        icon: customIcon,
+        zIndexOffset: 1200,
+      }).addTo(markersGroup);
+    }
+  }, [nodes, activeTourId, layerStyle, customTarget]);
+
+  // Smoothly fly camera to active tour
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !activeTourId) return;
+    if (!map || !activeTourId || customTarget) return;
     const node = nodes.find((n) => n.tour.id === activeTourId);
     if (!node) return;
     const key = `${activeTourId}:${focusZoom}`;
@@ -254,13 +286,27 @@ export function ValiLeafletMap({
       duration: 1.25,
       easeLinearity: 0.25,
     });
-  }, [activeTourId, focusZoom, nodes]);
+  }, [activeTourId, focusZoom, nodes, customTarget]);
+
+  // Smoothly fly camera to free-exploration destination
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !customTarget) return;
+    const key = `${customTarget.lat}:${customTarget.lng}:${customTarget.zoom || 8}`;
+    if (lastCustomKeyRef.current === key) return;
+    lastCustomKeyRef.current = key;
+    map.flyTo([customTarget.lat, customTarget.lng], customTarget.zoom || 8, {
+      duration: 1.25,
+      easeLinearity: 0.25,
+    });
+  }, [customTarget]);
 
   // Reset / Fit all visible bounds
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     lastFocusedKeyRef.current = "";
+    lastCustomKeyRef.current = "";
     if (nodes.length === 0) {
       map.flyTo(ARGENTINA_CENTER, 4, { duration: 0.8 });
       return;
@@ -269,14 +315,14 @@ export function ValiLeafletMap({
       HUB_COORDS,
       ...nodes.map((n): L.LatLngExpression => [n.point.lat, n.point.lng]),
     ];
-    const bounds = L.latLngBounds(pts);
-    map.flyToBounds(bounds, { padding: [55, 55], maxZoom: 6, duration: 0.9 });
+    map.flyToBounds(L.latLngBounds(pts), { padding: [55, 55], maxZoom: 6, duration: 0.9 });
   }, [resetSignal, nodes.length]);
 
   const handleFitAll = () => {
     const map = mapRef.current;
     if (!map) return;
     lastFocusedKeyRef.current = "";
+    lastCustomKeyRef.current = "";
     if (nodes.length === 0) {
       map.flyTo(ARGENTINA_CENTER, 4, { duration: 0.8 });
       return;
@@ -289,41 +335,22 @@ export function ValiLeafletMap({
   };
 
   return (
-    <div className="relative w-full h-full">
+    <div
+      className={cn(
+        "relative w-full h-full",
+        layerStyle === "dark" &&
+          "[&_.leaflet-tile-pane]:[filter:invert(100%)_hue-rotate(180deg)_brightness(95%)_contrast(92%)]"
+      )}
+    >
       <div ref={containerRef} className="w-full h-full z-0" />
 
-      {/* Floating Map Layer Switcher */}
-      <div className="absolute top-3 right-3 z-[400] flex items-center gap-1 rounded-full bg-background/90 backdrop-blur-md border border-border/80 p-1 shadow-lg">
-        {(["voyager", "satellite", "dark"] as TileLayerStyle[]).map((style) => {
-          const active = layerStyle === style;
-          return (
-            <button
-              key={style}
-              type="button"
-              onClick={() => setLayerStyle(style)}
-              className={cn(
-                "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all",
-                active
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-foreground/75 hover:text-foreground hover:bg-muted"
-              )}
-            >
-              {style === "voyager" && <Layers className="w-3 h-3" />}
-              {style === "satellite" && <Globe className="w-3 h-3" />}
-              {style === "dark" && <Moon className="w-3 h-3" />}
-              <span className="hidden sm:inline">{TILE_LAYERS[style].label}</span>
-            </button>
-          );
-        })}
-      </div>
-
       {/* Floating Zoom & Center Controls */}
-      <div className="absolute bottom-12 right-3 z-[400] flex flex-col gap-1.5">
+      <div className="absolute bottom-8 right-3 z-[400] flex flex-col gap-1.5">
         <button
           type="button"
           onClick={() => mapRef.current?.zoomIn()}
           aria-label="Acercar mapa"
-          className="w-9 h-9 rounded-xl bg-background/90 hover:bg-background text-foreground backdrop-blur-md border border-border/80 shadow-lg flex items-center justify-center transition-all"
+          className="w-9 h-9 rounded-xl bg-background/95 hover:bg-background text-foreground backdrop-blur-md border border-border/80 shadow-lg flex items-center justify-center transition-all"
         >
           <Plus className="w-4 h-4" />
         </button>
@@ -331,7 +358,7 @@ export function ValiLeafletMap({
           type="button"
           onClick={() => mapRef.current?.zoomOut()}
           aria-label="Alejar mapa"
-          className="w-9 h-9 rounded-xl bg-background/90 hover:bg-background text-foreground backdrop-blur-md border border-border/80 shadow-lg flex items-center justify-center transition-all"
+          className="w-9 h-9 rounded-xl bg-background/95 hover:bg-background text-foreground backdrop-blur-md border border-border/80 shadow-lg flex items-center justify-center transition-all"
         >
           <Minus className="w-4 h-4" />
         </button>
@@ -339,7 +366,7 @@ export function ValiLeafletMap({
           type="button"
           onClick={handleFitAll}
           aria-label="Ver todos los destinos"
-          className="w-9 h-9 rounded-xl bg-background/90 hover:bg-background text-foreground backdrop-blur-md border border-border/80 shadow-lg flex items-center justify-center transition-all"
+          className="w-9 h-9 rounded-xl bg-background/95 hover:bg-background text-foreground backdrop-blur-md border border-border/80 shadow-lg flex items-center justify-center transition-all"
         >
           <LocateFixed className="w-4 h-4" />
         </button>
