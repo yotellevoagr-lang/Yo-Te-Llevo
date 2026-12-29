@@ -107,49 +107,109 @@ function getAboutBlockColorProps(color?: string): {
   }
 }
 
-const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
+const Slideshow = ({
+  items,
+  isHydrated,
+}: {
+  items: HeroCarouselSlide[]
+  isHydrated: boolean
+}) => {
   const [currentIndex, setCurrentIndex] = useState(0)
+  const [prevIndex, setPrevIndex] = useState<number | null>(null)
+  const [firstSlideLoaded, setFirstSlideLoaded] = useState(false)
   const timeoutRef = useRef<NodeJS.Timeout | null>(null)
 
   const resetTimeout = () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current)
   }
 
-  useEffect(() => {
-    resetTimeout()
-    if (items.length > 1) {
-      timeoutRef.current = setTimeout(
-        () => setCurrentIndex((prevIndex) => (prevIndex === items.length - 1 ? 0 : prevIndex + 1)),
-        6000
-      )
-    }
-    return () => resetTimeout()
-  }, [currentIndex, items.length])
-
   const effectiveItems: HeroCarouselSlide[] =
     items.length > 0
       ? items
-      : [
-          {
-            id: "default-horizon",
-            image: HERO_FALLBACK_IMAGE,
-            title: "Patagonia & Destinos de Argentina",
-            subtitle: "Salidas grupales acompañadas todo el año",
-            isFallback: true,
-          },
-        ]
+      : isHydrated
+        ? [
+            {
+              id: "default-horizon",
+              image: HERO_FALLBACK_IMAGE,
+              title: "Patagonia & Destinos de Argentina",
+              subtitle: "Salidas grupales acompañadas todo el año",
+              isFallback: true,
+            },
+          ]
+        : []
 
-  const safeIndex = currentIndex >= effectiveItems.length ? 0 : currentIndex
+  const safeIndex = effectiveItems.length > 0 && currentIndex >= effectiveItems.length ? 0 : currentIndex
   const currentItem = effectiveItems[safeIndex]
 
+  // Safety timeout so next-slide preloading and auto-advance never stall if an image hangs
+  useEffect(() => {
+    if (effectiveItems.length === 0 || firstSlideLoaded) return
+    const timer = setTimeout(() => setFirstSlideLoaded(true), 2500)
+    return () => clearTimeout(timer)
+  }, [effectiveItems.length, firstSlideLoaded])
+
+  // Auto-advance every 6s once the first slide is ready, pausing while tab is hidden
+  useEffect(() => {
+    resetTimeout()
+    if (effectiveItems.length <= 1 || !firstSlideLoaded) return
+
+    const scheduleAdvance = () => {
+      resetTimeout()
+      if (typeof document !== "undefined" && document.hidden) return
+      timeoutRef.current = setTimeout(() => {
+        setPrevIndex(safeIndex)
+        setCurrentIndex((prev) => (prev >= effectiveItems.length - 1 ? 0 : prev + 1))
+      }, 6000)
+    }
+
+    scheduleAdvance()
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        resetTimeout()
+      } else {
+        scheduleAdvance()
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    return () => {
+      resetTimeout()
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+    }
+  }, [safeIndex, effectiveItems.length, firstSlideLoaded])
+
   const handleStep = (delta: number) => {
+    if (effectiveItems.length <= 1) return
+    setPrevIndex(safeIndex)
     setCurrentIndex((prev) => (prev + delta + effectiveItems.length) % effectiveItems.length)
   }
+
+  const handleJump = (idx: number) => {
+    if (idx === safeIndex) return
+    setPrevIndex(safeIndex)
+    setCurrentIndex(idx)
+  }
+
+  // Windowed mounting: only keep current slide, outgoing crossfade slide, and next slide (once slide 0 loaded)
+  const visibleIndices = useMemo(() => {
+    const set = new Set<number>()
+    if (effectiveItems.length === 0) return set
+    set.add(safeIndex)
+    if (prevIndex !== null && prevIndex !== safeIndex && prevIndex < effectiveItems.length) {
+      set.add(prevIndex)
+    }
+    if (firstSlideLoaded && effectiveItems.length > 1) {
+      set.add((safeIndex + 1) % effectiveItems.length)
+    }
+    return set
+  }, [effectiveItems.length, safeIndex, prevIndex, firstSlideLoaded])
 
   return (
     <>
       <div className="absolute inset-0 z-0 overflow-hidden bg-slate-950">
         {effectiveItems.map((item, index) => {
+          if (!visibleIndices.has(index)) return null
           const imageUrl = getDisplayUrl(item.image) || HERO_FALLBACK_IMAGE
           const isCurrent = index === safeIndex
           return (
@@ -158,10 +218,14 @@ const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
               src={imageUrl}
               alt={item.title}
               fill
+              quality={70}
               unoptimized={imageUrl.startsWith("/api/assets/")}
-              sizes="100vw"
+              sizes="(max-width: 768px) 100vw, (max-width: 1440px) 100vw, 1920px"
+              priority={isCurrent}
               loading="eager"
-              fetchPriority={index === 0 ? "high" : "auto"}
+              fetchPriority={isCurrent ? "high" : "low"}
+              onLoad={isCurrent && !firstSlideLoaded ? () => setFirstSlideLoaded(true) : undefined}
+              onError={isCurrent && !firstSlideLoaded ? () => setFirstSlideLoaded(true) : undefined}
               className={cn(
                 "brightness-[0.58] transition-opacity duration-1000 ease-out object-cover",
                 isCurrent ? "opacity-100 ytl-hero-kenburns" : "opacity-0 scale-105"
@@ -215,7 +279,7 @@ const Slideshow = ({ items }: { items: HeroCarouselSlide[] }) => {
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => setCurrentIndex(idx)}
+                      onClick={() => handleJump(idx)}
                       aria-label={`Ver ${item.title}`}
                       className={cn(
                         "h-2 rounded-full transition-all duration-300",
@@ -251,6 +315,7 @@ const MOOD_ICONS: Record<TravelMoodKey, React.ElementType> = {
 export default function Home() {
   const [tours, setTours] = useState<Tour[]>([])
   const [generalSettings, setGeneralSettings] = useState<GeneralSettings | null>(null)
+  const [catalogHydrated, setCatalogHydrated] = useState(false)
   const [featuredCategoryFilter, setFeaturedCategoryFilter] = useState<"all" | TourCategory>("all")
   const [selectedMood, setSelectedMood] = useState<TravelMoodKey>("montana")
   const [moodSeed, setMoodSeed] = useState(0)
@@ -264,40 +329,49 @@ export default function Home() {
     })
 
   const loadData = async () => {
-    if (isPublicCatalogConfigured()) {
-      const cachedCatalog = getCachedPublicCatalogSync()
-      if (cachedCatalog) {
-        if (cachedCatalog.tours.length > 0) {
-          setTours(hydrateCatalogTours(cachedCatalog.tours))
+    try {
+      if (isPublicCatalogConfigured()) {
+        const cachedCatalog = getCachedPublicCatalogSync()
+        if (cachedCatalog) {
+          if (cachedCatalog.tours.length > 0) {
+            setTours(hydrateCatalogTours(cachedCatalog.tours))
+          }
+          if (cachedCatalog.settings?.general) {
+            setGeneralSettings(cachedCatalog.settings.general)
+          }
+          if (cachedCatalog.tours.length > 0 || cachedCatalog.settings?.general) {
+            setCatalogHydrated(true)
+          }
         }
-        if (cachedCatalog.settings?.general) {
-          setGeneralSettings(cachedCatalog.settings.general)
+        const catalog = await getPublicCatalog()
+        if (catalog) {
+          setTours(hydrateCatalogTours(catalog.tours))
+          setGeneralSettings(catalog.settings?.general ?? null)
+          return
         }
       }
-      const catalog = await getPublicCatalog()
-      if (catalog) {
-        setTours(hydrateCatalogTours(catalog.tours))
-        setGeneralSettings(catalog.settings?.general ?? null)
-        return
+
+      const cachedTours = getCachedCollectionSync<Tour>("tours")
+      if (cachedTours && cachedTours.length > 0) {
+        setTours(processTourDates(cachedTours))
+        setCatalogHydrated(true)
       }
-    }
+      const cachedSettings = getCachedDocSync<GeneralSettings>("settings", "general")
+      if (cachedSettings) {
+        setGeneralSettings(cachedSettings)
+        setCatalogHydrated(true)
+      }
 
-    const cachedTours = getCachedCollectionSync<Tour>("tours")
-    if (cachedTours && cachedTours.length > 0) {
-      setTours(processTourDates(cachedTours))
-    }
-    const cachedSettings = getCachedDocSync<GeneralSettings>("settings", "general")
-    if (cachedSettings) {
-      setGeneralSettings(cachedSettings)
-    }
+      const [toursData, settingsData] = await Promise.all([
+        getAllFromCollection_client<Tour>("tours"),
+        getDocumentById<GeneralSettings>("settings", "general"),
+      ])
 
-    const [toursData, settingsData] = await Promise.all([
-      getAllFromCollection_client<Tour>("tours"),
-      getDocumentById<GeneralSettings>("settings", "general"),
-    ])
-
-    setTours(processTourDates(toursData))
-    setGeneralSettings(settingsData)
+      setTours(processTourDates(toursData))
+      setGeneralSettings(settingsData)
+    } finally {
+      setCatalogHydrated(true)
+    }
   }
 
   useEffect(() => {
@@ -406,7 +480,7 @@ export default function Home() {
           data-vali-section="hero"
           className="relative w-full min-h-[84vh] md:min-h-[88vh] py-20 flex items-center justify-center text-center text-white overflow-hidden"
         >
-          <Slideshow items={carouselItems} />
+          <Slideshow items={carouselItems} isHydrated={catalogHydrated} />
 
           <div className="container px-4 md:px-6 z-10 pb-14">
             <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.2em] text-white/90 mb-3 animate-fade-in-down">
