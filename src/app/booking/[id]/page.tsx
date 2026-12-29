@@ -20,8 +20,8 @@ import {
 } from "@/lib/public-catalog-client"
 import type { Tour, TourCategory, Reservation, Passenger, Seller, CustomLayoutConfig, LayoutCategory, CreatorContext, GalleryItem, LocationVote, AssignedSeat } from "@/lib/types"
 import { DatePicker } from "@/components/ui/date-picker"
-import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2, CreditCard, PiggyBank } from "lucide-react"
-import { calculateTripSavingsPlan } from "@/lib/vali-experience-helpers"
+import { ArrowLeft, CalendarIcon, ClockIcon, MapPin, PlusIcon, TicketIcon, UsersIcon, ArrowRight, ShieldCheck, Trash2, Loader2, Video, ChevronsUpDown, ThumbsUp, MessageSquare, Users, UserPlus, Compass, Globe, CheckCircle2, CreditCard, PiggyBank, CloudSun, CloudRain, ExternalLink } from "lucide-react"
+import { calculateTripSavingsPlan, extractDepartureDayWeather, isValidTourMapLocation, resolveTourMapPoint, type DepartureDayWeatherSummary } from "@/lib/vali-experience-helpers"
 import Link from "next/link"
 import { Checkbox } from "@/components/ui/checkbox"
 import { getDisplayUrl, cn } from "@/lib/utils"
@@ -491,6 +491,29 @@ export default function BookingPage() {
   const { flags: devFlags } = useDevFeatureFlags();
   const [selectedSeats, setSelectedSeats] = useState<AssignedSeat[]>([]);
   const [isStartingOnlinePay, setIsStartingOnlinePay] = useState(false);
+  const [departureWeather, setDepartureWeather] = useState<DepartureDayWeatherSummary | null>(null);
+
+  // Fetch cached forecast once per tour using exact mapLocation or heuristic destination coordinates
+  useEffect(() => {
+    if (!tour) {
+      setDepartureWeather(null);
+      return;
+    }
+    const point = resolveTourMapPoint(tour);
+    let cancelled = false;
+    const url = `/api/weather/forecast?lat=${encodeURIComponent(point.lat.toFixed(4))}&lon=${encodeURIComponent(point.lng.toFixed(4))}`;
+    fetch(url)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json) return;
+        const summary = extractDepartureDayWeather(json, tour.date);
+        if (summary) setDepartureWeather(summary);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [tour?.id, tour?.destination, tour?.mapLocation?.lat, tour?.mapLocation?.lng]);
 
   // Trim selected seats automatically if user removes passengers
   useEffect(() => {
@@ -1239,6 +1262,52 @@ export default function BookingPage() {
                                     </div>
                                 </div>
                             </div>
+
+                            {(departureWeather || isValidTourMapLocation(tour.mapLocation)) && (
+                                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs">
+                                    {departureWeather ? (
+                                        <div className="flex flex-wrap items-center gap-2 text-foreground">
+                                            <CloudSun className="w-4 h-4 text-primary shrink-0" />
+                                            {departureWeather.mode === "departure_day" ? (
+                                                <span>
+                                                    <strong>Clima estimado para la salida:</strong>{" "}
+                                                    {departureWeather.summary} ·{" "}
+                                                    <span className="tabular-nums font-semibold">
+                                                        {departureWeather.max}° / {departureWeather.min}°
+                                                    </span>
+                                                    {departureWeather.rainProb > 0 && (
+                                                        <span className="ml-1.5 inline-flex items-center gap-0.5 text-sky-600 dark:text-sky-400 tabular-nums">
+                                                            <CloudRain className="w-3 h-3" />
+                                                            {departureWeather.rainProb}%
+                                                        </span>
+                                                    )}
+                                                </span>
+                                            ) : (
+                                                <span>
+                                                    <strong>Clima actual en destino:</strong>{" "}
+                                                    {departureWeather.summary} ·{" "}
+                                                    <span className="tabular-nums font-semibold">
+                                                        {departureWeather.temp}°
+                                                    </span>
+                                                </span>
+                                            )}
+                                        </div>
+                                    ) : <span />}
+
+                                    {isValidTourMapLocation(tour.mapLocation) && (
+                                        <a
+                                            href={`https://www.google.com/maps?q=${tour.mapLocation.lat},${tour.mapLocation.lng}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline shrink-0"
+                                        >
+                                            <MapPin className="w-3.5 h-3.5" />
+                                            Ver ubicación exacta en Google Maps
+                                            <ExternalLink className="w-3 h-3" />
+                                        </a>
+                                    )}
+                                </div>
+                            )}
 
                             {tour.description && <CollapsibleDescription text={tour.description} />}
                         </div>

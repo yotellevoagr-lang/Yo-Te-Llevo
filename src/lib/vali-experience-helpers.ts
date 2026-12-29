@@ -449,3 +449,187 @@ export function resolveDestinationMapPoint(destination: string): DestinationMapP
     country: clampedLng > -52 ? "Regional" : "Argentina",
   };
 }
+
+export interface DepartureDayWeatherSummaryExact {
+  mode: "departure_day";
+  dateIso: string;
+  min: number;
+  max: number;
+  rainProb: number;
+  code: number;
+  summary: string;
+}
+
+export interface DepartureDayWeatherSummaryCurrent {
+  mode: "current";
+  temp: number;
+  code: number;
+  summary: string;
+}
+
+export type DepartureDayWeatherSummary =
+  | DepartureDayWeatherSummaryExact
+  | DepartureDayWeatherSummaryCurrent;
+
+export function isValidTourMapLocation(
+  loc: unknown
+): loc is { lat: number; lng: number; label?: string } {
+  if (!loc || typeof loc !== "object") return false;
+  const candidate = loc as { lat?: unknown; lng?: unknown };
+  return (
+    typeof candidate.lat === "number" &&
+    Number.isFinite(candidate.lat) &&
+    candidate.lat >= -90 &&
+    candidate.lat <= 90 &&
+    typeof candidate.lng === "number" &&
+    Number.isFinite(candidate.lng) &&
+    candidate.lng >= -180 &&
+    candidate.lng <= 180
+  );
+}
+
+/**
+ * Resolves a Tour's map point, preferring the exact `tour.mapLocation` coordinates
+ * selected in Admin/Employee TripForm over heuristic destination name matching.
+ */
+export function resolveTourMapPoint(
+  tour: Pick<Tour, "destination" | "mapLocation">
+): DestinationMapPoint {
+  const base = resolveDestinationMapPoint(tour?.destination || "");
+  if (!isValidTourMapLocation(tour?.mapLocation)) {
+    return base;
+  }
+
+  const lat = Number(tour.mapLocation.lat.toFixed(6));
+  const lng = Number(tour.mapLocation.lng.toFixed(6));
+  const clampedLat = Math.max(-56, Math.min(-12, lat));
+  const clampedLng = Math.max(-75, Math.min(-42, lng));
+  const x = Math.round(((clampedLng - -75) / (-42 - -75)) * 420 + 70);
+  const y = Math.round(((-12 - clampedLat) / (-12 - -56)) * 600 + 60);
+  const customLabel =
+    typeof tour.mapLocation.label === "string" ? tour.mapLocation.label.trim() : "";
+
+  return {
+    ...base,
+    x: Math.max(40, Math.min(520, x)),
+    y: Math.max(45, Math.min(680, y)),
+    lat,
+    lng,
+    label: customLabel || base.label,
+  };
+}
+
+/**
+ * Pure WMO weather code description in Spanish (safe for client & Node tests without Firebase imports).
+ */
+export function describeWeatherCodeEs(code: number): string {
+  switch (Math.round(code)) {
+    case 0:
+      return "Despejado";
+    case 1:
+      return "Mayormente despejado";
+    case 2:
+      return "Parcialmente nublado";
+    case 3:
+      return "Nublado";
+    case 45:
+    case 48:
+      return "Niebla";
+    case 51:
+    case 53:
+    case 55:
+      return "Llovizna";
+    case 56:
+    case 57:
+      return "Llovizna helada";
+    case 61:
+      return "Lluvia débil";
+    case 63:
+      return "Lluvia moderada";
+    case 65:
+      return "Lluvia fuerte";
+    case 66:
+    case 67:
+      return "Lluvia helada";
+    case 71:
+    case 73:
+    case 75:
+    case 77:
+      return "Nieve";
+    case 80:
+    case 81:
+    case 82:
+      return "Chaparrones";
+    case 85:
+    case 86:
+      return "Chaparrones de nieve";
+    case 95:
+    case 96:
+    case 99:
+      return "Tormenta eléctrica";
+    default:
+      return "Clima variable";
+  }
+}
+
+function toIsoDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Extracts weather for the exact trip departure date from an Open-Meteo `/v1/forecast` payload
+ * when the date is within the forecast window (up to 16 days); otherwise returns current weather.
+ */
+export function extractDepartureDayWeather(
+  forecastJson: any,
+  departureDate: Date | string | null | undefined
+): DepartureDayWeatherSummary | null {
+  if (!forecastJson || typeof forecastJson !== "object") return null;
+
+  const dep = parseDateSafe(departureDate);
+  const daily = forecastJson.daily;
+  if (dep && daily && Array.isArray(daily.time)) {
+    // Support both UTC YYYY-MM-DD strings and local Date instances
+    const isoTarget =
+      typeof departureDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(departureDate.trim())
+        ? departureDate.trim().slice(0, 10)
+        : toIsoDateKey(dep);
+
+    const idx = daily.time.findIndex((t: unknown) => String(t).slice(0, 10) === isoTarget);
+    if (idx >= 0) {
+      const min = Math.round(Number(daily.temperature_2m_min?.[idx] ?? 0));
+      const max = Math.round(Number(daily.temperature_2m_max?.[idx] ?? 0));
+      const rainProb = Math.round(Number(daily.precipitation_probability_max?.[idx] ?? 0));
+      const code = Number(daily.weather_code?.[idx] ?? 0);
+      return {
+        mode: "departure_day",
+        dateIso: isoTarget,
+        min,
+        max,
+        rainProb: Math.max(0, Math.min(100, rainProb)),
+        code,
+        summary: describeWeatherCodeEs(code),
+      };
+    }
+  }
+
+  const current = forecastJson.current;
+  if (current && typeof current === "object" && current.temperature_2m !== undefined) {
+    const temp = Math.round(Number(current.temperature_2m));
+    const code = Number(current.weather_code ?? 0);
+    if (Number.isFinite(temp)) {
+      return {
+        mode: "current",
+        temp,
+        code,
+        summary: describeWeatherCodeEs(code),
+      };
+    }
+  }
+
+  return null;
+}
+

@@ -476,9 +476,16 @@ export const TOUR_CATEGORY_LABELS: Record<TourCategory, string> = {
   internacional: 'Internacional',
 };
 
+export interface TourMapLocation {
+  lat: number;
+  lng: number;
+  label?: string;
+}
+
 export interface Tour {
   id: string;
   destination: string;
+  mapLocation?: TourMapLocation;
   date: Date;
   price: number;
   currency?: 'ARS' | 'USD';

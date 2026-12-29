@@ -217,9 +217,20 @@ export function TripHubDialog({
   useEffect(() => {
     if (!isOpen || !tour || activeTab !== "clima") return;
     const rawDest = (tour.destination || "").trim();
-    if (!rawDest) return;
+    const exactLoc =
+      tour.mapLocation &&
+      typeof tour.mapLocation.lat === "number" &&
+      Number.isFinite(tour.mapLocation.lat) &&
+      typeof tour.mapLocation.lng === "number" &&
+      Number.isFinite(tour.mapLocation.lng)
+        ? tour.mapLocation
+        : null;
 
-    const cacheKey = rawDest.toLowerCase();
+    if (!rawDest && !exactLoc) return;
+
+    const cacheKey = exactLoc
+      ? `coords:${exactLoc.lat.toFixed(4)},${exactLoc.lng.toFixed(4)}`
+      : `dest:${rawDest.toLowerCase()}`;
     const cached = weatherCache.get(cacheKey);
     if (cached) {
       setWeatherData(cached);
@@ -231,29 +242,42 @@ export function TripHubDialog({
       setWeatherLoading(true);
       setWeatherError(null);
       try {
-        // Strip common trip suffixes (e.g., "Bariloche Clásico 5 días" -> try full then first 2 words)
-        const cleanQuery = rawDest.split(/[-(·|]/)[0].trim();
-        let geoRes = await fetch(
-          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanQuery)}&count=1&language=es&format=json`
-        );
-        let geoJson = await geoRes.json();
+        let lat: number;
+        let lon: number;
+        let locationName: string;
 
-        if (!geoJson?.results?.length && cleanQuery.includes(" ")) {
-          const shortQuery = cleanQuery.split(/\s+/).slice(0, 2).join(" ");
-          geoRes = await fetch(
-            `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(shortQuery)}&count=1&language=es&format=json`
+        if (exactLoc) {
+          lat = exactLoc.lat;
+          lon = exactLoc.lng;
+          locationName = (exactLoc.label || "").trim() || rawDest || "Ubicación del viaje";
+        } else {
+          // Strip common trip suffixes (e.g., "Bariloche Clásico 5 días" -> try full then first 2 words)
+          const cleanQuery = rawDest.split(/[-(·|]/)[0].trim();
+          let geoRes = await fetch(
+            `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanQuery)}&count=1&language=es&format=json`
           );
-          geoJson = await geoRes.json();
-        }
+          let geoJson = await geoRes.json();
 
-        const place = geoJson?.results?.[0];
-        if (!place) {
-          if (!cancelled) setWeatherError(`No encontramos coordenadas automáticas para "${rawDest}".`);
-          return;
+          if (!geoJson?.results?.length && cleanQuery.includes(" ")) {
+            const shortQuery = cleanQuery.split(/\s+/).slice(0, 2).join(" ");
+            geoRes = await fetch(
+              `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(shortQuery)}&count=1&language=es&format=json`
+            );
+            geoJson = await geoRes.json();
+          }
+
+          const place = geoJson?.results?.[0];
+          if (!place) {
+            if (!cancelled) setWeatherError(`No encontramos coordenadas automáticas para "${rawDest}".`);
+            return;
+          }
+          lat = place.latitude;
+          lon = place.longitude;
+          locationName = [place.name, place.admin1, place.country].filter(Boolean).join(", ");
         }
 
         const forecastRes = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=16`
         );
         const forecastJson = await forecastRes.json();
         const daily = forecastJson?.daily;
@@ -263,7 +287,7 @@ export function TripHubDialog({
         }
 
         const parsed: DestinationWeather = {
-          locationName: [place.name, place.admin1, place.country].filter(Boolean).join(", "),
+          locationName,
           days: daily.time.map((dateStr: string, i: number) => ({
             date: dateStr,
             min: Math.round(daily.temperature_2m_min[i]),
@@ -1095,39 +1119,82 @@ export function TripHubDialog({
                   <div className="p-4 rounded-lg border border-dashed border-border text-xs text-muted-foreground">
                     {weatherError}
                   </div>
-                ) : weatherData ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-                    {weatherData.days.map((day) => {
-                      const d = new Date(`${day.date}T12:00:00`);
-                      const dayLabel = d.toLocaleDateString("es-AR", {
-                        weekday: "short",
-                        day: "2-digit",
-                        month: "2-digit",
-                      });
-                      return (
-                        <div
-                          key={day.date}
-                          className="p-3 rounded-lg border border-border bg-muted/15 space-y-1 text-center"
-                        >
-                          <div className="text-xs font-semibold capitalize">{dayLabel}</div>
-                          <div className="text-base font-bold tabular-nums">
-                            {day.max}°{" "}
-                            <span className="text-xs font-normal text-muted-foreground">
-                              / {day.min}°
+                ) : weatherData ? (() => {
+                  const rawDep = tour.date
+                    ? (tour.date as any)?.toDate
+                      ? (tour.date as any).toDate()
+                      : new Date(tour.date)
+                    : null;
+                  const depIso =
+                    rawDep && !Number.isNaN(rawDep.getTime())
+                      ? `${rawDep.getFullYear()}-${String(rawDep.getMonth() + 1).padStart(2, "0")}-${String(rawDep.getDate()).padStart(2, "0")}`
+                      : null;
+                  const depDay = depIso ? weatherData.days.find((d) => d.date === depIso) : undefined;
+                  const stripDays = weatherData.days.slice(0, 7);
+
+                  return (
+                    <div className="space-y-3">
+                      {depDay && (
+                        <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <CloudSun className="h-4 w-4 text-primary shrink-0" />
+                            <span>
+                              <strong className="text-foreground">Día de salida ({depDay.date}):</strong>{" "}
+                              {describeWmoCode(depDay.code)}
                             </span>
                           </div>
-                          <div className="text-[11px] text-muted-foreground truncate">
-                            {describeWmoCode(day.code)}
-                          </div>
-                          <div className="text-[11px] text-sky-600 dark:text-sky-400 tabular-nums flex items-center justify-center gap-1">
-                            <CloudRain className="h-3 w-3" />
-                            {day.rainProb}%
+                          <div className="flex items-center gap-3 tabular-nums font-semibold">
+                            <span>
+                              {depDay.max}° /{" "}
+                              <span className="font-normal text-muted-foreground">{depDay.min}°</span>
+                            </span>
+                            <span className="text-sky-600 dark:text-sky-400 inline-flex items-center gap-1">
+                              <CloudRain className="h-3.5 w-3.5" />
+                              {depDay.rainProb}%
+                            </span>
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
+                      )}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                        {stripDays.map((day) => {
+                          const d = new Date(`${day.date}T12:00:00`);
+                          const dayLabel = d.toLocaleDateString("es-AR", {
+                            weekday: "short",
+                            day: "2-digit",
+                            month: "2-digit",
+                          });
+                          const isDeparture = depIso === day.date;
+                          return (
+                            <div
+                              key={day.date}
+                              className={cn(
+                                "p-3 rounded-lg border space-y-1 text-center",
+                                isDeparture
+                                  ? "border-primary bg-primary/10"
+                                  : "border-border bg-muted/15"
+                              )}
+                            >
+                              <div className="text-xs font-semibold capitalize">{dayLabel}</div>
+                              <div className="text-base font-bold tabular-nums">
+                                {day.max}°{" "}
+                                <span className="text-xs font-normal text-muted-foreground">
+                                  / {day.min}°
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-muted-foreground truncate">
+                                {describeWmoCode(day.code)}
+                              </div>
+                              <div className="text-[11px] text-sky-600 dark:text-sky-400 tabular-nums flex items-center justify-center gap-1">
+                                <CloudRain className="h-3 w-3" />
+                                {day.rainProb}%
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })() : null}
               </div>
 
               {/* Profitability Block */}

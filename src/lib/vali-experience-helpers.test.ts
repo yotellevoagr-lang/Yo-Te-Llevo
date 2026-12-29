@@ -7,6 +7,8 @@ import {
   calculateTripSavingsPlan,
   computeTourUrgencyBadges,
   resolveDestinationMapPoint,
+  resolveTourMapPoint,
+  extractDepartureDayWeather,
 } from "./vali-experience-helpers";
 import { incrementValiSecretProgressState, VALI_STAMPS_CATALOG } from "./vali-passport-utils";
 import type { Reservation, Tour } from "./types";
@@ -149,3 +151,66 @@ test("secret achievements progress unlocks stamp at threshold", () => {
   const rps3 = incrementValiSecretProgressState({ hideFound: 0, rpsWins: 2, lettersRecovered: 0 }, "rpsWins");
   assert.equal(rps3.targetStampId, "rps-champion");
 });
+
+test("resolveTourMapPoint prefers valid exact mapLocation and falls back safely", () => {
+  const withExact = resolveTourMapPoint({
+    destination: "Bariloche Invierno 2027",
+    mapLocation: { lat: -41.1682, lng: -71.4481, label: "Cerro Catedral Base" },
+  });
+  assert.equal(withExact.lat, -41.1682);
+  assert.equal(withExact.lng, -71.4481);
+  assert.equal(withExact.label, "Cerro Catedral Base");
+  assert.equal(withExact.region, "patagonia");
+  assert.equal(withExact.climate, "nieve");
+
+  const withoutLoc = resolveTourMapPoint({
+    destination: "Bariloche Invierno 2027",
+    mapLocation: undefined,
+  });
+  const base = resolveDestinationMapPoint("Bariloche Invierno 2027");
+  assert.equal(withoutLoc.lat, base.lat);
+  assert.equal(withoutLoc.lng, base.lng);
+
+  const withInvalid = resolveTourMapPoint({
+    destination: "Mendoza",
+    mapLocation: { lat: 999, lng: Number.NaN },
+  });
+  const mza = resolveDestinationMapPoint("Mendoza");
+  assert.equal(withInvalid.lat, mza.lat);
+  assert.equal(withInvalid.lng, mza.lng);
+});
+
+test("extractDepartureDayWeather returns exact day forecast or current fallback", () => {
+  const payload = {
+    current: { temperature_2m: 22.4, weather_code: 0 },
+    daily: {
+      time: ["2027-01-02", "2027-01-03", "2027-01-04"],
+      temperature_2m_min: [11.2, 13.7, 9.8],
+      temperature_2m_max: [24.6, 28.1, 19.4],
+      precipitation_probability_max: [10, 65, 5],
+      weather_code: [1, 63, 0],
+    },
+  };
+
+  const exact = extractDepartureDayWeather(payload, "2027-01-03T15:00:00Z");
+  assert.ok(exact);
+  assert.equal(exact.mode, "departure_day");
+  if (exact.mode === "departure_day") {
+    assert.equal(exact.dateIso, "2027-01-03");
+    assert.equal(exact.min, 14);
+    assert.equal(exact.max, 28);
+    assert.equal(exact.rainProb, 65);
+    assert.equal(exact.summary, "Lluvia moderada");
+  }
+
+  const fallback = extractDepartureDayWeather(payload, "2027-03-10T12:00:00Z");
+  assert.ok(fallback);
+  assert.equal(fallback.mode, "current");
+  if (fallback.mode === "current") {
+    assert.equal(fallback.temp, 22);
+    assert.equal(fallback.summary, "Despejado");
+  }
+
+  assert.equal(extractDepartureDayWeather(null, "2027-01-03"), null);
+});
+

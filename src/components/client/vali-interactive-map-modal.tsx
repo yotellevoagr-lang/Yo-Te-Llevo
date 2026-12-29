@@ -22,6 +22,8 @@ import {
   Loader2,
   Layers,
   Moon,
+  CloudSun,
+  CloudRain,
 } from "lucide-react";
 import type { Tour } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -32,7 +34,11 @@ import type { ValiOutfit } from "@/lib/client-experience-utils";
 import {
   calculateTripSavingsPlan,
   computeTourUrgencyBadges,
+  extractDepartureDayWeather,
+  isValidTourMapLocation,
   resolveDestinationMapPoint,
+  resolveTourMapPoint,
+  type DepartureDayWeatherSummary,
   type DestinationMapPoint,
   type MapClimate,
 } from "@/lib/vali-experience-helpers";
@@ -119,6 +125,8 @@ function parseTourDateSafe(raw: unknown): Date | null {
   return null;
 }
 
+const forecastJsonCache = new Map<string, any>();
+
 export function ValiInteractiveMapModal({
   open,
   onClose,
@@ -132,6 +140,9 @@ export function ValiInteractiveMapModal({
   const [localAvailability, setLocalAvailability] = useState<
     Record<string, { occupiedCount: number; capacity: number; available: number }>
   >(availabilityMap || {});
+  const [weatherByTourId, setWeatherByTourId] = useState<
+    Record<string, DepartureDayWeatherSummary>
+  >({});
   const [filter, setFilter] = useState<MapFilter>("all");
   const [layerStyle, setLayerStyle] = useState<TileLayerStyle>("street");
   const [customTarget, setCustomTarget] = useState<MapCustomTarget | null>(null);
@@ -223,7 +234,7 @@ export function ValiInteractiveMapModal({
       })
       .map((tour) => ({
         tour,
-        point: resolveDestinationMapPoint(tour.destination || ""),
+        point: resolveTourMapPoint(tour),
       }))
       .map((node, idx, arr) => {
         // Slightly fan overlapping GPS markers so every trip pill remains clickable
@@ -264,11 +275,46 @@ export function ValiInteractiveMapModal({
     return nodes;
   }, [nodes, filter]);
 
+  const fetchWeatherForNode = useCallback(async (node: LeafletMapTripNode) => {
+    const tourId = node.tour.id;
+    const latKey = node.point.lat.toFixed(2);
+    const lngKey = node.point.lng.toFixed(2);
+    const cacheKey = `${latKey},${lngKey}`;
+
+    const applyJson = (json: any) => {
+      const summary = extractDepartureDayWeather(json, node.tour.date);
+      if (summary) {
+        setWeatherByTourId((prev) =>
+          prev[tourId] ? prev : { ...prev, [tourId]: summary }
+        );
+      }
+    };
+
+    const cached = forecastJsonCache.get(cacheKey);
+    if (cached) {
+      applyJson(cached);
+      return;
+    }
+
+    try {
+      const res = await fetch(
+        `/api/weather/forecast?lat=${encodeURIComponent(node.point.lat.toFixed(4))}&lon=${encodeURIComponent(node.point.lng.toFixed(4))}`
+      );
+      if (!res.ok) return;
+      const json = await res.json();
+      forecastJsonCache.set(cacheKey, json);
+      applyJson(json);
+    } catch {
+      // Ignore transient weather failures on the map modal
+    }
+  }, []);
+
   const focusNode = useCallback(
     (node: LeafletMapTripNode, introText?: string, zoomLevel = 7) => {
       setCustomTarget(null);
       setActiveTourId(node.tour.id);
       setFocusZoom(zoomLevel);
+      void fetchWeatherForNode(node);
 
       const depDate = parseTourDateSafe(node.tour.date);
       const dateStr = depDate
@@ -292,7 +338,7 @@ export function ValiInteractiveMapModal({
         },
       ]);
     },
-    []
+    [fetchWeatherForNode]
   );
 
   // Welcome message when modal opens or finishes loading destinations
@@ -320,6 +366,7 @@ export function ValiInteractiveMapModal({
       const first = nodes[0];
       setResetSignal((s) => s + 1);
       setActiveTourId(first.tour.id);
+      void fetchWeatherForNode(first);
       setMessages([
         {
           id: "map-welcome",
@@ -339,7 +386,7 @@ export function ValiInteractiveMapModal({
         },
       ]);
     }
-  }, [open, isLoadingTours, nodes]);
+  }, [open, isLoadingTours, nodes, fetchWeatherForNode]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -715,6 +762,8 @@ export function ValiInteractiveMapModal({
                 : null;
               const currencySymbol = msg.tour?.currency === "USD" ? "U$S" : "$";
               const depDate = msg.tour ? parseTourDateSafe(msg.tour.date) : null;
+              const tourWeather = msg.tour ? weatherByTourId[msg.tour.id] : undefined;
+              const hasExactPin = msg.tour ? isValidTourMapLocation(msg.tour.mapLocation) : false;
 
               return (
                 <div
@@ -752,6 +801,12 @@ export function ValiInteractiveMapModal({
                               : "Próximamente"}
                             {msg.point && ` · ${msg.point.country}`}
                           </p>
+                          {hasExactPin && msg.tour.mapLocation?.label && (
+                            <p className="text-[11px] text-primary/90 inline-flex items-center gap-1 mt-0.5 truncate max-w-full">
+                              <MapPin className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{msg.tour.mapLocation.label}</span>
+                            </p>
+                          )}
                         </div>
                         <span className="text-sm font-extrabold tabular-nums text-foreground shrink-0">
                           {currencySymbol}
@@ -776,6 +831,33 @@ export function ValiInteractiveMapModal({
                               {u.label}
                             </span>
                           ))}
+                        </div>
+                      )}
+
+                      {tourWeather && (
+                        <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg bg-sky-500/10 border border-sky-500/20 px-2 py-1 text-[11px] text-sky-900 dark:text-sky-200">
+                          <CloudSun className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                          {tourWeather.mode === "departure_day" ? (
+                            <>
+                              <span className="font-semibold">Salida:</span>
+                              <span>{tourWeather.summary}</span>
+                              <span className="tabular-nums font-bold">
+                                {tourWeather.max}°/{tourWeather.min}°
+                              </span>
+                              {tourWeather.rainProb > 0 && (
+                                <span className="inline-flex items-center gap-0.5 tabular-nums text-sky-700 dark:text-sky-300">
+                                  <CloudRain className="w-3 h-3" />
+                                  {tourWeather.rainProb}%
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-semibold">Ahora:</span>
+                              <span>{tourWeather.summary}</span>
+                              <span className="tabular-nums font-bold">{tourWeather.temp}°</span>
+                            </>
+                          )}
                         </div>
                       )}
 

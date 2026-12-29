@@ -45,6 +45,20 @@ import { cn } from "@/lib/utils"
 import Image from "next/image"
 import { getDisplayUrl } from "@/lib/utils"
 import { uploadFileToStorage, uploadMultipleFilesToStorage, deleteFileFromStorage, isStorageUrl } from "@/lib/storage-service"
+import dynamic from "next/dynamic"
+
+const TripLocationPicker = dynamic(
+  () => import("./trip-location-picker").then((m) => m.TripLocationPicker),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-56 w-full rounded-xl border border-border bg-muted/30 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        Cargando selector de mapa...
+      </div>
+    ),
+  }
+)
 
 interface TripFormProps {
   isOpen: boolean
@@ -78,6 +92,7 @@ const defaultTourData: Omit<Tour, 'id' | 'destination' | 'date' | 'price' | 'tra
     enableOnlinePayment: false,
     onlineDepositPercent: 100,
     onlinePaymentLink: "",
+    mapLocation: undefined,
 }
 
 type GalleryFile = {
@@ -180,6 +195,13 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints, p
               enableOnlinePayment: tour.enableOnlinePayment || false,
               onlineDepositPercent: tour.onlineDepositPercent ?? 100,
               onlinePaymentLink: tour.onlinePaymentLink || "",
+              mapLocation: tour.mapLocation
+                ? {
+                    lat: Number(tour.mapLocation.lat),
+                    lng: Number(tour.mapLocation.lng),
+                    ...(tour.mapLocation.label ? { label: tour.mapLocation.label } : {}),
+                  }
+                : undefined,
             });
             setBackgroundImagePreview(tour.backgroundImage || null);
             setTransportUnits(tour.transportUnits || []);
@@ -501,6 +523,15 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints, p
             })).filter(t => t.name),
             transportUnits,
             gallery: combinedGallery,
+            mapLocation: formData.mapLocation
+              ? {
+                  lat: Number(formData.mapLocation.lat.toFixed(6)),
+                  lng: Number(formData.mapLocation.lng.toFixed(6)),
+                  ...(formData.mapLocation.label?.trim()
+                    ? { label: formData.mapLocation.label.trim().slice(0, 120) }
+                    : {}),
+                }
+              : ((tour?.mapLocation ? null : undefined) as any),
         };
 
         const tourDataToSave = applyTripPermissionsOnSave(rawTourData, tour, perms);
@@ -554,6 +585,34 @@ export function TripForm({ isOpen, onOpenChange, onSave, tour, boardingPoints, p
                     <Label htmlFor="destination">Destino</Label>
                     <Input id="destination" value={formData.destination} onChange={(e) => handleFormChange('destination', e.target.value)} />
                 </div>
+
+                <Accordion
+                    type="single"
+                    collapsible
+                    defaultValue={formData.mapLocation ? "map-location" : undefined}
+                    className="rounded-xl border border-border bg-muted/20 px-3"
+                >
+                    <AccordionItem value="map-location" className="border-none">
+                        <AccordionTrigger className="py-2.5 text-sm font-semibold hover:no-underline">
+                            <span className="inline-flex items-center gap-2 text-left">
+                                <MapPin className="w-4 h-4 text-primary shrink-0" />
+                                <span>Ubicación exacta en mapa (para Vali y Clima)</span>
+                                {formData.mapLocation && (
+                                    <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                                        Fijada
+                                    </span>
+                                )}
+                            </span>
+                        </AccordionTrigger>
+                        <AccordionContent className="pb-3 pt-1">
+                            <TripLocationPicker
+                                value={formData.mapLocation}
+                                destinationHint={formData.destination}
+                                onChange={(loc) => handleFormChange('mapLocation', loc)}
+                            />
+                        </AccordionContent>
+                    </AccordionItem>
+                </Accordion>
 
                 <div className="space-y-2">
                     <div className="flex items-center justify-between">

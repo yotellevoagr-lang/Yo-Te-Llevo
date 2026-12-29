@@ -291,9 +291,31 @@ export function sanitizePublicTour(raw: Record<string, any>): SerializedTour | n
     ? raw.tags.filter((t: unknown): t is string => typeof t === "string" && t.trim().length > 0)
     : undefined;
 
+  const rawMapLoc = raw.mapLocation;
+  const mapLocation =
+    rawMapLoc &&
+    typeof rawMapLoc === "object" &&
+    typeof rawMapLoc.lat === "number" &&
+    Number.isFinite(rawMapLoc.lat) &&
+    rawMapLoc.lat >= -90 &&
+    rawMapLoc.lat <= 90 &&
+    typeof rawMapLoc.lng === "number" &&
+    Number.isFinite(rawMapLoc.lng) &&
+    rawMapLoc.lng >= -180 &&
+    rawMapLoc.lng <= 180
+      ? {
+          lat: Number(rawMapLoc.lat.toFixed(6)),
+          lng: Number(rawMapLoc.lng.toFixed(6)),
+          ...(typeof rawMapLoc.label === "string" && rawMapLoc.label.trim()
+            ? { label: rawMapLoc.label.trim().slice(0, 120) }
+            : {}),
+        }
+      : undefined;
+
   return {
     id,
     destination: String(raw.destination || "Sin destino"),
+    ...(mapLocation ? { mapLocation } : {}),
     date: toIsoStringSafe(raw.date),
     price: Number(raw.price) || 0,
     currency: raw.currency === "USD" ? "USD" : "ARS",
