@@ -63,6 +63,8 @@ export type MapClimate = "nieve" | "playa" | "termas" | "ciudad" | "naturaleza";
 export interface DestinationMapPoint {
   x: number;
   y: number;
+  lat: number;
+  lng: number;
   region: MapRegion;
   climate: MapClimate;
   label: string;
@@ -390,36 +392,36 @@ const DESTINATION_MAP_CATALOG: Array<{
   keywords: string[];
   point: DestinationMapPoint;
 }> = [
-  { keywords: ["ushuaia", "tierra del fuego"], point: { x: 255, y: 668, region: "patagonia", climate: "nieve", label: "Ushuaia", country: "Argentina" } },
-  { keywords: ["calafate", "glaciar", "perito moreno", "chalten"], point: { x: 200, y: 600, region: "patagonia", climate: "nieve", label: "El Calafate", country: "Argentina" } },
-  { keywords: ["puerto madryn", "madryn", "peninsula valdes"], point: { x: 300, y: 486, region: "patagonia", climate: "naturaleza", label: "Puerto Madryn", country: "Argentina" } },
-  { keywords: ["bariloche", "cerro catedral", "bolson"], point: { x: 185, y: 446, region: "patagonia", climate: "nieve", label: "Bariloche", country: "Argentina" } },
-  { keywords: ["san martin de los andes", "villa la angostura", "neuquen"], point: { x: 192, y: 410, region: "patagonia", climate: "nieve", label: "San Martín de los Andes", country: "Argentina" } },
-  { keywords: ["las grutas"], point: { x: 295, y: 432, region: "costa", climate: "playa", label: "Las Grutas", country: "Argentina" } },
-  { keywords: ["mar del plata", "mardel", "mdq"], point: { x: 356, y: 374, region: "costa", climate: "playa", label: "Mar del Plata", country: "Argentina" } },
-  { keywords: ["villa gesell", "pinamar", "san bernardo", "mar de ajo", "costa"], point: { x: 370, y: 356, region: "costa", climate: "playa", label: "Costa Atlántica", country: "Argentina" } },
-  { keywords: ["buenos aires", "caba", "tigre", "capital"], point: { x: 355, y: 320, region: "centro", climate: "ciudad", label: "Buenos Aires", country: "Argentina" } },
-  { keywords: ["rosario", "santa fe"], point: { x: 325, y: 278, region: "litoral", climate: "ciudad", label: "Rosario", country: "Argentina" } },
-  { keywords: ["federacion", "colon", "entre rios", "concordia", "chajari"], point: { x: 358, y: 252, region: "litoral", climate: "termas", label: "Termas de Entre Ríos", country: "Argentina" } },
-  { keywords: ["termas de rio hondo", "rio hondo", "santiago del estero"], point: { x: 266, y: 185, region: "norte", climate: "termas", label: "Termas de Río Hondo", country: "Argentina" } },
-  { keywords: ["carlos paz", "villa carlos paz", "cordoba", "villa general belgrano", "mina clavero", "sierras", "calamuchita", "cosquin", "la falda"], point: { x: 262, y: 268, region: "centro", climate: "naturaleza", label: "Sierras de Córdoba", country: "Argentina" } },
-  { keywords: ["merlo", "san luis", "potrero de los funes"], point: { x: 228, y: 288, region: "cuyo", climate: "naturaleza", label: "Merlo / San Luis", country: "Argentina" } },
-  { keywords: ["mendoza", "san rafael", "potrerillos", "bodega", "malargue"], point: { x: 188, y: 300, region: "cuyo", climate: "naturaleza", label: "Mendoza", country: "Argentina" } },
-  { keywords: ["san juan", "ischigualasto", "talampaya"], point: { x: 196, y: 245, region: "cuyo", climate: "naturaleza", label: "San Juan / Valle", country: "Argentina" } },
-  { keywords: ["tucuman", "tafi del valle"], point: { x: 242, y: 170, region: "norte", climate: "naturaleza", label: "Tucumán", country: "Argentina" } },
-  { keywords: ["salta", "cafayate", "cachi"], point: { x: 238, y: 140, region: "norte", climate: "naturaleza", label: "Salta", country: "Argentina" } },
-  { keywords: ["jujuy", "purmamarca", "tilcara", "humahuaca", "salinas"], point: { x: 232, y: 112, region: "norte", climate: "naturaleza", label: "Jujuy", country: "Argentina" } },
-  { keywords: ["cataratas", "iguazu", "misiones", "puerto iguazu"], point: { x: 405, y: 170, region: "litoral", climate: "naturaleza", label: "Cataratas del Iguazú", country: "Argentina" } },
-  { keywords: ["punta del este", "montevideo", "colonia", "uruguay"], point: { x: 404, y: 318, region: "internacional", climate: "playa", label: "Uruguay", country: "Uruguay" } },
-  { keywords: ["florianopolis", "floripa", "canasvieiras", "bombas", "bombinhas"], point: { x: 486, y: 215, region: "internacional", climate: "playa", label: "Florianópolis", country: "Brasil" } },
-  { keywords: ["camboriu", "balneario camboriu", "torres", "brasil", "brazil"], point: { x: 492, y: 190, region: "internacional", climate: "playa", label: "Balneario Camboriú", country: "Brasil" } },
-  { keywords: ["rio de janeiro", "buzios", "arraial", "maceio", "porto de galinhas", "natal", "bahia", "salvador"], point: { x: 506, y: 138, region: "internacional", climate: "playa", label: "Brasil Playas", country: "Brasil" } },
-  { keywords: ["santiago", "chile", "vina del mar", "valparaiso"], point: { x: 148, y: 312, region: "internacional", climate: "ciudad", label: "Santiago de Chile", country: "Chile" } },
-  { keywords: ["cusco", "machu picchu", "peru", "lima"], point: { x: 172, y: 58, region: "internacional", climate: "naturaleza", label: "Cusco / Perú", country: "Perú" } },
+  { keywords: ["ushuaia", "tierra del fuego"], point: { x: 255, y: 668, lat: -54.8019, lng: -68.3030, region: "patagonia", climate: "nieve", label: "Ushuaia", country: "Argentina" } },
+  { keywords: ["calafate", "glaciar", "perito moreno", "chalten"], point: { x: 200, y: 600, lat: -50.3379, lng: -72.2648, region: "patagonia", climate: "nieve", label: "El Calafate", country: "Argentina" } },
+  { keywords: ["puerto madryn", "madryn", "peninsula valdes"], point: { x: 300, y: 486, lat: -42.7692, lng: -65.0385, region: "patagonia", climate: "naturaleza", label: "Puerto Madryn", country: "Argentina" } },
+  { keywords: ["bariloche", "cerro catedral", "bolson"], point: { x: 185, y: 446, lat: -41.1335, lng: -71.3103, region: "patagonia", climate: "nieve", label: "Bariloche", country: "Argentina" } },
+  { keywords: ["san martin de los andes", "villa la angostura", "neuquen"], point: { x: 192, y: 410, lat: -40.1579, lng: -71.3534, region: "patagonia", climate: "nieve", label: "San Martín de los Andes", country: "Argentina" } },
+  { keywords: ["las grutas"], point: { x: 295, y: 432, lat: -40.8080, lng: -65.0870, region: "costa", climate: "playa", label: "Las Grutas", country: "Argentina" } },
+  { keywords: ["mar del plata", "mardel", "mdq"], point: { x: 356, y: 374, lat: -38.0055, lng: -57.5426, region: "costa", climate: "playa", label: "Mar del Plata", country: "Argentina" } },
+  { keywords: ["villa gesell", "pinamar", "san bernardo", "mar de ajo", "costa"], point: { x: 370, y: 356, lat: -37.2639, lng: -56.9730, region: "costa", climate: "playa", label: "Costa Atlántica", country: "Argentina" } },
+  { keywords: ["buenos aires", "caba", "tigre", "capital"], point: { x: 355, y: 320, lat: -34.6037, lng: -58.3816, region: "centro", climate: "ciudad", label: "Buenos Aires", country: "Argentina" } },
+  { keywords: ["rosario", "santa fe"], point: { x: 325, y: 278, lat: -32.9442, lng: -60.6505, region: "litoral", climate: "ciudad", label: "Rosario", country: "Argentina" } },
+  { keywords: ["federacion", "colon", "entre rios", "concordia", "chajari"], point: { x: 358, y: 252, lat: -30.9889, lng: -57.9192, region: "litoral", climate: "termas", label: "Termas de Entre Ríos", country: "Argentina" } },
+  { keywords: ["termas de rio hondo", "rio hondo", "santiago del estero"], point: { x: 266, y: 185, lat: -27.4936, lng: -64.8597, region: "norte", climate: "termas", label: "Termas de Río Hondo", country: "Argentina" } },
+  { keywords: ["carlos paz", "villa carlos paz", "cordoba", "villa general belgrano", "mina clavero", "sierras", "calamuchita", "cosquin", "la falda"], point: { x: 262, y: 268, lat: -31.4241, lng: -64.4978, region: "centro", climate: "naturaleza", label: "Sierras de Córdoba", country: "Argentina" } },
+  { keywords: ["merlo", "san luis", "potrero de los funes"], point: { x: 228, y: 288, lat: -32.3429, lng: -65.0140, region: "cuyo", climate: "naturaleza", label: "Merlo / San Luis", country: "Argentina" } },
+  { keywords: ["mendoza", "san rafael", "potrerillos", "bodega", "malargue"], point: { x: 188, y: 300, lat: -32.8895, lng: -68.8458, region: "cuyo", climate: "naturaleza", label: "Mendoza", country: "Argentina" } },
+  { keywords: ["san juan", "ischigualasto", "talampaya"], point: { x: 196, y: 245, lat: -31.5375, lng: -68.5364, region: "cuyo", climate: "naturaleza", label: "San Juan / Valle", country: "Argentina" } },
+  { keywords: ["tucuman", "tafi del valle"], point: { x: 242, y: 170, lat: -26.8083, lng: -65.2176, region: "norte", climate: "naturaleza", label: "Tucumán", country: "Argentina" } },
+  { keywords: ["salta", "cafayate", "cachi"], point: { x: 238, y: 140, lat: -24.7821, lng: -65.4232, region: "norte", climate: "naturaleza", label: "Salta", country: "Argentina" } },
+  { keywords: ["jujuy", "purmamarca", "tilcara", "humahuaca", "salinas"], point: { x: 232, y: 112, lat: -23.7469, lng: -65.4997, region: "norte", climate: "naturaleza", label: "Jujuy", country: "Argentina" } },
+  { keywords: ["cataratas", "iguazu", "misiones", "puerto iguazu"], point: { x: 405, y: 170, lat: -25.6953, lng: -54.4367, region: "litoral", climate: "naturaleza", label: "Cataratas del Iguazú", country: "Argentina" } },
+  { keywords: ["punta del este", "montevideo", "colonia", "uruguay"], point: { x: 404, y: 318, lat: -34.9667, lng: -54.9500, region: "internacional", climate: "playa", label: "Uruguay", country: "Uruguay" } },
+  { keywords: ["florianopolis", "floripa", "canasvieiras", "bombas", "bombinhas"], point: { x: 486, y: 215, lat: -27.5954, lng: -48.5480, region: "internacional", climate: "playa", label: "Florianópolis", country: "Brasil" } },
+  { keywords: ["camboriu", "balneario camboriu", "torres", "brasil", "brazil"], point: { x: 492, y: 190, lat: -26.9906, lng: -48.6348, region: "internacional", climate: "playa", label: "Balneario Camboriú", country: "Brasil" } },
+  { keywords: ["rio de janeiro", "buzios", "arraial", "maceio", "porto de galinhas", "natal", "bahia", "salvador"], point: { x: 506, y: 138, lat: -22.9068, lng: -43.1729, region: "internacional", climate: "playa", label: "Brasil Playas", country: "Brasil" } },
+  { keywords: ["santiago", "chile", "vina del mar", "valparaiso"], point: { x: 148, y: 312, lat: -33.4489, lng: -70.6693, region: "internacional", climate: "ciudad", label: "Santiago de Chile", country: "Chile" } },
+  { keywords: ["cusco", "machu picchu", "peru", "lima"], point: { x: 172, y: 58, lat: -13.5319, lng: -71.9675, region: "internacional", climate: "naturaleza", label: "Cusco / Perú", country: "Perú" } },
 ];
 
 /**
- * Web #3 — Projects a destination name onto the Vali Interactive Map SVG viewBox (0 0 560 720).
+ * Web #3 — Projects a destination name onto real GPS coords (for Leaflet) + SVG fallback coords.
  */
 export function resolveDestinationMapPoint(destination: string): DestinationMapPoint {
   const norm = normalizeText(destination);
@@ -439,6 +441,8 @@ export function resolveDestinationMapPoint(destination: string): DestinationMapP
   return {
     x: Math.max(40, Math.min(520, x)),
     y: Math.max(45, Math.min(680, y)),
+    lat: coords.lat,
+    lng: coords.lng,
     region: clampedLat < -38 ? "patagonia" : clampedLng > -52 ? "internacional" : "centro",
     climate: clampedLat < -40 ? "nieve" : "ciudad",
     label: destination.split("-")[0]?.trim() || destination || "Destino",

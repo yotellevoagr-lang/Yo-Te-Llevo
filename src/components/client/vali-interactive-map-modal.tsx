@@ -2,12 +2,10 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   X,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
   Compass,
   Snowflake,
   Sun,
@@ -21,6 +19,7 @@ import {
   MapPin,
   Calendar,
   Timer,
+  Loader2,
 } from "lucide-react";
 import type { Tour } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -35,11 +34,27 @@ import {
   type DestinationMapPoint,
   type MapClimate,
 } from "@/lib/vali-experience-helpers";
+import {
+  getCachedPublicCatalogSync,
+  getPublicCatalog,
+  hydrateCatalogTours,
+  isPublicCatalogConfigured,
+} from "@/lib/public-catalog-client";
+import { getAllFromCollection_client } from "@/lib/firestore-services";
+import type { LeafletMapTripNode } from "./vali-leaflet-map";
 
-interface MapTripNode {
-  tour: Tour;
-  point: DestinationMapPoint;
-}
+const ValiLeafletMap = dynamic(
+  () => import("./vali-leaflet-map").then((m) => m.ValiLeafletMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-muted/40 text-muted-foreground text-sm">
+        <Loader2 className="w-6 h-6 animate-spin text-primary" />
+        <span>Cargando mapa real...</span>
+      </div>
+    ),
+  }
+);
 
 interface GuideChatMessage {
   id: string;
@@ -55,12 +70,12 @@ interface ValiInteractiveMapModalProps {
   open: boolean;
   onClose: () => void;
   tours: Tour[];
-  availabilityMap?: Record<string, { occupiedCount: number; capacity: number; available: number }>;
+  availabilityMap?: Record<
+    string,
+    { occupiedCount: number; capacity: number; available: number }
+  >;
   outfit?: ValiOutfit;
 }
-
-const VIEW_W = 560;
-const VIEW_H = 720;
 
 const FILTER_OPTIONS: Array<{ id: MapFilter; label: string; icon: typeof Compass }> = [
   { id: "all", label: "Todos", icon: Compass },
@@ -70,6 +85,34 @@ const FILTER_OPTIONS: Array<{ id: MapFilter; label: string; icon: typeof Compass
   { id: "internacional", label: "Internacional", icon: Globe },
 ];
 
+function parseTourDateSafe(raw: unknown): Date | null {
+  if (!raw) return null;
+  if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw;
+  if (typeof raw === "object" && raw !== null && "toDate" in raw) {
+    const fn = (raw as { toDate?: () => Date }).toDate;
+    if (typeof fn === "function") {
+      try {
+        const d = fn();
+        return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  if (typeof raw === "object" && raw !== null && "seconds" in raw) {
+    const secs = Number((raw as { seconds?: number }).seconds);
+    if (Number.isFinite(secs)) {
+      const d = new Date(secs * 1000);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+  }
+  if (typeof raw === "string" || typeof raw === "number") {
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
 export function ValiInteractiveMapModal({
   open,
   onClose,
@@ -78,73 +121,153 @@ export function ValiInteractiveMapModal({
   outfit = "explorer",
 }: ValiInteractiveMapModalProps) {
   const [mounted, setMounted] = useState(false);
+  const [localTours, setLocalTours] = useState<Tour[]>(tours);
+  const [isLoadingTours, setIsLoadingTours] = useState(false);
+  const [localAvailability, setLocalAvailability] = useState<
+    Record<string, { occupiedCount: number; capacity: number; available: number }>
+  >(availabilityMap || {});
   const [filter, setFilter] = useState<MapFilter>("all");
   const [activeTourId, setActiveTourId] = useState<string | null>(null);
-  const [scale, setScale] = useState(1);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [focusZoom, setFocusZoom] = useState(6);
+  const [resetSignal, setResetSignal] = useState(0);
   const [inputValue, setInputValue] = useState("");
   const [isTouring, setIsTouring] = useState(false);
   const [messages, setMessages] = useState<GuideChatMessage[]>([]);
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const welcomedForCountRef = useRef<number>(-1);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  const nodes = useMemo<MapTripNode[]>(() => {
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    return tours
+  // Keep synced with parent tours when available
+  useEffect(() => {
+    if (tours.length > 0) {
+      setLocalTours(tours);
+    }
+  }, [tours]);
+
+  useEffect(() => {
+    if (availabilityMap && Object.keys(availabilityMap).length > 0) {
+      setLocalAvailability(availabilityMap);
+    }
+  }, [availabilityMap]);
+
+  // Self-hydrate tours if Vali opened the map before R2/Firestore finished loading
+  useEffect(() => {
+    if (!open || localTours.length > 0) return;
+    let cancelled = false;
+
+    const loadFallbackTours = async () => {
+      setIsLoadingTours(true);
+      try {
+        if (isPublicCatalogConfigured()) {
+          const cached = getCachedPublicCatalogSync();
+          if (cached?.tours?.length) {
+            if (!cancelled) {
+              setLocalTours(hydrateCatalogTours(cached.tours));
+              if (cached.tripAvailability) setLocalAvailability(cached.tripAvailability);
+              setIsLoadingTours(false);
+            }
+            return;
+          }
+          const catalog = await getPublicCatalog().catch(() => null);
+          if (catalog?.tours?.length) {
+            if (!cancelled) {
+              setLocalTours(hydrateCatalogTours(catalog.tours));
+              if (catalog.tripAvailability) setLocalAvailability(catalog.tripAvailability);
+              setIsLoadingTours(false);
+            }
+            return;
+          }
+        }
+        const firestoreTours = await getAllFromCollection_client<Tour>("tours").catch(
+          () => [] as Tour[]
+        );
+        if (!cancelled && firestoreTours.length > 0) {
+          setLocalTours(firestoreTours);
+        }
+      } finally {
+        if (!cancelled) setIsLoadingTours(false);
+      }
+    };
+
+    loadFallbackTours();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, localTours.length]);
+
+  const nodes = useMemo<LeafletMapTripNode[]>(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return localTours
       .filter((t) => {
         if (!t || t.isPublic === false || (t as { isArchived?: boolean }).isArchived) return false;
-        const d = (t.date as any)?.toDate ? (t.date as any).toDate() : new Date(t.date);
-        return !Number.isNaN(d.getTime()) && d >= now;
+        const d = parseTourDateSafe(t.date);
+        return d ? d >= today : false;
+      })
+      .sort((a, b) => {
+        const da = parseTourDateSafe(a.date)?.getTime() ?? 0;
+        const db = parseTourDateSafe(b.date)?.getTime() ?? 0;
+        return da - db;
       })
       .map((tour) => ({
         tour,
         point: resolveDestinationMapPoint(tour.destination || ""),
       }))
       .map((node, idx, arr) => {
-        // Slightly fan overlapping pins so every trip stays clickable
-        const sameSpot = arr.slice(0, idx).filter(
-          (other) => Math.abs(other.point.x - node.point.x) < 10 && Math.abs(other.point.y - node.point.y) < 10
-        ).length;
+        // Slightly fan overlapping GPS markers so every trip pill remains clickable
+        const sameSpot = arr
+          .slice(0, idx)
+          .filter(
+            (other) =>
+              Math.abs(other.point.lat - node.point.lat) < 0.08 &&
+              Math.abs(other.point.lng - node.point.lng) < 0.08
+          ).length;
         if (sameSpot === 0) return node;
         const angle = (sameSpot * 137.5 * Math.PI) / 180;
-        const radius = 16 + Math.floor(sameSpot / 4) * 10;
+        const offsetDeg = 0.25 + Math.floor(sameSpot / 4) * 0.16;
         return {
           ...node,
           point: {
             ...node.point,
-            x: Math.max(36, Math.min(VIEW_W - 36, Math.round(node.point.x + Math.cos(angle) * radius))),
-            y: Math.max(36, Math.min(VIEW_H - 36, Math.round(node.point.y + Math.sin(angle) * radius))),
+            lat: Number((node.point.lat + Math.sin(angle) * offsetDeg).toFixed(4)),
+            lng: Number((node.point.lng + Math.cos(angle) * offsetDeg).toFixed(4)),
           },
         };
       });
-  }, [tours]);
+  }, [localTours]);
 
   const filteredNodes = useMemo(() => {
     if (filter === "all") return nodes;
     if (filter === "playa") return nodes.filter((n) => n.point.climate === "playa");
     if (filter === "nieve") return nodes.filter((n) => n.point.climate === "nieve");
-    if (filter === "norte") return nodes.filter((n) => n.point.region === "norte" || n.point.climate === "termas" || n.point.region === "litoral");
+    if (filter === "norte") {
+      return nodes.filter(
+        (n) =>
+          n.point.region === "norte" ||
+          n.point.climate === "termas" ||
+          n.point.region === "litoral"
+      );
+    }
     if (filter === "internacional") return nodes.filter((n) => n.point.region === "internacional");
     return nodes;
   }, [nodes, filter]);
 
   const focusNode = useCallback(
-    (node: MapTripNode, introText?: string, zoomLevel = 1.65) => {
+    (node: LeafletMapTripNode, introText?: string, zoomLevel = 7) => {
       setActiveTourId(node.tour.id);
-      setScale(zoomLevel);
-      // Center camera smoothly on the selected destination point
-      const dx = (VIEW_W / 2 - node.point.x) * zoomLevel * 0.72;
-      const dy = (VIEW_H / 2 - node.point.y) * zoomLevel * 0.72;
-      setPan({ x: dx, y: dy });
+      setFocusZoom(zoomLevel);
 
-      const depDate = (node.tour.date as any)?.toDate ? (node.tour.date as any).toDate() : new Date(node.tour.date);
-      const dateStr = !Number.isNaN(depDate.getTime())
-        ? depDate.toLocaleDateString("es-AR", { day: "numeric", month: "long", year: "numeric" })
+      const depDate = parseTourDateSafe(node.tour.date);
+      const dateStr = depDate
+        ? depDate.toLocaleDateString("es-AR", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })
         : "Próximamente";
 
       setMessages((prev) => [
@@ -154,7 +277,7 @@ export function ValiInteractiveMapModal({
           role: "vali",
           text:
             introText ||
-            `📍 ¡Acá llegamos a **${node.tour.destination}**! (${node.point.country} · Salida: ${dateStr}). Tocá el botón si querés reservar o pedime otro destino.`,
+            `📍 ¡Volamos a **${node.tour.destination}**! (${node.point.country} · Salida: ${dateStr}). Tocá el botón si querés reservar o pedime otro destino.`,
           tour: node.tour,
           point: node.point,
         },
@@ -163,60 +286,74 @@ export function ValiInteractiveMapModal({
     []
   );
 
-  // Welcome message when modal opens
+  // Welcome message when modal opens or finishes loading destinations
   useEffect(() => {
     if (!open) {
       setIsTouring(false);
+      welcomedForCountRef.current = -1;
       return;
     }
+
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-
-    const first = nodes[0];
-    setScale(1);
-    setPan({ x: 0, y: 0 });
-    setFilter("all");
-    setActiveTourId(first?.tour.id ?? null);
-    setMessages([
-      {
-        id: "map-welcome",
-        role: "vali",
-        text: first
-          ? `🗺️ ¡Bienvenidos al **Mapa Interactivo**! Tengo **${nodes.length} salidas públicas** cargadas. Tocá cualquier pin, usá los botones rápidos o escribime *"llevame a [destino]"* y yo muevo el mapa por vos.`
-          : "🗺️ ¡Bienvenidos al Mapa Interactivo! Todavía no hay salidas públicas cargadas, pero apenas se publiquen van a aparecer acá.",
-        tour: first?.tour,
-        point: first?.point,
-      },
-    ]);
-
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [open, nodes]);
+  }, [open]);
 
-  // Auto-scroll guide chat
+  useEffect(() => {
+    if (!open || isLoadingTours) return;
+    if (welcomedForCountRef.current === nodes.length) return;
+    welcomedForCountRef.current = nodes.length;
+
+    setFilter("all");
+    if (nodes.length > 0) {
+      const first = nodes[0];
+      setResetSignal((s) => s + 1);
+      setActiveTourId(first.tour.id);
+      setMessages([
+        {
+          id: "map-welcome",
+          role: "vali",
+          text: `🗺️ ¡Bienvenidos al **Mapa Interactivo**! Tengo **${nodes.length} salidas públicas** ubicadas en el mapa real. Tocá cualquier pin de precio, cambiá a **Satélite**, o escribime *"llevame a [destino]"* y vuelo hasta ahí.`,
+          tour: first.tour,
+          point: first.point,
+        },
+      ]);
+    } else {
+      setActiveTourId(null);
+      setMessages([
+        {
+          id: "map-empty",
+          role: "vali",
+          text: "🗺️ ¡Bienvenidos al Mapa Interactivo! Todavía no encontramos salidas públicas futuras cargadas. Apenas se publiquen van a aparecer ubicadas acá.",
+        },
+      ]);
+    }
+  }, [open, isLoadingTours, nodes]);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  // Guided tour mode where Vali moves the map across destinations automatically
+  // Guided auto-tour flying smoothly across real map locations
   useEffect(() => {
     if (!open || !isTouring || filteredNodes.length <= 1) return;
     const timer = window.setInterval(() => {
       const idx = filteredNodes.findIndex((n) => n.tour.id === activeTourId);
-      const next = filteredNodes[(idx + 1) % filteredNodes.length];
+      const nextIdx = (idx + 1) % filteredNodes.length;
+      const next = filteredNodes[nextIdx];
       if (next) {
         focusNode(
           next,
-          `🧭 Parada ${(idx + 1) % filteredNodes.length + 1} de ${filteredNodes.length}: **${next.tour.destination}** — ¡mirá dónde queda en el mapa!`,
-          1.55
+          `🧭 Parada ${nextIdx + 1} de ${filteredNodes.length}: **${next.tour.destination}** — ¡mirá dónde queda en el mapa real!`,
+          7
         );
       }
     }, 5200);
     return () => window.clearInterval(timer);
   }, [open, isTouring, filteredNodes, activeTourId, focusNode]);
 
-  // Close on Escape
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -228,8 +365,7 @@ export function ValiInteractiveMapModal({
 
   const handleResetView = () => {
     setIsTouring(false);
-    setScale(1);
-    setPan({ x: 0, y: 0 });
+    setResetSignal((s) => s + 1);
   };
 
   const handleNextStop = () => {
@@ -237,7 +373,7 @@ export function ValiInteractiveMapModal({
     if (filteredNodes.length === 0) return;
     const idx = filteredNodes.findIndex((n) => n.tour.id === activeTourId);
     const next = filteredNodes[(idx + 1) % filteredNodes.length];
-    if (next) focusNode(next);
+    if (next) focusNode(next, undefined, 7);
   };
 
   const handleCheapest = () => {
@@ -247,8 +383,8 @@ export function ValiInteractiveMapModal({
     if (cheapest) {
       focusNode(
         cheapest,
-        `💰 ¡El viaje más económico ahora es **${cheapest.tour.destination}**! Te acerco el mapa para que lo ubiques.`,
-        1.7
+        `💰 ¡El viaje más económico ahora es **${cheapest.tour.destination}**! Te llevo directo en el mapa.`,
+        8
       );
     }
   };
@@ -260,14 +396,14 @@ export function ValiInteractiveMapModal({
     setFilter(matchFilter);
     const target = nodes.find((n) => n.point.climate === climate);
     if (target) {
-      focusNode(target, `✨ Te muestro **${label}**: arrancamos por **${target.tour.destination}**.`, 1.65);
+      focusNode(target, `✨ Te muestro **${label}**: volamos a **${target.tour.destination}**.`, 7);
     } else {
       setMessages((prev) => [
         ...prev,
         {
           id: `vali-none-${Date.now()}`,
           role: "vali",
-          text: `Hoy no encuentro una salida con clima de **${label}** publicada, pero podés mirar los demás pines del mapa.`,
+          text: `Hoy no encuentro una salida de **${label}** publicada, pero podés mirar los demás pines del mapa.`,
         },
       ]);
     }
@@ -314,7 +450,11 @@ export function ValiInteractiveMapModal({
       handleResetView();
       setMessages((prev) => [
         ...prev,
-        { id: `vali-rst-${Date.now()}`, role: "vali", text: "🔎 ¡Listo! Te alejé el mapa para ver todos los destinos juntos." },
+        {
+          id: `vali-rst-${Date.now()}`,
+          role: "vali",
+          text: "🔎 ¡Listo! Te alejé el mapa para ver todos los destinos juntos.",
+        },
       ]);
       return;
     }
@@ -322,7 +462,11 @@ export function ValiInteractiveMapModal({
       setIsTouring(true);
       setMessages((prev) => [
         ...prev,
-        { id: `vali-tour-${Date.now()}`, role: "vali", text: "🧭 ¡Arrancamos el recorrido guiado! Voy moviendo el mapa por cada salida." },
+        {
+          id: `vali-tour-${Date.now()}`,
+          role: "vali",
+          text: "🧭 ¡Arrancamos el recorrido guiado! Voy volando por cada destino.",
+        },
       ]);
       return;
     }
@@ -340,8 +484,8 @@ export function ValiInteractiveMapModal({
       setFilter("all");
       focusNode(
         matched,
-        `🎯 ¡Encontrado! Muevo el mapa hacia **${matched.tour.destination}** (${matched.point.country}).`,
-        1.75
+        `🎯 ¡Encontrado! Te llevo en el mapa hasta **${matched.tour.destination}** (${matched.point.country}).`,
+        8
       );
     } else {
       setMessages((prev) => [
@@ -355,31 +499,7 @@ export function ValiInteractiveMapModal({
     }
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    setIsTouring(false);
-    dragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: pan.x,
-      origY: pan.y,
-    };
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
-    setPan({
-      x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
-      y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
-    });
-  };
-
-  const handlePointerUp = () => {
-    dragRef.current = null;
-  };
-
   if (!open || !mounted) return null;
-
-  const activeNode = filteredNodes.find((n) => n.tour.id === activeTourId) || nodes.find((n) => n.tour.id === activeTourId) || null;
 
   return createPortal(
     <div
@@ -391,226 +511,67 @@ export function ValiInteractiveMapModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-6xl h-[92vh] sm:h-[86vh] rounded-3xl border border-white/15 bg-background/95 shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-[1.45fr_1fr]">
-        {/* LEFT: Interactive Map Canvas */}
-        <div className="relative bg-gradient-to-b from-sky-950 via-slate-900 to-slate-950 text-white overflow-hidden min-h-[38vh] lg:min-h-0 flex flex-col">
-          {/* Top Filter Bar */}
-          <div className="relative z-20 flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-950/70 border-b border-white/10 backdrop-blur-sm">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-              {FILTER_OPTIONS.map((opt) => {
-                const Icon = opt.icon;
-                const active = filter === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setIsTouring(false);
-                      setFilter(opt.id);
-                    }}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all shrink-0",
-                      active
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "bg-white/10 text-white/80 hover:bg-white/20"
-                    )}
-                  >
-                    <Icon className="w-3 h-3" />
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="hidden sm:flex items-center gap-1 shrink-0">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-white/80 hover:text-white hover:bg-white/15"
-                onClick={() => setScale((s) => Math.min(2.4, Number((s + 0.25).toFixed(2))))}
-                aria-label="Acercar mapa"
-              >
-                <ZoomIn className="w-4 h-4" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-white/80 hover:text-white hover:bg-white/15"
-                onClick={() => setScale((s) => Math.max(0.85, Number((s - 0.25).toFixed(2))))}
-                aria-label="Alejar mapa"
-              >
-                <ZoomOut className="w-4 h-4" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-white/80 hover:text-white hover:bg-white/15"
-                onClick={handleResetView}
-                aria-label="Restablecer vista"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </Button>
-            </div>
+      <div className="relative w-full max-w-6xl h-[92vh] sm:h-[86vh] rounded-3xl border border-white/15 bg-background/95 shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-[1.5fr_1fr]">
+        {/* LEFT: Real Interactive Leaflet Map */}
+        <div className="relative flex flex-col min-h-[40vh] lg:min-h-0 overflow-hidden bg-slate-100 dark:bg-slate-900">
+          {/* Floating Filter Chips Bar */}
+          <div className="absolute top-3 left-3 right-36 sm:right-56 z-[400] flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 pointer-events-auto">
+            {FILTER_OPTIONS.map((opt) => {
+              const Icon = opt.icon;
+              const active = filter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setIsTouring(false);
+                    setFilter(opt.id);
+                    setResetSignal((s) => s + 1);
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all shrink-0 shadow-md border backdrop-blur-md",
+                    active
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-background/90 text-foreground/85 border-border/80 hover:bg-background"
+                  )}
+                >
+                  <Icon className="w-3 h-3" />
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Interactive SVG Map Surface */}
-          <div
-            className="relative flex-1 overflow-hidden cursor-grab active:cursor-grabbing select-none touch-none"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerUp}
-          >
-            <div
-              className="absolute inset-0 flex items-center justify-center transition-transform duration-700 ease-out"
-              style={{
-                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
+          <div className="flex-1 w-full h-full relative">
+            <ValiLeafletMap
+              nodes={filteredNodes}
+              activeTourId={activeTourId}
+              focusZoom={focusZoom}
+              resetSignal={resetSignal}
+              onSelectNode={(node) => {
+                setIsTouring(false);
+                focusNode(node, undefined, 8);
               }}
-            >
-              <svg
-                viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-                className="w-full h-full max-w-[540px] max-h-[680px]"
-                aria-label="Mapa regional de destinos turísticos"
-              >
-                <defs>
-                  <pattern id="ytlMapGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-                    <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(148,163,184,0.12)" strokeWidth="1" />
-                  </pattern>
-                  <radialGradient id="ytlOceanGlow" cx="50%" cy="45%" r="55%">
-                    <stop offset="0%" stopColor="rgba(56,189,248,0.16)" />
-                    <stop offset="100%" stopColor="rgba(15,23,42,0)" />
-                  </radialGradient>
-                </defs>
+            />
+          </div>
 
-                <rect width={VIEW_W} height={VIEW_H} fill="url(#ytlMapGrid)" />
-                <rect width={VIEW_W} height={VIEW_H} fill="url(#ytlOceanGlow)" />
-
-                {/* Regional context silhouettes (Chile, Bolivia/Peru, Paraguay, Brasil, Uruguay) */}
-                <path
-                  d="M150 40 L230 30 L270 95 L235 120 L185 110 L140 70 Z"
-                  fill="rgba(71,85,105,0.28)"
-                  stroke="rgba(148,163,184,0.28)"
-                  strokeWidth="1"
-                />
-                <path
-                  d="M270 40 L520 55 L535 190 L470 270 L410 250 L360 175 L295 150 L265 95 Z"
-                  fill="rgba(16,185,129,0.14)"
-                  stroke="rgba(52,211,153,0.32)"
-                  strokeWidth="1.2"
-                />
-                <path
-                  d="M155 112 L188 125 L176 285 L168 430 L176 585 L196 655 L170 660 L145 565 L140 390 L132 230 Z"
-                  fill="rgba(71,85,105,0.28)"
-                  stroke="rgba(148,163,184,0.28)"
-                  strokeWidth="1"
-                />
-                <path
-                  d="M368 272 L438 268 L442 332 L388 338 Z"
-                  fill="rgba(56,189,248,0.16)"
-                  stroke="rgba(125,211,252,0.32)"
-                  strokeWidth="1.1"
-                />
-
-                {/* Argentina Main Silhouette */}
-                <path
-                  d="M225 96 L275 102 L322 142 L390 156 L422 178 L398 205 L378 242 L368 292 L382 325 L368 358 L352 384 L318 398 L296 426 L312 468 L286 520 L268 575 L242 622 L272 658 L254 682 L212 652 L192 605 L186 530 L172 455 L178 380 L166 305 L176 232 L195 162 Z"
-                  fill="rgba(30,58,138,0.45)"
-                  stroke="rgba(96,165,250,0.68)"
-                  strokeWidth="2"
-                  strokeLinejoin="round"
-                />
-
-                {/* Region labels */}
-                <text x="275" y="138" fill="rgba(226,232,240,0.4)" fontSize="10" fontWeight="700" textAnchor="middle" letterSpacing="2">NORTE</text>
-                <text x="275" y="295" fill="rgba(226,232,240,0.4)" fontSize="10" fontWeight="700" textAnchor="middle" letterSpacing="2">CENTRO</text>
-                <text x="235" y="510" fill="rgba(226,232,240,0.4)" fontSize="10" fontWeight="700" textAnchor="middle" letterSpacing="2">PATAGONIA</text>
-                <text x="455" y="155" fill="rgba(110,231,183,0.45)" fontSize="10" fontWeight="700" textAnchor="middle" letterSpacing="2">BRASIL</text>
-                <text x="415" y="308" fill="rgba(125,211,252,0.5)" fontSize="8" fontWeight="700" textAnchor="middle" letterSpacing="1">URUGUAY</text>
-
-                {/* Active Route Line from Santa Fe/Rosario hub to active pin */}
-                {activeNode && (
-                  <path
-                    d={`M 325 278 Q ${(325 + activeNode.point.x) / 2} ${Math.min(278, activeNode.point.y) - 45} ${activeNode.point.x} ${activeNode.point.y}`}
-                    fill="none"
-                    stroke="#38bdf8"
-                    strokeWidth="2.5"
-                    strokeDasharray="6 6"
-                    opacity="0.85"
-                  />
-                )}
-
-                {/* Origin Hub */}
-                <g transform="translate(325, 278)">
-                  <circle r="5" fill="#94a3b8" stroke="#0f172a" strokeWidth="1.5" />
-                  <text y="-9" textAnchor="middle" fontSize="8" fill="rgba(226,232,240,0.65)" fontWeight="600">Salida</text>
-                </g>
-
-                {/* Tour Destination Pins */}
-                {filteredNodes.map((node) => {
-                  const isActive = node.tour.id === activeTourId;
-                  const pinColor =
-                    node.point.climate === "nieve"
-                      ? "#38bdf8"
-                      : node.point.climate === "playa"
-                        ? "#f59e0b"
-                        : node.point.climate === "termas"
-                          ? "#a78bfa"
-                          : "#10b981";
-                  return (
-                    <g
-                      key={node.tour.id}
-                      transform={`translate(${node.point.x}, ${node.point.y})`}
-                      className="cursor-pointer"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsTouring(false);
-                        focusNode(node);
-                      }}
-                    >
-                      {isActive && (
-                        <circle r="20" fill={pinColor} opacity="0.22">
-                          <animate attributeName="r" values="10;24;10" dur="1.8s" repeatCount="indefinite" />
-                          <animate attributeName="opacity" values="0.35;0.05;0.35" dur="1.8s" repeatCount="indefinite" />
-                        </circle>
-                      )}
-                      <circle
-                        r={isActive ? 9 : 6.5}
-                        fill={pinColor}
-                        stroke="#ffffff"
-                        strokeWidth={isActive ? 2.5 : 1.5}
-                      />
-                      <text
-                        y={isActive ? -14 : 17}
-                        textAnchor="middle"
-                        fontSize={isActive ? 11 : 9}
-                        fontWeight={isActive ? 800 : 600}
-                        fill="#f8fafc"
-                        stroke="rgba(2,6,23,0.85)"
-                        strokeWidth="3"
-                        paintOrder="stroke"
-                      >
-                        {node.point.label}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-            </div>
-
-            {/* Bottom status pill */}
-            <div className="pointer-events-none absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between gap-2 text-[11px] text-white/75">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/75 border border-white/10 px-3 py-1 backdrop-blur-sm">
-                <Sparkles className="w-3 h-3 text-sky-400" />
-                {filteredNodes.length} {filteredNodes.length === 1 ? "destino visible" : "destinos visibles"}
-                {isTouring ? " · Recorrido automático activo" : ""}
-              </span>
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-slate-950/75 border border-white/10 px-3 py-1 backdrop-blur-sm">
-                Arrastrá o tocá un pin
-              </span>
-            </div>
+          {/* Bottom status pill */}
+          <div className="pointer-events-none absolute bottom-3 left-3 z-[400] flex items-center gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-background/90 text-foreground border border-border/80 px-3 py-1 backdrop-blur-md shadow-md font-medium">
+              {isLoadingTours ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin text-primary" />
+                  Buscando salidas...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3 h-3 text-primary" />
+                  {filteredNodes.length}{" "}
+                  {filteredNodes.length === 1 ? "destino visible" : "destinos visibles"}
+                  {isTouring ? " · Recorrido activo" : ""}
+                </>
+              )}
+            </span>
           </div>
         </div>
 
@@ -627,7 +588,9 @@ export function ValiInteractiveMapModal({
                   Vali · Guía de Mapa
                 </h2>
                 <p className="text-[11px] text-muted-foreground truncate">
-                  {isTouring ? "Moviendo el mapa por vos..." : "Tocá un destino o pedime que lo mueva"}
+                  {isTouring
+                    ? "Volando por cada destino..."
+                    : "Tocá un pin o pedime que vuele a un lugar"}
                 </p>
               </div>
             </div>
@@ -679,10 +642,14 @@ export function ValiInteractiveMapModal({
           <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3 min-h-0">
             {messages.map((msg) => {
               const isUser = msg.role === "user";
-              const avail = msg.tour ? availabilityMap?.[msg.tour.id] : undefined;
+              const avail = msg.tour ? localAvailability[msg.tour.id] : undefined;
               const urgency = msg.tour ? computeTourUrgencyBadges(msg.tour, avail) : [];
-              const savings = msg.tour ? calculateTripSavingsPlan(msg.tour.price, msg.tour.date, msg.tour.currency) : null;
+              const savings = msg.tour
+                ? calculateTripSavingsPlan(msg.tour.price, msg.tour.date, msg.tour.currency)
+                : null;
               const currencySymbol = msg.tour?.currency === "USD" ? "U$S" : "$";
+              const depDate = msg.tour ? parseTourDateSafe(msg.tour.date) : null;
+
               return (
                 <div
                   key={msg.id}
@@ -710,16 +677,19 @@ export function ValiInteractiveMapModal({
                           </p>
                           <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1 mt-0.5">
                             <Calendar className="w-3 h-3 text-primary" />
-                            {new Date(msg.tour.date).toLocaleDateString("es-AR", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
+                            {depDate
+                              ? depDate.toLocaleDateString("es-AR", {
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                })
+                              : "Próximamente"}
                             {msg.point && ` · ${msg.point.country}`}
                           </p>
                         </div>
                         <span className="text-sm font-extrabold tabular-nums text-foreground shrink-0">
-                          {currencySymbol}{(msg.tour.price || 0).toLocaleString("es-AR")}
+                          {currencySymbol}
+                          {(msg.tour.price || 0).toLocaleString("es-AR")}
                         </span>
                       </div>
 
@@ -750,7 +720,12 @@ export function ValiInteractiveMapModal({
                         </p>
                       )}
 
-                      <Button asChild size="sm" className="w-full rounded-xl h-8 text-xs font-semibold gap-1.5" onClick={onClose}>
+                      <Button
+                        asChild
+                        size="sm"
+                        className="w-full rounded-xl h-8 text-xs font-semibold gap-1.5"
+                        onClick={onClose}
+                      >
                         <Link href={`/booking/${msg.tour.id}`} prefetch={false}>
                           Reservar este viaje
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -765,14 +740,22 @@ export function ValiInteractiveMapModal({
           </div>
 
           {/* Input */}
-          <form onSubmit={handleChatSubmit} className="p-3 border-t border-border bg-muted/20 flex items-center gap-2">
+          <form
+            onSubmit={handleChatSubmit}
+            className="p-3 border-t border-border bg-muted/20 flex items-center gap-2"
+          >
             <Input
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               placeholder='Ej: "llevame a Mendoza", "nieve", "más barato"...'
               className="rounded-xl text-xs sm:text-sm h-9"
             />
-            <Button type="submit" size="icon" className="rounded-xl h-9 w-9 shrink-0" aria-label="Enviar al mapa">
+            <Button
+              type="submit"
+              size="icon"
+              className="rounded-xl h-9 w-9 shrink-0"
+              aria-label="Enviar al mapa"
+            >
               <Send className="w-4 h-4" />
             </Button>
           </form>

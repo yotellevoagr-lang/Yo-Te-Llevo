@@ -112,14 +112,20 @@ test("resolveDestinationMapPoint maps known destinations and falls back safely",
   const brc = resolveDestinationMapPoint("Bariloche Invierno 2027");
   assert.equal(brc.region, "patagonia");
   assert.equal(brc.climate, "nieve");
+  assert.ok(brc.lat < -40 && brc.lat > -42);
+  assert.ok(brc.lng < -70 && brc.lng > -72);
 
   const bra = resolveDestinationMapPoint("Balneario Camboriú Bus");
   assert.equal(bra.region, "internacional");
   assert.equal(bra.climate, "playa");
+  assert.ok(bra.lat < -25 && bra.lat > -29);
+  assert.ok(bra.lng < -47 && bra.lng > -50);
 
   const custom = resolveDestinationMapPoint("Pueblo Mágico XYZ");
   assert.ok(custom.x >= 40 && custom.x <= 520);
   assert.ok(custom.y >= 45 && custom.y <= 680);
+  assert.ok(custom.lat >= -56 && custom.lat <= -10);
+  assert.ok(custom.lng >= -76 && custom.lng <= -34);
 });
 
 test("secret achievements progress unlocks stamp at threshold", () => {
