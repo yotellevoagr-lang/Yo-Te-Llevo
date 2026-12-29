@@ -189,6 +189,26 @@ const VALI_ANIMATION_ACTIONS: ReadonlyArray<{
   { id: "rocket", label: "Cohete", emoji: "🚀", mood: "rocket_boost", bubble: "¡3… 2… 1… DESPEGUE!" },
   { id: "meditate", label: "Meditar", emoji: "🧘", mood: "meditate", bubble: "Ommm… modo relax total" },
   { id: "sneeze", label: "Estornudar", emoji: "🤧", mood: "sneeze", bubble: "¡ACHÍS! Polvo de la Ruta 40" },
+  { id: "tango", label: "Tango", emoji: "🌹", mood: "tango_spin", bubble: "¡Un firulete de tango porteño!" },
+  { id: "surfing", label: "Surf", emoji: "🏄", mood: "surfing", bubble: "¡Surfeando olas en la playa!" },
+  { id: "skiing", label: "Esquí", emoji: "⛷️", mood: "skiing", bubble: "¡Bajando por la nieve a full!" },
+  { id: "paper_plane", label: "Avioncito", emoji: "✈️", mood: "paper_plane", bubble: "¡Avioncito directo a tus vacaciones!" },
+  { id: "map_check", label: "Mapa", emoji: "🗺️", mood: "map_check", bubble: "A ver… por acá queda la aventura" },
+  { id: "salute", label: "Capitán", emoji: "🫡", mood: "salute", bubble: "¡A sus órdenes, viajero!" },
+  { id: "rofl", label: "Carcajada", emoji: "🤣", mood: "rofl", bubble: "¡JAJAJA no puedo parar de reír!" },
+  { id: "yawn", label: "Bostezo", emoji: "🥱", mood: "yawn", bubble: "¡Uaaah! Un siestón en el micro…" },
+  { id: "jump_scare", label: "Susto", emoji: "😱", mood: "jump_scare", bubble: "¡Ay! ¡Qué susto me pegaste!" },
+  { id: "pout", label: "Puchero", emoji: "😤", mood: "pout", bubble: "¡Hmph! Quiero ir de viaje ya" },
+  { id: "applause", label: "Aplausos", emoji: "👏", mood: "applause", bubble: "¡Bravo, bravo! ¡Excelente elección!" },
+  { id: "hiccup", label: "Hipo", emoji: "😲", mood: "hiccup", bubble: "¡Hip! Perdón… ¡hip!" },
+  { id: "umbrella", label: "Paraguas", emoji: "☂️", mood: "umbrella_rain", bubble: "¡Que llueva, yo tengo paraguas!" },
+  { id: "magic", label: "Magia", emoji: "🪄", mood: "magic_trick", bubble: "¡Abracadabra… viaje barato!" },
+  { id: "ninja", label: "Ninja", emoji: "🥷", mood: "ninja_poof", bubble: "¡Puf! Modo ninja viajero" },
+  { id: "skateboard", label: "Skate", emoji: "🛹", mood: "skateboard", bubble: "¡Ollie sobre la valija!" },
+  { id: "bubbles", label: "Burbujas", emoji: "🫧", mood: "bubbles", bubble: "¡Burbujas por todos lados!" },
+  { id: "dj_beat", label: "DJ", emoji: "🎧", mood: "dj_beat", bubble: "¡Subí la música del viaje!" },
+  { id: "low_battery", label: "Sin pilas", emoji: "🪫", mood: "low_battery", bubble: "Batería al 5%… necesito vacaciones" },
+  { id: "paparazzi", label: "Paparazzi", emoji: "📷", mood: "paparazzi", bubble: "¡Foto pal Instagram! *¡Flash!*" },
   { id: "tornado", label: "Tornado", emoji: "🌪️", mood: "tornado", bubble: "¡Tornado de ropa!", special: "tornado" },
   { id: "hide", label: "Esconderse", emoji: "🫣", mood: "hiding", bubble: "¡Me escondo atrás de algo!", special: "hide" },
   { id: "heist", label: "Robar letras", emoji: "🤫", mood: "sneaking", bubble: "¡Shhh! Voy por el título…", special: "heist" },
@@ -3192,6 +3212,26 @@ export function ValiCompanion() {
     activeMood === "rocket_boost" ||
     activeMood === "meditate" ||
     activeMood === "sneeze" ||
+    activeMood === "tango_spin" ||
+    activeMood === "surfing" ||
+    activeMood === "skiing" ||
+    activeMood === "paper_plane" ||
+    activeMood === "map_check" ||
+    activeMood === "salute" ||
+    activeMood === "rofl" ||
+    activeMood === "yawn" ||
+    activeMood === "jump_scare" ||
+    activeMood === "pout" ||
+    activeMood === "applause" ||
+    activeMood === "hiccup" ||
+    activeMood === "umbrella_rain" ||
+    activeMood === "magic_trick" ||
+    activeMood === "ninja_poof" ||
+    activeMood === "skateboard" ||
+    activeMood === "bubbles" ||
+    activeMood === "dj_beat" ||
+    activeMood === "low_battery" ||
+    activeMood === "paparazzi" ||
     activeMood === "dancing";
 
   const currentMood = isTornado

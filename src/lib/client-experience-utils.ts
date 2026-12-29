@@ -38,7 +38,27 @@ export type ValiMood =
   | 'parachute'
   | 'rocket_boost'
   | 'meditate'
-  | 'sneeze';
+  | 'sneeze'
+  | 'tango_spin'
+  | 'surfing'
+  | 'skiing'
+  | 'paper_plane'
+  | 'map_check'
+  | 'salute'
+  | 'rofl'
+  | 'yawn'
+  | 'jump_scare'
+  | 'pout'
+  | 'applause'
+  | 'hiccup'
+  | 'umbrella_rain'
+  | 'magic_trick'
+  | 'ninja_poof'
+  | 'skateboard'
+  | 'bubbles'
+  | 'dj_beat'
+  | 'low_battery'
+  | 'paparazzi';
 
 export type ValiOutfit =
   | 'default'

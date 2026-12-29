@@ -117,6 +117,26 @@ export const ValiMascotSvg = React.memo(function ValiMascotSvg({
   const isRocket = !isPrivacy && !isSleeping && mood === "rocket_boost";
   const isMeditate = !isPrivacy && !isSleeping && mood === "meditate";
   const isSneeze = !isPrivacy && !isSleeping && mood === "sneeze";
+  const isTango = !isPrivacy && !isSleeping && mood === "tango_spin";
+  const isSurfing = !isPrivacy && !isSleeping && mood === "surfing";
+  const isSkiing = !isPrivacy && !isSleeping && mood === "skiing";
+  const isPaperPlane = !isPrivacy && !isSleeping && mood === "paper_plane";
+  const isMapCheck = !isPrivacy && !isSleeping && mood === "map_check";
+  const isSalute = !isPrivacy && !isSleeping && mood === "salute";
+  const isRofl = !isPrivacy && !isSleeping && mood === "rofl";
+  const isYawn = !isPrivacy && !isSleeping && mood === "yawn";
+  const isJumpScare = !isPrivacy && !isSleeping && mood === "jump_scare";
+  const isPout = !isPrivacy && !isSleeping && mood === "pout";
+  const isApplause = !isPrivacy && !isSleeping && mood === "applause";
+  const isHiccup = !isPrivacy && !isSleeping && mood === "hiccup";
+  const isUmbrella = !isPrivacy && !isSleeping && mood === "umbrella_rain";
+  const isMagic = !isPrivacy && !isSleeping && mood === "magic_trick";
+  const isNinja = !isPrivacy && !isSleeping && mood === "ninja_poof";
+  const isSkateboard = !isPrivacy && !isSleeping && mood === "skateboard";
+  const isBubbles = !isPrivacy && !isSleeping && mood === "bubbles";
+  const isDj = !isPrivacy && !isSleeping && mood === "dj_beat";
+  const isLowBattery = !isPrivacy && !isSleeping && mood === "low_battery";
+  const isPaparazzi = !isPrivacy && !isSleeping && mood === "paparazzi";
   const isCelebrating =
     !isPrivacy &&
     !isDizzy &&
@@ -131,7 +151,11 @@ export const ValiMascotSvg = React.memo(function ValiMascotSvg({
       isProud ||
       isConfetti ||
       isGuitar ||
-      isSelfie);
+      isSelfie ||
+      isApplause ||
+      isRofl ||
+      isDj ||
+      isMagic);
   const isWaving = !isPrivacy && !isDizzy && !isSleeping && mood === "waving";
   const isRolling = !isPrivacy && !isSleeping && (mood === "rolling" || speedRatio > 0.22);
 
@@ -337,6 +361,26 @@ export const ValiMascotSvg = React.memo(function ValiMascotSvg({
           isRocket && "ytl-vali-rocket",
           isMeditate && "ytl-vali-meditate",
           isSneeze && "ytl-vali-sneeze",
+          isTango && "ytl-vali-tango",
+          isSurfing && "ytl-vali-surfing",
+          isSkiing && "ytl-vali-skiing",
+          isPaperPlane && "ytl-vali-paper-plane",
+          isMapCheck && "ytl-vali-map-check",
+          isSalute && "ytl-vali-salute",
+          isRofl && "ytl-vali-rofl",
+          isYawn && "ytl-vali-yawn",
+          isJumpScare && "ytl-vali-jump-scare",
+          isPout && "ytl-vali-pout",
+          isApplause && "ytl-vali-applause",
+          isHiccup && "ytl-vali-hiccup",
+          isUmbrella && "ytl-vali-umbrella",
+          isMagic && "ytl-vali-magic",
+          isNinja && "ytl-vali-ninja",
+          isSkateboard && "ytl-vali-skateboard",
+          isBubbles && "ytl-vali-bubbles",
+          isDj && "ytl-vali-dj",
+          isLowBattery && "ytl-vali-low-battery",
+          isPaparazzi && "ytl-vali-paparazzi",
           shake && "ytl-vali-shake",
           hop && "ytl-vali-hop"
         )}
@@ -1463,6 +1507,154 @@ export const ValiMascotSvg = React.memo(function ValiMascotSvg({
                   fill="#f43f5e"
                 />
               )}
+            </g>
+          )}
+
+          {/* 20 NEW STUDIO ANIMATION PROPS */}
+          {isTango && (
+            <g transform="translate(96 58)">
+              <path d="M0 10 L14 2" stroke="#16a34a" strokeWidth="2.5" strokeLinecap="round" />
+              <circle cx="15" cy="1" r="6" fill="#e11d48" />
+              <circle cx="13" cy="-1" r="2.2" fill="#fda4af" />
+            </g>
+          )}
+          {isSurfing && (
+            <g>
+              <ellipse cx="70" cy="128" rx="46" ry="7" fill="#06b6d4" stroke="#0e7490" strokeWidth="2" />
+              <path d="M26 128 Q48 122 70 128 Q92 122 114 128" stroke="#ecfeff" strokeWidth="2" fill="none" />
+              <path d="M14 134 Q30 126 46 134 Q62 126 78 134 Q94 126 110 134 Q120 129 128 134" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" fill="none" />
+            </g>
+          )}
+          {isSkiing && (
+            <g>
+              <rect x="40" y="56" width="60" height="16" rx="8" fill="#0ea5e9" opacity="0.82" stroke="#0f172a" strokeWidth="2" />
+              <line x1="20" y1="126" x2="54" y2="128" stroke="#f43f5e" strokeWidth="4" strokeLinecap="round" />
+              <line x1="86" y1="128" x2="120" y2="126" stroke="#f43f5e" strokeWidth="4" strokeLinecap="round" />
+              <circle cx="18" cy="112" r="3" fill="#e0f2fe" />
+              <circle cx="122" cy="108" r="3.5" fill="#ffffff" />
+            </g>
+          )}
+          {isPaperPlane && (
+            <g transform="translate(96 14) rotate(-14)">
+              <polygon points="0,12 28,0 14,22 10,14" fill="#f8fafc" stroke="#475569" strokeWidth="1.5" strokeLinejoin="round" />
+              <path d="M-24 22 Q-8 14 2 12" stroke="#94a3b8" strokeWidth="1.8" strokeDasharray="3 3" fill="none" />
+            </g>
+          )}
+          {isMapCheck && (
+            <g transform="translate(36 86)">
+              <polygon points="0,6 22,0 44,6 66,0 66,30 44,36 22,30 0,36" fill="#fef3c7" stroke="#92400e" strokeWidth="2" strokeLinejoin="round" />
+              <path d="M22 0 V30 M44 6 V36" stroke="#d97706" strokeWidth="1.5" />
+              <path d="M12 18 Q30 10 52 22" stroke="#ef4444" strokeWidth="2" strokeDasharray="3 2" fill="none" />
+              <circle cx="52" cy="22" r="2.8" fill="#ef4444" />
+            </g>
+          )}
+          {isSalute && (
+            <g transform="translate(106 20)" className="ytl-vali-spark">
+              <path d="M0 10 L4 0 L8 10 L18 10 L10 16 L13 26 L4 20 L-5 26 L-2 16 L-10 10 Z" fill="#fbbf24" transform="scale(0.65)" />
+            </g>
+          )}
+          {isRofl && (
+            <g fill="#38bdf8">
+              <ellipse cx="32" cy="70" rx="5" ry="3" transform="rotate(-24 32 70)" />
+              <ellipse cx="108" cy="70" rx="5" ry="3" transform="rotate(24 108 70)" />
+              <text x="14" y="34" fontSize="13" fontWeight="900" fill="#f43f5e">HA</text>
+              <text x="104" y="28" fontSize="13" fontWeight="900" fill="#fbbf24">JA</text>
+            </g>
+          )}
+          {isYawn && (
+            <g>
+              <ellipse cx="70" cy="84" rx="10" ry="12" fill="#9f1239" stroke="#0f172a" strokeWidth="2" />
+              <text x="104" y="30" fontSize="14" fontWeight="700" fill="#94a3b8">z</text>
+              <text x="114" y="20" fontSize="11" fontWeight="700" fill="#cbd5e1">z</text>
+            </g>
+          )}
+          {isJumpScare && (
+            <g fill="#ef4444" fontWeight="900" fontSize="22">
+              <text x="58" y="22">!?</text>
+            </g>
+          )}
+          {isPout && (
+            <g fill="#fb7185" opacity="0.72">
+              <circle cx="42" cy="80" r="8" />
+              <circle cx="98" cy="80" r="8" />
+              <path d="M58 84 Q70 78 82 84" stroke="#881337" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+            </g>
+          )}
+          {isApplause && (
+            <g className="ytl-vali-spark" fill="#fbbf24">
+              <path d="M22 36L24 41L29 43L24 45L22 50L20 45L15 43L20 41Z" />
+              <path d="M118 34L120 39L125 41L120 43L118 48L116 43L111 41L116 39Z" />
+              <path d="M70 8L72 13L77 15L72 17L70 22L68 17L63 15L68 13Z" />
+            </g>
+          )}
+          {isHiccup && (
+            <g>
+              <rect x="92" y="18" width="38" height="20" rx="8" fill="#ffffff" stroke="#f43f5e" strokeWidth="2" />
+              <text x="100" y="32" fontSize="10" fontWeight="800" fill="#e11d48">¡HIP!</text>
+            </g>
+          )}
+          {isUmbrella && (
+            <g>
+              <path d="M70 10 C38 10 20 26 18 40 Q31 34 44 40 Q57 34 70 40 Q83 34 96 40 Q109 34 122 40 C120 26 102 10 70 10 Z" fill="#ec4899" stroke="#831843" strokeWidth="2" />
+              <line x1="70" y1="10" x2="70" y2="54" stroke="#831843" strokeWidth="3" strokeLinecap="round" />
+              <line x1="22" y1="54" x2="18" y2="66" stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" />
+              <line x1="118" y1="52" x2="114" y2="64" stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" />
+              <line x1="126" y1="74" x2="122" y2="86" stroke="#7dd3fc" strokeWidth="2" strokeLinecap="round" />
+            </g>
+          )}
+          {isMagic && (
+            <g>
+              <line x1="98" y1="86" x2="122" y2="42" stroke="#1e293b" strokeWidth="4" strokeLinecap="round" />
+              <line x1="116" y1="53" x2="122" y2="42" stroke="#f8fafc" strokeWidth="4" strokeLinecap="round" />
+              <path d="M122 24L124.5 31L131.5 33.5L124.5 36L122 43L119.5 36L112.5 33.5L119.5 31Z" fill="#fde047" />
+              <circle cx="24" cy="36" r="4" fill="#c084fc" opacity="0.8" />
+              <circle cx="106" cy="24" r="3" fill="#38bdf8" opacity="0.9" />
+            </g>
+          )}
+          {isNinja && (
+            <g>
+              <circle cx="26" cy="96" r="14" fill="#cbd5e1" opacity="0.72" />
+              <circle cx="114" cy="94" r="12" fill="#e2e8f0" opacity="0.68" />
+              <rect x="34" y="48" width="72" height="10" rx="5" fill="#1e293b" />
+              <path d="M104 52 L126 44 L120 56 Z" fill="#ef4444" />
+            </g>
+          )}
+          {isSkateboard && (
+            <g>
+              <rect x="24" y="122" width="92" height="9" rx="4.5" fill="#7c3aed" stroke="#4c1d95" strokeWidth="1.8" />
+              <circle cx="42" cy="134" r="5" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.5" />
+              <circle cx="98" cy="134" r="5" fill="#fbbf24" stroke="#0f172a" strokeWidth="1.5" />
+            </g>
+          )}
+          {isBubbles && (
+            <g fill="none" strokeWidth="1.8">
+              <circle cx="24" cy="40" r="8" stroke="#38bdf8" fill="#e0f2fe" fillOpacity="0.45" />
+              <circle cx="116" cy="30" r="10" stroke="#c084fc" fill="#f3e8ff" fillOpacity="0.45" />
+              <circle cx="104" cy="14" r="5" stroke="#f472b6" fill="#fce7f3" fillOpacity="0.5" />
+              <circle cx="18" cy="20" r="4" stroke="#2dd4bf" fill="#ccfbf1" fillOpacity="0.5" />
+            </g>
+          )}
+          {isDj && (
+            <g>
+              <path d="M32 62 C32 28 108 28 108 62" stroke="#1e293b" strokeWidth="6" fill="none" strokeLinecap="round" />
+              <rect x="22" y="54" width="14" height="24" rx="7" fill="#ec4899" stroke="#1e293b" strokeWidth="2" />
+              <rect x="104" y="54" width="14" height="24" rx="7" fill="#ec4899" stroke="#1e293b" strokeWidth="2" />
+              <text x="114" y="28" fontSize="15" fontWeight="800" fill="#8b5cf6">♫</text>
+              <text x="12" y="32" fontSize="14" fontWeight="800" fill="#06b6d4">♪</text>
+            </g>
+          )}
+          {isLowBattery && (
+            <g transform="translate(52 14)">
+              <rect x="0" y="0" width="32" height="16" rx="3" fill="#0f172a" stroke="#475569" strokeWidth="2" />
+              <rect x="32" y="5" width="4" height="6" rx="1" fill="#475569" />
+              <rect x="3" y="3" width="6" height="10" rx="1" fill="#ef4444" />
+            </g>
+          )}
+          {isPaparazzi && (
+            <g transform="translate(92 64)">
+              <rect x="0" y="4" width="30" height="20" rx="5" fill="#1e293b" stroke="#0f172a" strokeWidth="1.5" />
+              <circle cx="15" cy="14" r="6" fill="#38bdf8" stroke="#e2e8f0" strokeWidth="1.8" />
+              <polygon points="26,-8 30,2 40,4 30,8 28,18 22,8 12,6 22,2" fill="#fef08a" opacity="0.95" />
             </g>
           )}
         </g>

@@ -5,6 +5,13 @@ import {
   pickValiJoke,
   resolveValiMegaBrainReply,
 } from './vali-brain-utils';
+import {
+  detectGibberishOrNoise,
+  normalizeArgentineSlang,
+  rememberValiDestination,
+  resolveValiNeuralBrainReply,
+  tryEvaluateMathExpression,
+} from './vali-neural-brain';
 
 export interface ValiQuickOption {
   id: string;
@@ -280,11 +287,33 @@ export function resolveValiProgrammedReply(input: {
   );
 
   const rawQ = normalizeText(query);
-  const q = normalizeArgentineTravelQuery(query);
+  const slangNormalized = normalizeArgentineSlang(query);
+  const q = normalizeArgentineTravelQuery(slangNormalized || query);
   const menuOptions = getDefaultValiMenuOptions(flows);
   const noticePrefix = aiFallbackNotice
     ? '*(Modo bot guiado activo)* '
     : '';
+
+  if (!rawQ.startsWith('quiz_')) {
+    const mathReply = tryEvaluateMathExpression(query);
+    if (mathReply) {
+      return {
+        mode: 'bot',
+        mood: mathReply.mood,
+        message: `${noticePrefix}${mathReply.message}`,
+        quickOptions: menuOptions,
+      };
+    }
+    const noiseReply = detectGibberishOrNoise(query, surpriseSeed);
+    if (noiseReply) {
+      return {
+        mode: 'bot',
+        mood: noiseReply.mood,
+        message: `${noticePrefix}${noiseReply.message}`,
+        quickOptions: noiseReply.quickOptions || menuOptions,
+      };
+    }
+  }
 
   // 0. Interactive 3-step Quiz Viajero
   if (rawQ.startsWith('quiz_result:')) {
@@ -612,6 +641,9 @@ export function resolveValiProgrammedReply(input: {
       .slice(0, 3);
 
     if (matchedTours.length > 0) {
+      if (matchedTours[0]?.destination) {
+        rememberValiDestination(matchedTours[0].destination);
+      }
       return {
         mode: 'bot',
         mood: 'celebrating',
@@ -664,16 +696,27 @@ export function resolveValiProgrammedReply(input: {
     };
   }
 
-  // 11. Friendly guided bot catch-all
+  // 11. Local Mini-IA Neural Brain (trigram cosine similarity + spreading activation + memory + creative fallback)
+  const neuralReply = resolveValiNeuralBrainReply({
+    query,
+    normalizedQuery: q,
+    tours,
+    userName: userContext?.name,
+    seed: surpriseSeed,
+  });
   return {
     mode: 'bot',
-    mood: 'curious',
-    message: `${noticePrefix}¡Buena pregunta! Para ayudarte más rápido en este momento, elegí una de estas opciones o escribinos directo por WhatsApp y un asesor te responde enseguida.`,
-    links: [
-      { text: 'Ver próximos viajes', url: '/tours', icon: 'map' },
-      ...buildContactLinksFromSettings(settings).slice(0, 1),
-    ],
-    quickOptions: menuOptions,
+    mood: neuralReply.mood,
+    message: `${noticePrefix}${neuralReply.message}`,
+    tours: neuralReply.tours,
+    links:
+      neuralReply.topicId === 'smart_fallback'
+        ? [
+            { text: 'Ver próximos viajes', url: '/tours', icon: 'map' },
+            ...buildContactLinksFromSettings(settings).slice(0, 1),
+          ]
+        : undefined,
+    quickOptions: neuralReply.quickOptions || menuOptions,
   };
 }
 
