@@ -6,6 +6,11 @@ import {
 import { isClientFacingRoute, type ValiMood } from "./client-experience-utils";
 import type { GeneralSettings, Reservation, Tour } from "./types";
 import type { ValiLinkItem, ValiProgrammedResponse, ValiQuickOption } from "./vali-bot-utils";
+import {
+  VALI_CONVERSATIONAL_TOPIC_IDS,
+  detectBestTopicMatch,
+  resolveValiTopicReplyById,
+} from "./vali-neural-brain";
 
 export type ValiPanelContext = "client" | "admin" | "employee";
 
@@ -836,7 +841,20 @@ export function resolveValiStaffProgrammedReply(input: {
       };
     }
 
-    // 9. Greeting or catch-all for Admin
+    // 9. Natural conversational match (e.g. "cómo estás?", thanks, affirmations, tiredness, bye)
+    const adminSocial = detectBestTopicMatch(query);
+    if (adminSocial && VALI_CONVERSATIONAL_TOPIC_IDS.has(adminSocial.topicId)) {
+      const socialReply = resolveValiTopicReplyById(adminSocial.topicId, Math.floor(Date.now() / 60000));
+      if (socialReply) {
+        return {
+          mode: "bot",
+          mood: socialReply.mood,
+          message: `${prefix}${socialReply.message}`,
+          quickOptions: ctx.quickOptions,
+        };
+      }
+    }
+
     if (/^(hola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey)\b/.test(q)) {
       return {
         mode: "bot",
@@ -1041,7 +1059,20 @@ export function resolveValiStaffProgrammedReply(input: {
     };
   }
 
-  // 8. Greeting or catch-all for Employee
+  // 8. Natural conversational match for Employee
+  const empSocial = detectBestTopicMatch(query);
+  if (empSocial && VALI_CONVERSATIONAL_TOPIC_IDS.has(empSocial.topicId)) {
+    const socialReply = resolveValiTopicReplyById(empSocial.topicId, Math.floor(Date.now() / 60000));
+    if (socialReply) {
+      return {
+        mode: "bot",
+        mood: socialReply.mood,
+        message: `${prefix}${socialReply.message}`,
+        quickOptions: ctx.quickOptions,
+      };
+    }
+  }
+
   if (/^(hola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey)\b/.test(q)) {
     return {
       mode: "bot",

@@ -7,20 +7,33 @@ export interface ValiNeuralQuickOption {
   query: string;
 }
 
+export type ValiConfidenceLevel = "high" | "medium" | "low";
+
 export interface ValiNeuralReply {
   message: string;
   mood: ValiMood;
   topicId: string;
   confidence: number;
+  confidenceLevel?: ValiConfidenceLevel;
+  needsClarification?: boolean;
   activatedNeurons?: string[];
   tours?: Tour[];
   quickOptions?: ValiNeuralQuickOption[];
 }
 
+export interface ValiNeuralPreferences {
+  paxCount?: number;
+  budget?: number;
+  climate?: string;
+  month?: string;
+}
+
 export interface ValiNeuralMemory {
   turns: Array<{ role: "user" | "vali"; text: string; topicId?: string }>;
   lastTopicId: string | null;
+  activeTopicLabel: string | null;
   lastDestination: string | null;
+  preferences: ValiNeuralPreferences;
   activeGame:
     | { type: "riddle"; index: number; answerTerms: string[]; answerLabel: string }
     | { type: "trivia"; index: number; answerTerms: string[]; answerLabel: string }
@@ -31,7 +44,9 @@ export interface ValiNeuralMemory {
 const DEFAULT_MEMORY: ValiNeuralMemory = {
   turns: [],
   lastTopicId: null,
+  activeTopicLabel: null,
   lastDestination: null,
+  preferences: {},
   activeGame: null,
   recentReplyKeys: [],
 };
@@ -43,7 +58,9 @@ export function getValiNeuralMemory(): ValiNeuralMemory {
 export function resetValiNeuralMemory(): void {
   DEFAULT_MEMORY.turns = [];
   DEFAULT_MEMORY.lastTopicId = null;
+  DEFAULT_MEMORY.activeTopicLabel = null;
   DEFAULT_MEMORY.lastDestination = null;
+  DEFAULT_MEMORY.preferences = {};
   DEFAULT_MEMORY.activeGame = null;
   DEFAULT_MEMORY.recentReplyKeys = [];
 }
@@ -860,7 +877,7 @@ const NEURON_NETWORK: readonly NeuronNode[] = [
   },
   {
     id: "insomnia",
-    phrases: ["no puedo dormir", "insomnio", "tengo sueno", "bostezo", "voy a dormir", "me duermo", "madrugada"],
+    phrases: ["no puedo dormir", "insomnio", "tengo sueno", "tengo mucho sueno", "mucho sueno", "que sueno", "me estoy durmiendo", "bostezo", "voy a dormir", "me duermo", "madrugada"],
     links: [{ id: "relax_vibe", weight: 0.35 }],
     mood: "yawn",
     replies: [
@@ -1073,6 +1090,306 @@ const NEURON_NETWORK: readonly NeuronNode[] = [
       "¡Gracias! 🌹 Esta valija nació con estilo propio. ¡Si tocás mi guardarropa me podés cambiar de look!",
     ],
   },
+  // --- Expanded repertoire: greetings, state, affirmations, objections, practical travel doubts & empathy ---
+  {
+    id: "how_are_you",
+    phrases: [
+      "como estas", "como andas", "todo bien", "todo tranqui", "como va", "que tal estas",
+      "como te sentis", "como te va", "anda bien", "todo piola", "que onda vali", "como venis",
+      "bien y vos", "como estas hoy", "que haces", "en que andas",
+    ],
+    links: [{ id: "greeting_time", weight: 0.25 }],
+    mood: "waving",
+    replies: [
+      "¡Re bien, gracias por preguntar! 😊 Con las rueditas aceitadas y la valija lista para una nueva aventura. ¿Y vos cómo venís hoy?",
+      "¡De diez! ✨ Siempre con energía para charlar o ayudarte a planear algo lindo. ¿Cómo estás vos?",
+      "¡Excelente, a full con los viajes y con una sonrisa enorme! 😄 Contame, ¿en qué te doy una mano hoy?",
+    ],
+  },
+  {
+    id: "greeting_time",
+    phrases: [
+      "buen dia", "buenos dias", "buenas tardes", "buenas noches", "hola vali", "hola buenas",
+      "hola", "buenas", "que tal", "hey", "saludos",
+    ],
+    links: [{ id: "how_are_you", weight: 0.25 }],
+    mood: "waving",
+    replies: [
+      "¡Hola! 👋 Qué lindo verte por acá. ¿Cómo venís hoy? Preguntame lo que necesites o charlemos un rato.",
+      "¡Buenas! 😊 Acá Vali, lista para ayudarte, tirar un chiste o buscar tu próximo viaje.",
+      "¡Holaaaa! ✨ ¿Todo bien? Contame qué tenés en mente hoy.",
+    ],
+  },
+  {
+    id: "affirmation_positive",
+    phrases: [
+      "dale", "perfecto", "genial", "buenisimo", "excelente", "me encanta", "joya",
+      "re bien", "barbaro", "copado", "de diez", "si dale", "ok", "okey", "listo", "claro", "obvio",
+    ],
+    links: [],
+    mood: "applause",
+    replies: [
+      "¡Genial! 🙌 Me encanta esa energía. ¿Seguimos con algo más o te busco alguna salida copada?",
+      "¡Buenísimo! 😄 Cuando quieras damos el siguiente paso, estoy acá.",
+      "¡De diez! ✨ Avisame cualquier cosa que necesites.",
+    ],
+  },
+  {
+    id: "hesitation_thinking",
+    phrases: [
+      "no se", "voy a pensarlo", "lo pienso", "despues te digo", "solo estoy mirando",
+      "estoy chusmeando", "tal vez", "capaz", "mas adelante", "por ahora no", "no estoy seguro",
+      "no estoy segura", "despues veo",
+    ],
+    links: [{ id: "objection_price", weight: 0.2 }],
+    mood: "helpful",
+    replies: [
+      "¡Tranqui, cero apuro! 😊 Mirá tranquilo/a todo lo que necesites. Si después te surge una duda o querés ver cuotas, acá estoy.",
+      "¡Obvio! Un viaje se elige con calma. Tip: en cada tarjeta podés ver cuánto equivale **por semana** hasta la salida para ir organizándote.",
+      "¡Re válido! Chusmeá a gusto, y si querés comparar destinos o abrir el mapa interactivo, tocá el botón **Mapa**.",
+    ],
+  },
+  {
+    id: "objection_price",
+    phrases: [
+      "esta caro", "esta muy caro", "muy caro", "no llego", "no me alcanza", "es mucha plata",
+      "sale caro", "precio alto", "algo mas barato", "algo economico", "mas barato", "sin plata",
+      "presupuesto ajustado", "mucho dinero",
+    ],
+    links: [{ id: "objection_no_card", weight: 0.35 }],
+    suggestTourFilter: "budget",
+    mood: "helpful",
+    replies: [
+      "¡Te re entiendo! 💡 Podés congelar tu lugar con una **seña del 30%** e ir pagando el resto de a poco hasta antes de salir. También tenemos escapadas de **Miniturismo** mucho más accesibles.",
+      "¡Buen punto! Si me decís *" + "somos 2 para [destino] en 6 cuotas" + "* te calculo cuánto queda por persona, por semana y de seña al instante.",
+    ],
+  },
+  {
+    id: "objection_no_card",
+    phrases: [
+      "no tengo tarjeta", "sin tarjeta", "pago en efectivo", "aceptan transferencia",
+      "mercado pago", "debito", "efectivo", "medios de pago", "como se paga", "formas de pago",
+      "puedo transferir", "cuotas sin tarjeta",
+    ],
+    links: [{ id: "objection_price", weight: 0.2 }],
+    mood: "helpful",
+    replies: [
+      "¡No pasa nada! Podés reservar y coordinar **seña por transferencia bancaria o efectivo**, y también consultar opciones habilitadas por **Mercado Pago**. ✨",
+      "¡Sin problema! Mucha gente congela lugar con **transferencia** y va cancelando el saldo en entregas antes de la fecha de salida. Si querés detalles exactos, te conecto con un asesor.",
+    ],
+  },
+  {
+    id: "objection_consult_family",
+    phrases: [
+      "consulto con mi familia", "tengo que hablar con mi pareja", "le pregunto a mi marido",
+      "le pregunto a mi esposa", "hablo con mis amigos", "tengo que avisar", "aviso a mi grupo",
+    ],
+    links: [],
+    mood: "excited",
+    replies: [
+      "¡Re bien! 😄 Si querés, decime *" + "somos 4 para [destino]" + "* y te armo el presupuesto grupal listo para mandarles al grupo de WhatsApp.",
+      "¡Obvio! Charlen tranquilos. Cuando se decidan, tocás **Reservar** o le escribís a un asesor para guardar las butacas juntas.",
+    ],
+  },
+  {
+    id: "objection_travel_alone",
+    phrases: [
+      "viajo solo", "viajo sola", "me da miedo viajar solo", "ir sola", "ir solo",
+      "primera vez viajando", "nunca viaje en grupo", "no conozco a nadie", "me da verguenza",
+    ],
+    links: [],
+    mood: "love",
+    replies: [
+      "¡Te vas a sentir como en casa! 💙 En las salidas grupales viaja un montón de gente sola y el grupo siempre tiene coordinación permanente desde que subís al micro.",
+      "¡Es el plan ideal para estrenarte! Nadie queda colgado: hay coordinador acompañando todo el viaje, actividades grupales opcionales y súper buena onda. ✨",
+    ],
+  },
+  {
+    id: "objection_trust",
+    phrases: [
+      "son confiables", "es seguro", "es estafa", "me dan seguridad", "tienen oficina",
+      "donde estan", "agencia habilitada", "quienes son", "experiencias", "resenas",
+    ],
+    links: [],
+    mood: "salute",
+    replies: [
+      "¡Totalmente! Somos **YO TE LLEVO**, con salidas grupales reales, coordinación en destino, comprobantes y atención directa por WhatsApp y en nuestra sección **Contacto**. 🛡️",
+      "¡Me encanta que preguntes eso! Podés ver fotos reales de viajeros en **Comunidad**, contactarnos por nuestras redes oficiales o hablar en vivo con un asesor del equipo.",
+    ],
+  },
+  {
+    id: "objection_weather_cancel",
+    phrases: [
+      "que pasa si llueve", "si se suspende", "cancelacion", "puedo cancelar",
+      "reprogramar", "cambiar de fecha", "devolucion", "si no puedo viajar", "me enfermo",
+    ],
+    links: [],
+    mood: "umbrella_rain",
+    replies: [
+      "¡Buena pregunta! ☔ En salidas de día/miniturismo, si el clima impide operar con seguridad se reprograma según las condiciones del viaje. Para cambios o cancelaciones, revisá las condiciones de cada salida o hablalo con un asesor.",
+      "Cada viaje detalla su política de cambios y cancelación en su página de reserva. Si te surgió un imprevisto puntual, tocá **Asesor** así te ayudan rápido.",
+    ],
+  },
+  {
+    id: "objection_short_time",
+    phrases: [
+      "no tengo dias", "no tengo vacaciones", "poco tiempo", "algo corto", "escapada de finde",
+      "fin de semana", "ida y vuelta", "un solo dia", "miniturismo",
+    ],
+    links: [],
+    mood: "excited",
+    replies: [
+      "¡Para eso está **Miniturismo**! ⚡ Escapadas cortas de un día o finde largo (termas, recitales, sierras, ciudad) sin pedirte días extra en el laburo.",
+      "¡Con 1 o 2 días también se recargan pilas! Chusmeá la categoría **Miniturismo** en **/tours**.",
+    ],
+  },
+  {
+    id: "bus_amenities",
+    phrases: [
+      "el micro tiene bano", "tiene wifi", "tiene enchufe", "cargador usb", "semi cama",
+      "cama ejecutivo", "butaca cama", "como es el micro", "como es el colectivo", "comodidades del bus",
+      "aire acondicionado", "mantas", "servicio a bordo",
+    ],
+    links: [{ id: "bus_seats", weight: 0.35 }],
+    mood: "helpful",
+    replies: [
+      "¡Sí! Los micros turísticos suelen contar con **baño, aire/calefacción, asientos reclinables (Semi Cama / Cama)** y en la mayoría tomas USB. El detalle exacto figura en cada viaje y en **Prepará tu Viaje** te dejamos tips para ir súper cómodo/a.",
+      "¡Viajar cómodo es clave! En las salidas especificamos el tipo de unidad (Mini Bus, Semi Cama, Cama o Doble Piso). Tip: llevá un buzo liviano porque el aire nocturno siempre refresca. 🚌",
+    ],
+  },
+  {
+    id: "bus_seats",
+    phrases: [
+      "que asiento es mejor", "puedo elegir asiento", "ventanilla o pasillo", "arriba o abajo",
+      "asientos juntos", "butacas", "elegir lugar",
+    ],
+    links: [{ id: "bus_amenities", weight: 0.35 }],
+    mood: "curious",
+    replies: [
+      "¡Gran elección! 🪑 **Ventanilla** es genial para dormir apoyado y sacar fotos; **pasillo** para estirar piernas; **piso superior adelante** tiene la mejor vista. En los viajes habilitados podés elegir tus butacas al reservar.",
+      "Si reservan juntos, avisen en la reserva o elijan los lugares contiguos en el plano del micro (cuando esté habilitado) para ir al lado todo el viaje.",
+    ],
+  },
+  {
+    id: "bus_stops_food",
+    phrases: [
+      "hay paradas en ruta", "para a comer", "puedo llevar mate", "incluye comida",
+      "media pension", "desayuno", "all inclusive", "cena incluida", "puedo llevar comida",
+    ],
+    links: [],
+    mood: "mate_sip",
+    replies: [
+      "¡Obvio que sí podés llevar mate y snacks! 🧉 Durante el viaje se hacen paradas técnicas para baño, café y comida. El régimen del hotel (solo desayuno, media pensión, etc.) se detalla dentro de cada viaje.",
+    ],
+  },
+  {
+    id: "room_types_info",
+    phrases: [
+      "habitacion compartida", "habitacion privada", "base doble", "base triple",
+      "habitacion single", "suplemento single", "con quien duermo", "hotel incluido",
+    ],
+    links: [],
+    mood: "helpful",
+    replies: [
+      "🛏️ Trabajamos con opciones de **Base Doble, Triple, Cuádruple y Single** (según disponibilidad del viaje). Si viajás solo/a, podés consultar por habitación compartida a confirmar o individual con suplemento.",
+    ],
+  },
+  {
+    id: "travel_minors_docs",
+    phrases: [
+      "menores de edad", "viajar con ninos", "autorizacion de menores", "que documentacion necesito",
+      "dni vencido", "dni digital", "pasaporte", "partida de nacimiento", "cruzar frontera",
+    ],
+    links: [],
+    mood: "helpful",
+    replies: [
+      "🪪 **Documentación clave:**\n• Mayores: **DNI tarjeta físico vigente**.\n• Menores (nacional): DNI + partida de nacimiento/libreta.\n• Menores (internacional con 1 padre o terceros): **autorización ante escribano legalizada**.\nTenés la guía completa en **/prepare-trip**.",
+    ],
+  },
+  {
+    id: "travel_pets",
+    phrases: ["puedo llevar mascota", "mascotas", "perro", "gato", "pet friendly"],
+    links: [],
+    mood: "curious",
+    replies: [
+      "¡Qué amores los peluditos! 🐾 En general las salidas grupales en micro y hoteles no admiten mascotas por normativa de transporte, pero consultá con un asesor por si hay alguna excepción puntual.",
+    ],
+  },
+  {
+    id: "travel_insurance",
+    phrases: ["seguro medico", "asistencia al viajero", "obra social", "cobertura medica", "si me enfermo viajando"],
+    links: [],
+    mood: "helpful",
+    replies: [
+      "🛡️ Recomendamos viajar siempre con tu **carnet de obra social** y, en viajes internacionales o si el paquete lo ofrece, sumar **asistencia al viajero**. En el formulario de reserva vas a ver si el viaje tiene seguro opcional disponible.",
+    ],
+  },
+  {
+    id: "empathy_tired_stress",
+    phrases: [
+      "estoy cansado", "estoy cansada", "estoy estresado", "estoy estresada",
+      "tuve un mal dia", "necesito vacaciones", "harto del trabajo", "necesito desconectar",
+      "quiero descansar", "estoy quemado", "estoy quemada",
+    ],
+    links: [{ id: "objection_short_time", weight: 0.35 }],
+    mood: "meditate",
+    replies: [
+      "Uf, se re siente cuando el cuerpo pide pausa 😮‍💨. Te merecés un respiro urgente: aunque sea una escapada corta a termas o sierras te cambia el chip por completo. 💙",
+      "¡Respirá hondo! Cuando la cabeza pide vacaciones, no hay nada mejor que subir al micro y olvidarte de la rutina un par de días. ¿Querés ver escapadas cortas o algo relax?",
+    ],
+  },
+  {
+    id: "vali_identity",
+    phrases: [
+      "sos un robot", "sos una ia", "quien sos", "como te llamas", "quien te creo",
+      "sos real", "sos humana", "de donde sos", "sos persona",
+    ],
+    links: [],
+    mood: "proud",
+    replies: [
+      "¡Soy **Vali**! 🧳 La compañera de viajes de **YO TE LLEVO**. Tengo alma de valija, un cerebro local súper rápido y conexión con IA (y con asesores humanos reales cuando los necesitás).",
+      "¡Me presento: Vali, mitad valija viajera, mitad neuronas digitales! 😄 No soy humana, pero le pongo el corazón a ayudarte a armar tu mejor salida.",
+    ],
+  },
+  {
+    id: "vali_affection_thanks",
+    phrases: [
+      "gracias", "muchas gracias", "te quiero vali", "sos genial", "un genio",
+      "una genia", "sos lo mas", "capo", "idola", "groso", "grosa", "mil gracias",
+    ],
+    links: [],
+    mood: "love",
+    replies: [
+      "¡Awww gracias a vos! 💖 Me encanta ayudarte. ¡Acá estoy para lo que necesites!",
+      "¡De nada! 😄 Con esa buena onda da gusto viajar. ¿Algo más en lo que te dé una mano?",
+    ],
+  },
+  {
+    id: "vali_sorry_bye",
+    phrases: [
+      "perdon", "disculpa", "no era mi intencion", "chau", "adios", "nos vemos",
+      "hasta luego", "me voy", "hasta manana",
+    ],
+    links: [],
+    mood: "waving",
+    replies: [
+      "¡Cero drama! 😊 Y si ya te vas, ¡que tengas un día hermoso! Acá te espero cuando quieras volver a charlar o planear viaje.",
+      "¡Nos vemos pronto! 👋 ¡Cuidate mucho y buenas rutas siempre!",
+    ],
+  },
+  {
+    id: "vali_recommend_open",
+    phrases: [
+      "que me recomendas", "a donde me conviene ir", "no se a donde ir", "elegime un viaje",
+      "sorprendeme con un destino", "que esta bueno ahora",
+    ],
+    links: [],
+    suggestTourFilter: "any",
+    mood: "map_check",
+    replies: [
+      "¡Me encanta elegir! 🧭 Si buscás **calor/playa**: costa o Brasil; si buscás **descanso**: termas o sierras; si buscás **paisajes épicos**: Norte o Patagonia. ¿Querés abrir el **Mapa Interactivo** o te muestro las próximas salidas?",
+    ],
+  },
 ];
 
 // Precompute neuron vectors once on first load (fast & tiny)
@@ -1161,32 +1478,72 @@ export function resolveValiNeuralBrainReply(input: {
   });
   if (utilReply) {
     memory.lastTopicId = utilReply.topicId;
-    return utilReply;
+    return { ...utilReply, confidenceLevel: "high" };
   }
 
   // 3. Gibberish, stretched noise, pure punctuation/numbers, pure emojis
   const noiseReply = detectGibberishOrNoise(query, seed, memory);
   if (noiseReply) {
     memory.lastTopicId = noiseReply.topicId;
-    return noiseReply;
+    return { ...noiseReply, confidenceLevel: "high" };
   }
 
-  // 4. Contextual follow-up when a destination is already warm in memory
+  // 3b. Extract preferences & detect if user switched to a new destination in tours
+  const paxMatch = norm.match(/\b(?:somos|para)\s+(\d{1,2})\b/);
+  if (paxMatch) {
+    const pax = Math.min(50, Math.max(1, parseInt(paxMatch[1], 10) || 0));
+    if (pax > 0) memory.preferences.paxCount = pax;
+  }
+  const monthMatch = norm.match(
+    /\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/
+  );
+  if (monthMatch) memory.preferences.month = monthMatch[1];
+  if (/(nieve|frio|invierno)/.test(norm)) memory.preferences.climate = "nieve";
+  else if (/(playa|mar|calor|verano)/.test(norm)) memory.preferences.climate = "playa";
+  else if (/(terma|relax)/.test(norm)) memory.preferences.climate = "termas";
+
+  const mentionedTour = tours.find((t) => {
+    if (!t?.isPublic || !t.destination) return false;
+    const destNorm = stripAccents(t.destination);
+    const words = destNorm.split(/\s+/).filter((w) => w.length >= 4);
+    return destNorm.length >= 4 && (norm.includes(destNorm) || words.some((w) => norm.includes(w)));
+  });
+
+  if (mentionedTour) {
+    memory.lastDestination = mentionedTour.destination;
+    memory.activeTopicLabel = mentionedTour.destination;
+  }
+
+  // 4. Contextual follow-up when a destination is already warm in memory and user didn't switch topic
+  const isTopicSwitch =
+    /(chiste|adivinanza|trivia|jugar|piedra|papel|tijera|como estas|hola|chau|gracias|robot|cansado|estresado)/.test(
+      norm
+    );
+
   if (
     memory.lastDestination &&
-    /(cuanto sale|precio|en cuotas|que llevo|que incluye|fecha|cuando sale|y ahi)/.test(norm) &&
-    !norm.includes(stripAccents(memory.lastDestination))
+    !mentionedTour &&
+    !isTopicSwitch &&
+    /(cuanto sale|precio|en cuotas|que llevo|que incluye|fecha|cuando sale|desde donde|salida|y ahi|y ese|y para ir)/.test(
+      norm
+    )
   ) {
     const destTour = tours.find(
-      (t) => t.isPublic && stripAccents(t.destination).includes(stripAccents(memory.lastDestination || ""))
+      (t) =>
+        t.isPublic &&
+        stripAccents(t.destination).includes(stripAccents(memory.lastDestination || ""))
     );
+    const paxHint = memory.preferences.paxCount
+      ? ` (para ${memory.preferences.paxCount} personas)`
+      : "";
     return {
       message: destTour
-        ? `🧠 Siguiendo con **${destTour.destination}** que veníamos viendo: acá te dejo la tarjeta actualizada para consultar precio, cuotas y qué incluye.`
-        : `🧠 Seguimos hablando de **${memory.lastDestination}**. Si querés ver fechas y cuotas exactas, buscá en **/tours** o pedime hablar con un asesor.`,
+        ? `🧠 Siguiendo con **${destTour.destination}**${paxHint} que veníamos viendo: acá tenés la tarjeta actualizada para revisar fecha, precio, ahorro semanal y qué incluye.`
+        : `🧠 Seguimos hablando de **${memory.lastDestination}**${paxHint}. Si querés ver fechas y cuotas exactas, buscá en **/tours** o pedime hablar con un asesor.`,
       mood: "map_check",
       topicId: "memory_destination_followup",
       confidence: 0.9,
+      confidenceLevel: "high",
       tours: destTour ? [destTour] : undefined,
     };
   }
@@ -1203,7 +1560,7 @@ export function resolveValiNeuralBrainReply(input: {
       if (norm === phrase) {
         score = Math.max(score, 0.95);
       } else if (phrase.length >= 4 && norm.includes(phrase)) {
-        score = Math.max(score, 0.72);
+        score = Math.max(score, 0.74);
       }
     }
     if (score > 0.14) {
@@ -1227,61 +1584,111 @@ export function resolveValiNeuralBrainReply(input: {
   }
 
   const ranked = Array.from(scores.entries())
-    .filter(([, s]) => s >= 0.22)
+    .filter(([, s]) => s >= 0.24)
     .sort((a, b) => b[1] - a[1]);
 
   if (ranked.length > 0) {
     const [topId, topScore] = ranked[0];
+    const secondScore = ranked[1]?.[1] ?? 0;
     const topNode = NEURON_BY_ID.get(topId)!;
     const activatedNeurons = ranked.slice(0, 3).map(([id]) => id);
-    let message = pickRotating(topNode.replies, topNode.id, seed, memory);
 
-    // Multi-intent composition: if a second strong neuron fired (different id), blend its reply!
-    let matchedTour: Tour | null = null;
-    if (topNode.suggestTourFilter) {
-      matchedTour = pickTourByVibe(tours, topNode.suggestTourFilter);
+    // Point 3 — Confidence Evaluation:
+    // Medium confidence / ambiguous tie -> ask to clarify instead of guessing wrong!
+    const isAmbiguousTie =
+      ranked.length >= 2 &&
+      topScore < 0.68 &&
+      topScore - secondScore < 0.08 &&
+      ranked[1][0] !== topId;
+
+    if ((topScore >= 0.28 && topScore < 0.48) || isAmbiguousTie) {
+      const labelA = TOPIC_SHORT_LABELS[topId] || "tu consulta";
+      const labelB = ranked[1] ? TOPIC_SHORT_LABELS[ranked[1][0]] : undefined;
+      const clarifyMsg =
+        labelB && isAmbiguousTie
+          ? `Mmm, quiero estar segura antes de responderte mal 🤔 ¿Me estabas preguntando sobre **${labelA}** o sobre **${labelB}**?`
+          : `No estoy 100% segura de haberte entendido bien 🤔 ¿Te referís a **${labelA}** o querés que te muestre opciones de viaje?`;
+
+      return {
+        message: clarifyMsg,
+        mood: "thinking",
+        topicId: "confidence_clarify",
+        confidence: Number(topScore.toFixed(2)),
+        confidenceLevel: "medium",
+        needsClarification: true,
+        activatedNeurons,
+        quickOptions: [
+          {
+            id: "cl_a",
+            label: labelA.charAt(0).toUpperCase() + labelA.slice(1),
+            query: topNode.phrases[0] || labelA,
+          },
+          ...(labelB && isAmbiguousTie
+            ? [
+                {
+                  id: "cl_b",
+                  label: labelB.charAt(0).toUpperCase() + labelB.slice(1),
+                  query: NEURON_BY_ID.get(ranked[1][0])?.phrases[0] || labelB,
+                },
+              ]
+            : []),
+          { id: "cl_trips", label: "Ver viajes", query: "¿Cuáles son las próximas salidas?" },
+        ],
+      };
     }
-    if (ranked.length >= 2 && ranked[1][1] >= 0.38) {
-      const secondNode = NEURON_BY_ID.get(ranked[1][0]);
-      if (secondNode && secondNode.id !== topNode.id) {
-        const isVibePair =
-          (topNode.suggestTourFilter && secondNode.suggestTourFilter) ||
-          secondNode.suggestTourFilter;
-        if (isVibePair) {
-          const secondMsg = pickRotating(secondNode.replies, secondNode.id, seed + 1, memory);
-          message = `${message}\n\n${secondMsg}`;
-          if (secondNode.suggestTourFilter) {
-            matchedTour = pickTourByVibe(tours, secondNode.suggestTourFilter) || matchedTour;
+
+    if (topScore >= 0.48) {
+      let message = pickRotating(topNode.replies, topNode.id, seed, memory);
+
+      // Multi-intent composition: if a second strong neuron fired (different id), blend its reply!
+      let matchedTour: Tour | null = null;
+      if (topNode.suggestTourFilter) {
+        matchedTour = pickTourByVibe(tours, topNode.suggestTourFilter);
+      }
+      if (ranked.length >= 2 && ranked[1][1] >= 0.38) {
+        const secondNode = NEURON_BY_ID.get(ranked[1][0]);
+        if (secondNode && secondNode.id !== topNode.id) {
+          const isVibePair =
+            (topNode.suggestTourFilter && secondNode.suggestTourFilter) ||
+            secondNode.suggestTourFilter;
+          if (isVibePair) {
+            const secondMsg = pickRotating(secondNode.replies, secondNode.id, seed + 1, memory);
+            message = `${message}\n\n${secondMsg}`;
+            if (secondNode.suggestTourFilter) {
+              matchedTour = pickTourByVibe(tours, secondNode.suggestTourFilter) || matchedTour;
+            }
           }
         }
       }
-    }
 
-    if (matchedTour) {
-      memory.lastDestination = matchedTour.destination;
-    }
+      if (matchedTour) {
+        memory.lastDestination = matchedTour.destination;
+      }
 
-    memory.lastTopicId = topNode.id;
-    memory.turns.push({ role: "vali", text: message, topicId: topNode.id });
-    if (memory.turns.length > 6) {
-      memory.turns.splice(0, memory.turns.length - 6);
-    }
+      memory.lastTopicId = topNode.id;
+      memory.activeTopicLabel = TOPIC_SHORT_LABELS[topNode.id] || topNode.id;
+      memory.turns.push({ role: "vali", text: message, topicId: topNode.id });
+      if (memory.turns.length > 6) {
+        memory.turns.splice(0, memory.turns.length - 6);
+      }
 
-    return {
-      message,
-      mood: topNode.mood,
-      topicId: topNode.id,
-      confidence: Math.min(0.99, Number(topScore.toFixed(2))),
-      activatedNeurons,
-      tours: matchedTour ? [matchedTour] : undefined,
-      quickOptions: [
-        { id: "nr_trips", label: "Ver salidas", query: "¿Cuáles son las próximas salidas?" },
-        { id: "nr_game", label: "Adivinanza", query: "adivinanza" },
-      ],
-    };
+      return {
+        message,
+        mood: topNode.mood,
+        topicId: topNode.id,
+        confidence: Math.min(0.99, Number(topScore.toFixed(2))),
+        confidenceLevel: "high",
+        activatedNeurons,
+        tours: matchedTour ? [matchedTour] : undefined,
+        quickOptions: [
+          { id: "nr_trips", label: "Ver salidas", query: "¿Cuáles son las próximas salidas?" },
+          { id: "nr_game", label: "Adivinanza", query: "adivinanza" },
+        ],
+      };
+    }
   }
 
-  // 7. Creative Smart Fallback (NEVER a dry "No entendí")
+  // 7. Low confidence fallback (signals client to escalate to Gemini + R2 auto-learn!)
   const hasQuestion = query.includes("?");
   const isShort = norm.split(/\s+/).filter(Boolean).length <= 2;
   const fallbackPool = hasQuestion
@@ -1306,6 +1713,7 @@ export function resolveValiNeuralBrainReply(input: {
     mood: hasQuestion ? "thinking" : "curious",
     topicId: "smart_fallback",
     confidence: 0.25,
+    confidenceLevel: "low",
     quickOptions: [
       { id: "fb_trips", label: "Ver viajes", query: "¿Cuáles son las próximas salidas?" },
       { id: "fb_play", label: "Jugar", query: "quiero jugar" },
@@ -1313,3 +1721,87 @@ export function resolveValiNeuralBrainReply(input: {
     ],
   };
 }
+
+const TOPIC_SHORT_LABELS: Record<string, string> = {
+  how_are_you: "cómo estamos",
+  greeting_time: "saludos",
+  affirmation_positive: "confirmar plan",
+  hesitation_thinking: "pensarlo tranquilo",
+  objection_price: "precios y cuotas",
+  objection_no_card: "medios de pago",
+  objection_consult_family: "cotización grupal",
+  objection_travel_alone: "viajar solo/a en grupo",
+  objection_trust: "sobre la agencia",
+  objection_weather_cancel: "clima y cancelaciones",
+  objection_short_time: "escapadas cortas",
+  bus_amenities: "comodidades del micro",
+  bus_seats: "elección de asientos",
+  bus_stops_food: "paradas y comidas",
+  room_types_info: "tipos de habitación",
+  travel_minors_docs: "documentación y menores",
+  travel_pets: "mascotas",
+  travel_insurance: "asistencia médica",
+  empathy_tired_stress: "relax y vacaciones",
+  vali_identity: "quién es Vali",
+  vali_affection_thanks: "agradecimiento",
+  vali_sorry_bye: "despedida",
+  vali_recommend_open: "recomendaciones de viaje",
+};
+
+export const VALI_CONVERSATIONAL_TOPIC_IDS = new Set<string>([
+  "how_are_you",
+  "greeting_time",
+  "affirmation_positive",
+  "hesitation_thinking",
+  "empathy_tired_stress",
+  "vali_identity",
+  "vali_affection_thanks",
+  "vali_sorry_bye",
+  "cool_compliment",
+  "emoji_laugh",
+  "emoji_sad",
+  "emoji_fire",
+  "emoji_love",
+  "emoji_angry",
+]);
+
+export function resolveValiTopicReplyById(
+  topicId: string,
+  seed = 1
+): { message: string; mood: ValiMood; topicId: string } | null {
+  const node = NEURON_BY_ID.get(topicId);
+  if (!node || node.replies.length === 0) return null;
+  const idx = Math.abs(seed) % node.replies.length;
+  return {
+    message: node.replies[idx],
+    mood: node.mood,
+    topicId: node.id,
+  };
+}
+
+export function detectBestTopicMatch(
+  query: string
+): { topicId: string; score: number } | null {
+  const norm = normalizeArgentineSlang(query);
+  if (!norm) return null;
+  const qVec = buildFeatureVector(norm);
+  const neuronVectors = getNeuronVectors();
+  let bestId = "";
+  let bestScore = 0;
+
+  for (const node of NEURON_NETWORK) {
+    const vec = neuronVectors.get(node.id);
+    let score = vec ? cosineSimilarity(qVec, vec) : 0;
+    for (const phrase of node.phrases) {
+      if (norm === phrase) score = Math.max(score, 0.95);
+      else if (phrase.length >= 4 && norm.includes(phrase)) score = Math.max(score, 0.74);
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = node.id;
+    }
+  }
+
+  return bestId && bestScore >= 0.56 ? { topicId: bestId, score: bestScore } : null;
+}
+

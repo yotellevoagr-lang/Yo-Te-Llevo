@@ -228,3 +228,22 @@ test("admin programmed replies include operational pulse and admin dashboard lin
   assert.ok(reply.message.includes("Salta y Jujuy"));
   assert.ok((reply.links || []).some((l) => l.url.startsWith("/admin/dashboard")));
 });
+
+test("staff Vali answers 'como estas?' warmly instead of falling back to robotic copiloto text", () => {
+  const adminHow = resolveValiStaffProgrammedReply({
+    panel: "admin",
+    pathname: "/admin/dashboard",
+    query: "como estas?",
+    userName: "Ángela",
+  });
+  assert.equal(adminHow.mood, "waving");
+  assert.ok(!adminHow.message.includes("Como copiloto del **Panel Admin**"));
+
+  const empHow = resolveValiStaffProgrammedReply({
+    panel: "employee",
+    pathname: "/employee/dashboard",
+    query: "como estas?",
+  });
+  assert.equal(empHow.mood, "waving");
+  assert.ok(!empHow.message.includes("Como tu **aliada de ventas**"));
+});

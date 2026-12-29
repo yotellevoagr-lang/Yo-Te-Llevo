@@ -147,6 +147,15 @@ import {
   findUpcomingTripWithinDays,
   estimateGroupTripBudget,
 } from "@/lib/vali-experience-helpers";
+import {
+  matchLearnedKnowledge,
+  normalizeLearnedBrainSnapshot,
+  type ValiLearnedBrainSnapshot,
+} from "@/lib/vali-learned-memory";
+import {
+  resolveValiNeuralBrainReply,
+  resolveValiTopicReplyById,
+} from "@/lib/vali-neural-brain";
 import { ValiInteractiveMapModal } from "./vali-interactive-map-modal";
 import {
   getAllFromCollection_client,
@@ -462,6 +471,8 @@ export function ValiCompanion() {
   const [tripAvailabilityMap, setTripAvailabilityMap] = useState<
     Record<string, { occupiedCount: number; capacity: number; available: number }>
   >({});
+  const [learnedBrain, setLearnedBrain] = useState<ValiLearnedBrainSnapshot | null>(null);
+  const learnedLoadedRef = useRef(false);
   const [flows, setFlows] = useState<ChatbotNode[]>([]);
   const [settings, setSettings] = useState<GeneralSettings | null>(null);
   const [userContext, setUserContext] = useState<ValiBotUserContext | null>(null);
@@ -2330,6 +2341,39 @@ export function ValiCompanion() {
       return;
     }
 
+    if (!learnedLoadedRef.current) {
+      learnedLoadedRef.current = true;
+      const LS_KEY = "ytl_vali_learned_cache_v1";
+      const LS_TS_KEY = "ytl_vali_learned_ts_v1";
+      let usedFreshCache = false;
+      try {
+        const cachedRaw = localStorage.getItem(LS_KEY);
+        const cachedTs = Number(localStorage.getItem(LS_TS_KEY) || "0");
+        if (cachedRaw) {
+          setLearnedBrain(normalizeLearnedBrainSnapshot(JSON.parse(cachedRaw)));
+          if (Date.now() - cachedTs < 10 * 60_000) usedFreshCache = true;
+        }
+      } catch {}
+      if (!usedFreshCache) {
+        fetch("/api/vali/learned")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.ok && data?.brain) {
+              const normalized = normalizeLearnedBrainSnapshot(data.brain);
+              setLearnedBrain(normalized);
+              try {
+                const json = JSON.stringify(normalized);
+                if (json.length < 3_400_000) {
+                  localStorage.setItem(LS_KEY, json);
+                  localStorage.setItem(LS_TS_KEY, String(Date.now()));
+                }
+              } catch {}
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
     if (!dataLoadedRef.current) {
       dataLoadedRef.current = true;
       if (isPublicCatalogConfigured()) {
@@ -3030,6 +3074,101 @@ export function ValiCompanion() {
       setInputValue("");
       handleInteractiveCommand(directCommand, text, { echoUser: true });
       return;
+    }
+
+    // 2d. Local Learned Brain (R2, 0 Gemini calls) + 3-level Confidence Evaluation
+    if (!isStaffPanel) {
+      const learnedMatch = matchLearnedKnowledge(text, learnedBrain);
+      if (learnedMatch) {
+        setInputValue("");
+        setLastMode("bot");
+        if (learnedMatch.type === "synonym") {
+          const topicReply = resolveValiTopicReplyById(learnedMatch.intentId, surpriseSeed + 1);
+          if (topicReply) {
+            setActiveMood(topicReply.mood);
+            setMessages((prev) => [
+              ...prev,
+              { id: `user-${Date.now()}`, role: "user", content: text },
+              {
+                id: `vali-learned-${Date.now()}`,
+                role: "assistant",
+                content: topicReply.message,
+                mode: "bot",
+              },
+            ]);
+            return;
+          }
+        } else {
+          setActiveMood("helpful");
+          setMessages((prev) => [
+            ...prev,
+            { id: `user-${Date.now()}`, role: "user", content: text },
+            {
+              id: `vali-learned-${Date.now()}`,
+              role: "assistant",
+              content: learnedMatch.answer,
+              mode: "bot",
+            },
+          ]);
+          return;
+        }
+      }
+
+      const neuralReply = resolveValiNeuralBrainReply({
+        query: text,
+        tours,
+        seed: surpriseSeed + 1,
+      });
+      if (
+        neuralReply.confidenceLevel === "high" ||
+        (neuralReply.confidenceLevel === "medium" && neuralReply.needsClarification)
+      ) {
+        setInputValue("");
+        setSurpriseSeed((s) => s + 1);
+        setLastMode("bot");
+        setActiveMood(neuralReply.mood);
+        if (neuralReply.message.includes("¡Me ganaste!")) {
+          const rpsSecret = recordValiSecretProgress("rpsWins");
+          if (rpsSecret.newlyUnlocked) {
+            setPassportState(loadValiPassport());
+            setActiveMood("confetti");
+            showBubble(
+              `🏆 ¡Logro secreto desbloqueado: ${rpsSecret.newlyUnlocked.title} (+${rpsSecret.newlyUnlocked.xp} XP)!`,
+              5200,
+              { force: true }
+            );
+          }
+        }
+        const tourCards: ChatTourSummary[] | undefined = neuralReply.tours?.map((t) => ({
+          id: t.id,
+          destination: t.destination,
+          date: t.date,
+          price: t.price,
+          currency: t.currency,
+          days: t.days,
+          nights: t.nights,
+          backgroundImage: t.backgroundImage,
+          category: t.category,
+          isPublic: t.isPublic,
+        }));
+        setMessages((prev) => [
+          ...prev,
+          { id: `user-${Date.now()}`, role: "user", content: text },
+          {
+            id: `vali-neural-${Date.now()}`,
+            role: "assistant",
+            content: neuralReply.message,
+            mode: "bot",
+            tours: tourCards,
+            quickOptions: neuralReply.quickOptions?.map((opt) => ({
+              id: opt.id,
+              label: opt.label,
+              query: opt.query,
+            })),
+          },
+        ]);
+        return;
+      }
     }
 
     let nextMemory = travelerMemory;

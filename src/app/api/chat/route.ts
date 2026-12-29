@@ -13,6 +13,7 @@ import {
   sanitizeAssistantOutput,
   wmoCodeToSpanish,
 } from '@/lib/chat-utils';
+import { autoLearnFromGeminiReply } from '@/lib/vali-learned-r2-server';
 
 export const runtime = 'nodejs';
 
@@ -1101,6 +1102,19 @@ export async function POST(request: NextRequest) {
     }
 
     const finalMessage = sanitizeAssistantOutput(parsed.message);
+
+    // 100% automatic controlled learning (filters PII/injections, hard-capped at 3 MB in R2)
+    if (safePanel === 'client' && finalMessage && (!tours || tours.length === 0)) {
+      const lastUserEntry = [...(Array.isArray(messages) ? messages : [])]
+        .reverse()
+        .find((m) => m && m.role === 'user' && typeof m.content === 'string');
+      if (lastUserEntry?.content) {
+        void autoLearnFromGeminiReply({
+          userQuery: lastUserEntry.content,
+          geminiAnswer: finalMessage,
+        }).catch(() => {});
+      }
+    }
 
     return NextResponse.json({
       message: finalMessage,

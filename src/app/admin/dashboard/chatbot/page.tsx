@@ -69,6 +69,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ValiLearnedBrainPanel } from "@/components/admin/vali-learned-brain-panel";
 
 const availableActions = Object.keys(actionDescriptions) as ActionType[];
 
@@ -1498,6 +1499,9 @@ export default function ChatbotEditorPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <div className="pt-2">
+        <ValiLearnedBrainPanel />
+      </div>
     </div>
   );
 }
